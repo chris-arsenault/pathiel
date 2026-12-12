@@ -1,0 +1,793 @@
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Document {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub links: Vec<Link>,
+    pub data: Content,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Link {
+    pub target_id: String,
+    pub relation: Relation,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Relation {
+    Prerequisite,
+    Related,
+    Extension,
+    Reference,
+    Contains,
+    Progression,
+    Assesses,
+}
+
+impl Relation {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Prerequisite => "prerequisite",
+            Self::Related => "related",
+            Self::Extension => "extension",
+            Self::Reference => "reference",
+            Self::Contains => "contains",
+            Self::Progression => "progression",
+            Self::Assesses => "assesses",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Objective {
+    pub id: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Target {
+    pub item_id: String,
+    pub objective_id: Option<String>,
+    pub dimension: Dimension,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Dimension {
+    Recognition,
+    Recall,
+    Explanation,
+    Application,
+    Derivation,
+    Implementation,
+}
+
+impl Dimension {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Recognition => "recognition",
+            Self::Recall => "recall",
+            Self::Explanation => "explanation",
+            Self::Application => "application",
+            Self::Derivation => "derivation",
+            Self::Implementation => "implementation",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Branch {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    pub from_topic: Option<String>,
+    pub rejoin_topic: Option<String>,
+    pub topics: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResourceUse {
+    pub resource_id: String,
+    pub purpose: String,
+    #[serde(default)]
+    pub core: bool,
+    pub locator: Option<String>,
+    pub start_seconds: Option<u32>,
+    pub end_seconds: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Choice {
+    pub id: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Criterion {
+    pub id: String,
+    pub description: String,
+    pub weight: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuestionKind {
+    SingleChoice,
+    MultipleChoice,
+    ShortAnswer,
+    Mathematical,
+    Scenario,
+    Explanation,
+    Practical,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AnswerKey {
+    Choices {
+        ids: Vec<String>,
+    },
+    Exact {
+        accepted: Vec<String>,
+    },
+    Rubric {
+        criteria: Vec<Criterion>,
+        model_answer: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    Diagnostic,
+    Practice,
+    Quiz,
+    Test,
+    Review,
+}
+
+impl Mode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Diagnostic => "diagnostic",
+            Self::Practice => "practice",
+            Self::Quiz => "quiz",
+            Self::Test => "test",
+            Self::Review => "review",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Content {
+    Path {
+        goal: String,
+        primary: Vec<String>,
+        #[serde(default)]
+        branches: Vec<Branch>,
+    },
+    Topic {
+        #[serde(default)]
+        objectives: Vec<Objective>,
+        #[serde(default)]
+        materials: Vec<String>,
+        #[serde(default)]
+        resources: Vec<ResourceUse>,
+        #[serde(default)]
+        assessments: Vec<String>,
+        #[serde(default)]
+        depth: String,
+    },
+    Lesson,
+    Concept,
+    Term {
+        #[serde(default)]
+        aliases: Vec<String>,
+    },
+    Article,
+    WorkedExample,
+    Resource {
+        url: String,
+        resource_type: String,
+        #[serde(default)]
+        authors: Vec<String>,
+        publication: Option<String>,
+    },
+    Question {
+        question_kind: QuestionKind,
+        #[serde(default)]
+        choices: Vec<Choice>,
+        answer: AnswerKey,
+        explanation: String,
+        targets: Vec<Target>,
+    },
+    Assessment {
+        mode: Mode,
+        questions: Vec<String>,
+    },
+}
+
+impl Content {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Path { .. } => "path",
+            Self::Topic { .. } => "topic",
+            Self::Lesson => "lesson",
+            Self::Concept => "concept",
+            Self::Term { .. } => "term",
+            Self::Article => "article",
+            Self::WorkedExample => "worked_example",
+            Self::Resource { .. } => "resource",
+            Self::Question { .. } => "question",
+            Self::Assessment { .. } => "assessment",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Package {
+    pub schema_version: u32,
+    pub id: String,
+    pub title: String,
+    pub version: String,
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Entry {
+    pub expected_revision: Option<i32>,
+    pub document: Document,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Source {
+    pub kind: String,
+    pub provider: Option<String>,
+    pub reference: Option<String>,
+    pub excerpt: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArtifactInput {
+    pub target_id: Option<String>,
+    pub kind: String,
+    pub title: String,
+    pub body: String,
+    #[serde(default)]
+    pub payload: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EvidenceInput {
+    pub target_id: String,
+    pub objective_id: Option<String>,
+    pub outcome: String,
+    pub dimension: Dimension,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionInput {
+    pub title: String,
+    pub summary: String,
+    pub source: Source,
+    #[serde(default)]
+    pub artifacts: Vec<ArtifactInput>,
+    #[serde(default)]
+    pub evidence: Vec<EvidenceInput>,
+}
+
+pub fn valid_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 200
+        && s.bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"-_.:/".contains(&c))
+}
+
+fn unique(ids: impl IntoIterator<Item = String>) -> bool {
+    let mut seen = HashSet::new();
+    ids.into_iter().all(|id| seen.insert(id))
+}
+
+fn validate_branch(branch: &Branch, all: &HashSet<&String>) -> Result<(), String> {
+    let bad_anchor = |anchor: &Option<String>| {
+        anchor
+            .as_ref()
+            .is_some_and(|x| !all.contains(x) || branch.topics.contains(x))
+    };
+    if !valid_id(&branch.id)
+        || branch.topics.is_empty()
+        || !unique(branch.topics.clone())
+        || bad_anchor(&branch.from_topic)
+        || bad_anchor(&branch.rejoin_topic)
+    {
+        return Err(format!("invalid branch {}", branch.id));
+    }
+    Ok(())
+}
+
+fn path_edges(primary: &[String], branches: &[Branch]) -> Vec<(String, String)> {
+    let mut edges: Vec<(String, String)> = primary
+        .windows(2)
+        .map(|pair| (pair[0].clone(), pair[1].clone()))
+        .collect();
+    for branch in branches {
+        let sequence: Vec<String> = branch
+            .from_topic
+            .iter()
+            .chain(branch.topics.iter())
+            .chain(branch.rejoin_topic.iter())
+            .cloned()
+            .collect();
+        edges.extend(
+            sequence
+                .windows(2)
+                .map(|pair| (pair[0].clone(), pair[1].clone())),
+        );
+    }
+    edges
+}
+
+fn validate_path(primary: &[String], branches: &[Branch]) -> Result<(), String> {
+    if primary.is_empty()
+        || !unique(primary.to_vec())
+        || !unique(branches.iter().map(|b| b.id.clone()))
+    {
+        return Err("path needs distinct primary topics and branch IDs".into());
+    }
+    let all: HashSet<_> = primary
+        .iter()
+        .chain(branches.iter().flat_map(|b| b.topics.iter()))
+        .collect();
+    for branch in branches {
+        validate_branch(branch, &all)?;
+    }
+    check_acyclic(&path_edges(primary, branches))
+}
+
+fn validate_topic(objectives: &[Objective], resources: &[ResourceUse]) -> Result<(), String> {
+    if !unique(objectives.iter().map(|x| x.id.clone()))
+        || objectives
+            .iter()
+            .any(|x| !valid_id(&x.id) || x.text.trim().is_empty())
+    {
+        return Err("invalid objectives".into());
+    }
+    if resources.iter().any(|r| {
+        r.start_seconds
+            .zip(r.end_seconds)
+            .is_some_and(|(a, b)| a >= b)
+    }) {
+        return Err("invalid resource time range".into());
+    }
+    Ok(())
+}
+
+fn validate_resource(url: &str) -> Result<(), String> {
+    let parsed = url::Url::parse(url).map_err(|_| "invalid URL")?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("resource URL must use HTTP(S)".into());
+    }
+    Ok(())
+}
+
+fn valid_answer_key(kind: &QuestionKind, choices: &[Choice], answer: &AnswerKey) -> bool {
+    match (kind, answer) {
+        (QuestionKind::SingleChoice, AnswerKey::Choices { ids }) => {
+            ids.len() == 1 && choices.len() >= 2 && choices.iter().any(|c| c.id == ids[0])
+        }
+        (QuestionKind::MultipleChoice, AnswerKey::Choices { ids }) => {
+            !ids.is_empty()
+                && unique(ids.clone())
+                && ids.iter().all(|id| choices.iter().any(|c| &c.id == id))
+        }
+        (QuestionKind::ShortAnswer, AnswerKey::Exact { accepted }) => {
+            !accepted.is_empty() && accepted.iter().all(|s| !s.trim().is_empty())
+        }
+        (
+            QuestionKind::ShortAnswer
+            | QuestionKind::Mathematical
+            | QuestionKind::Scenario
+            | QuestionKind::Explanation
+            | QuestionKind::Practical,
+            AnswerKey::Rubric { criteria, .. },
+        ) => {
+            !criteria.is_empty()
+                && unique(criteria.iter().map(|c| c.id.clone()))
+                && criteria
+                    .iter()
+                    .all(|c| c.weight.is_finite() && c.weight > 0.0)
+        }
+        _ => false,
+    }
+}
+
+fn validate_question(
+    body: &str,
+    question_kind: &QuestionKind,
+    choices: &[Choice],
+    answer: &AnswerKey,
+    targets: &[Target],
+) -> Result<(), String> {
+    if body.trim().is_empty() || targets.is_empty() {
+        return Err("question requires prompt and targets".into());
+    }
+    if !unique(choices.iter().map(|c| c.id.clone()))
+        || choices
+            .iter()
+            .any(|c| !valid_id(&c.id) || c.text.trim().is_empty())
+    {
+        return Err("invalid choices".into());
+    }
+    if !valid_answer_key(question_kind, choices, answer) {
+        return Err("question and answer key are incompatible".into());
+    }
+    Ok(())
+}
+
+fn extract_markdown_links(body: &str, links: &mut BTreeSet<Link>) {
+    for (index, prefix) in body.match_indices("pathiel:") {
+        let rest = &body[index + prefix.len()..];
+        let id: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.:/".contains(*c))
+            .collect();
+        if !id.is_empty() {
+            links.insert(Link {
+                target_id: id,
+                relation: Relation::Reference,
+            });
+        }
+    }
+}
+
+impl Document {
+    pub fn validate(&self) -> Result<(), String> {
+        if !valid_id(&self.id) || self.title.trim().is_empty() {
+            return Err(format!("invalid identity/title: {}", self.id));
+        }
+        match &self.data {
+            Content::Path {
+                primary, branches, ..
+            } => validate_path(primary, branches)?,
+            Content::Topic {
+                objectives,
+                resources,
+                ..
+            } => validate_topic(objectives, resources)?,
+            Content::Resource { url, .. } => validate_resource(url)?,
+            Content::Question {
+                question_kind,
+                choices,
+                answer,
+                targets,
+                ..
+            } => validate_question(&self.body, question_kind, choices, answer, targets)?,
+            Content::Assessment { questions, .. }
+                if questions.is_empty() || !unique(questions.clone()) =>
+            {
+                return Err("assessment requires distinct questions".into());
+            }
+            _ => {}
+        }
+        if self.links.iter().any(|l| l.target_id == self.id) {
+            return Err("self links are not allowed".into());
+        }
+        Ok(())
+    }
+
+    pub fn references(&self) -> BTreeSet<Link> {
+        let mut links: BTreeSet<Link> = self.links.iter().cloned().collect();
+        let mut add = |id: &str, relation: Relation| {
+            links.insert(Link {
+                target_id: id.to_owned(),
+                relation,
+            });
+        };
+        match &self.data {
+            Content::Path {
+                primary, branches, ..
+            } => {
+                for id in primary.iter().chain(branches.iter().flat_map(|b| {
+                    b.from_topic
+                        .iter()
+                        .chain(b.topics.iter())
+                        .chain(b.rejoin_topic.iter())
+                })) {
+                    add(id, Relation::Contains);
+                }
+            }
+            Content::Topic {
+                materials,
+                resources,
+                assessments,
+                ..
+            } => {
+                for id in materials.iter().chain(assessments) {
+                    add(id, Relation::Contains);
+                }
+                for resource in resources {
+                    add(&resource.resource_id, Relation::Reference);
+                }
+            }
+            Content::Question { targets, .. } => {
+                for target in targets {
+                    add(&target.item_id, Relation::Assesses);
+                }
+            }
+            Content::Assessment { questions, .. } => {
+                for id in questions {
+                    add(id, Relation::Contains);
+                }
+            }
+            _ => {}
+        }
+        extract_markdown_links(&self.body, &mut links);
+        links
+    }
+
+    pub fn typed_references(&self) -> Vec<(&str, &[&str])> {
+        let mut result = Vec::new();
+        match &self.data {
+            Content::Path {
+                primary, branches, ..
+            } => {
+                for id in primary.iter().chain(branches.iter().flat_map(|b| {
+                    b.from_topic
+                        .iter()
+                        .chain(b.topics.iter())
+                        .chain(b.rejoin_topic.iter())
+                })) {
+                    result.push((id.as_str(), &["topic"][..]));
+                }
+            }
+            Content::Topic {
+                materials,
+                resources,
+                assessments,
+                ..
+            } => {
+                for id in materials {
+                    result.push((
+                        id.as_str(),
+                        &["lesson", "concept", "term", "article", "worked_example"][..],
+                    ));
+                }
+                for resource in resources {
+                    result.push((resource.resource_id.as_str(), &["resource"][..]));
+                }
+                for id in assessments {
+                    result.push((id.as_str(), &["assessment"][..]));
+                }
+            }
+            Content::Assessment { questions, .. } => {
+                for id in questions {
+                    result.push((id.as_str(), &["question"][..]));
+                }
+            }
+            Content::Question { targets, .. } => {
+                for target in targets {
+                    result.push((target.item_id.as_str(), &["topic", "concept", "term"][..]));
+                }
+            }
+            _ => {}
+        }
+        result
+    }
+
+    pub fn public(&self) -> Value {
+        let mut value = serde_json::to_value(self).expect("document serialization");
+        if matches!(&self.data, Content::Question { .. })
+            && let Some(data) = value.get_mut("data").and_then(Value::as_object_mut)
+        {
+            data.remove("answer");
+            data.remove("explanation");
+        }
+        value
+    }
+
+    pub fn search_text(&self) -> String {
+        let aliases = match &self.data {
+            Content::Term { aliases } => aliases.join(" "),
+            _ => String::new(),
+        };
+        format!(
+            "{} {} {} {} {}",
+            self.title,
+            self.summary,
+            self.body,
+            self.tags.join(" "),
+            aliases
+        )
+    }
+}
+
+pub fn check_acyclic(edges: &[(String, String)]) -> Result<(), String> {
+    let mut indegree: HashMap<&str, usize> = HashMap::new();
+    let mut adj: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (a, b) in edges {
+        indegree.entry(a).or_default();
+        *indegree.entry(b).or_default() += 1;
+        adj.entry(a).or_default().push(b);
+    }
+    let mut queue: VecDeque<_> = indegree
+        .iter()
+        .filter(|(_, d)| **d == 0)
+        .map(|(k, _)| *k)
+        .collect();
+    let mut count = 0;
+    while let Some(node) = queue.pop_front() {
+        count += 1;
+        for &next in adj.get(node).into_iter().flatten() {
+            if let Some(deg) = indegree.get_mut(next) {
+                *deg -= 1;
+                if *deg == 0 {
+                    queue.push_back(next);
+                }
+            }
+        }
+    }
+    if count != indegree.len() {
+        Err("cycle in prerequisite/progression graph".into())
+    } else {
+        Ok(())
+    }
+}
+
+fn grade_choices(expected_ids: &[String], answer: &Value) -> Option<f64> {
+    let actual: Vec<String> = if let Some(s) = answer.as_str() {
+        vec![s.to_owned()]
+    } else if let Some(arr) = answer.as_array() {
+        arr.iter()
+            .map(|v| v.as_str().map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?
+    } else {
+        return Some(0.0);
+    };
+    let expected: BTreeSet<_> = expected_ids.iter().collect();
+    let given: BTreeSet<_> = actual.iter().collect();
+    Some(if expected == given && actual.len() == given.len() {
+        1.0
+    } else {
+        0.0
+    })
+}
+
+pub fn deterministic_grade(key: &AnswerKey, answer: &Value) -> Option<f64> {
+    match key {
+        AnswerKey::Choices { ids } => grade_choices(ids, answer),
+        AnswerKey::Exact { accepted } => {
+            let matched = answer.as_str().is_some_and(|given| {
+                accepted
+                    .iter()
+                    .any(|expected| expected.trim().eq_ignore_ascii_case(given.trim()))
+            });
+            Some(if matched { 1.0 } else { 0.0 })
+        }
+        AnswerKey::Rubric { .. } => None,
+    }
+}
+
+pub fn source(kind: &str) -> Value {
+    json!({ "kind": kind })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_question(kind: QuestionKind, choices: Vec<Choice>, answer: AnswerKey) -> Document {
+        Document {
+            id: "test:q1".into(),
+            title: "Sample question".into(),
+            summary: String::new(),
+            body: "Explain [concept](pathiel:test:c1).".into(),
+            tags: vec!["test".into()],
+            links: vec![],
+            data: Content::Question {
+                question_kind: kind,
+                choices,
+                answer,
+                explanation: "Secret explanation".into(),
+                targets: vec![Target {
+                    item_id: "test:c1".into(),
+                    objective_id: None,
+                    dimension: Dimension::Application,
+                }],
+            },
+        }
+    }
+
+    #[test]
+    fn valid_id_enforces_character_set() {
+        assert!(valid_id("dl:moe-routing_1.0/a"));
+        assert!(!valid_id(""));
+        assert!(!valid_id("DL:Upper"));
+        assert!(!valid_id("has space"));
+    }
+
+    #[test]
+    fn check_acyclic_detects_cycles() {
+        let ok = vec![("a".into(), "b".into()), ("b".into(), "c".into())];
+        assert!(check_acyclic(&ok).is_ok());
+        let cyclic = vec![("a".into(), "b".into()), ("b".into(), "a".into())];
+        assert!(check_acyclic(&cyclic).is_err());
+    }
+
+    #[test]
+    fn public_redacts_question_answer_and_explanation() {
+        let doc = sample_question(
+            QuestionKind::SingleChoice,
+            vec![
+                Choice {
+                    id: "a".into(),
+                    text: "A".into(),
+                },
+                Choice {
+                    id: "b".into(),
+                    text: "B".into(),
+                },
+            ],
+            AnswerKey::Choices {
+                ids: vec!["a".into()],
+            },
+        );
+        assert!(doc.validate().is_ok());
+        let public = doc.public();
+        assert!(public["data"].get("answer").is_none());
+        assert!(public["data"].get("explanation").is_none());
+        let refs = doc.references();
+        assert!(refs.contains(&Link {
+            target_id: "test:c1".into(),
+            relation: Relation::Reference
+        }));
+        assert!(refs.contains(&Link {
+            target_id: "test:c1".into(),
+            relation: Relation::Assesses
+        }));
+    }
+
+    #[test]
+    fn deterministic_grading_handles_choices_exact_and_rubric() {
+        let single = AnswerKey::Choices {
+            ids: vec!["a".into()],
+        };
+        assert_eq!(deterministic_grade(&single, &json!("a")), Some(1.0));
+        assert_eq!(deterministic_grade(&single, &json!("b")), Some(0.0));
+
+        let multi = AnswerKey::Choices {
+            ids: vec!["a".into(), "c".into()],
+        };
+        assert_eq!(deterministic_grade(&multi, &json!(["c", "a"])), Some(1.0));
+        assert_eq!(deterministic_grade(&multi, &json!(["a", "a"])), Some(0.0));
+
+        let exact = AnswerKey::Exact {
+            accepted: vec!["Softmax".into()],
+        };
+        assert_eq!(deterministic_grade(&exact, &json!("  softmax ")), Some(1.0));
+        assert_eq!(deterministic_grade(&exact, &json!("sigmoid")), Some(0.0));
+
+        let rubric = AnswerKey::Rubric {
+            criteria: vec![Criterion {
+                id: "c".into(),
+                description: "Explain".into(),
+                weight: 1.0,
+            }],
+            model_answer: "Answer".into(),
+        };
+        assert_eq!(deterministic_grade(&rubric, &json!("My answer")), None);
+    }
+}

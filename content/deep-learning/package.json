@@ -1,0 +1,1785 @@
+{
+  "schema_version": 1,
+  "id": "deep-learning",
+  "title": "Advanced deep learning — initial seed",
+  "version": "0.1.0",
+  "entries": [
+    {
+      "document": {
+        "id": "dl:advanced-path",
+        "title": "Advanced deep learning",
+        "summary": "From established ML knowledge to reasoning about advanced architectures, learning dynamics and research problems.",
+        "body": "This curriculum is intended for a practitioner who already knows conventional supervised and unsupervised learning. Begin with diagnostics and use the foundational topics to fill specific gaps rather than replaying an introductory course.\n\nThe core path develops neural computation, optimization and representation learning. Specializations branch into architecture, reinforcement learning, multi-task and meta-learning, generative modeling, and systems. Research methodology is cross-cutting: use papers, derivations and experiments throughout.\n\n**Content status:** initial framework seed. Optimization and MoE have substantive starter lessons and assessments; other topics establish a curriculum outline and curated sources for subsequent research and authoring. This is not the complete graduate-level curriculum.",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "path",
+          "goal": "Reason from mathematical learning mechanisms to observed model behavior. Diagnose failures, compare interventions, formulate learning objectives, and evaluate research claims through concrete experiments.",
+          "primary": [
+            "dl:math",
+            "dl:neural-computation",
+            "dl:optimization",
+            "dl:representation",
+            "dl:research-methods"
+          ],
+          "branches": [
+            {
+              "id": "architectures",
+              "title": "Advanced architectures",
+              "description": "Attention, conditional computation and routing.",
+              "from_topic": "dl:optimization",
+              "topics": [
+                "dl:attention",
+                "dl:moe",
+                "dl:moe-training"
+              ],
+              "rejoin_topic": "dl:research-methods"
+            },
+            {
+              "id": "rl",
+              "title": "Reinforcement and multi-agent learning",
+              "description": "Sequential decision-making, credit assignment and cooperation.",
+              "from_topic": "dl:optimization",
+              "topics": [
+                "dl:rl",
+                "dl:marl"
+              ],
+              "rejoin_topic": "dl:research-methods"
+            },
+            {
+              "id": "meta",
+              "title": "Multi-task and meta-learning",
+              "description": "Interacting objectives, adaptation and transfer.",
+              "from_topic": "dl:optimization",
+              "topics": [
+                "dl:multitask",
+                "dl:gradient-interference",
+                "dl:meta-learning"
+              ],
+              "rejoin_topic": "dl:research-methods"
+            },
+            {
+              "id": "generative",
+              "title": "Probabilistic and generative models",
+              "description": "Latent-variable inference and generative objectives.",
+              "from_topic": "dl:representation",
+              "topics": [
+                "dl:generative"
+              ],
+              "rejoin_topic": "dl:research-methods"
+            },
+            {
+              "id": "systems",
+              "title": "Deep learning systems",
+              "description": "Scaling, hardware, numerics and distributed training.",
+              "from_topic": "dl:neural-computation",
+              "topics": [
+                "dl:systems"
+              ],
+              "rejoin_topic": "dl:research-methods"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:mml",
+        "title": "Mathematics for Machine Learning",
+        "summary": "Free mathematical foundations textbook.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://mml-book.github.io/",
+          "resource_type": "book",
+          "authors": [
+            "Marc Peter Deisenroth",
+            "A. Aldo Faisal",
+            "Cheng Soon Ong"
+          ],
+          "publication": "2020"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:dl-book",
+        "title": "Deep Learning",
+        "summary": "Neural network and optimization foundations.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://www.deeplearningbook.org/",
+          "resource_type": "book",
+          "authors": [
+            "Ian Goodfellow",
+            "Yoshua Bengio",
+            "Aaron Courville"
+          ],
+          "publication": "2016"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:micrograd-video",
+        "title": "The spelled-out intro to neural networks and backpropagation: building micrograd",
+        "summary": "Construct a small automatic differentiation engine and neural network.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://www.youtube.com/watch?v=VMj-3S1tku0",
+          "resource_type": "video",
+          "authors": [
+            "Andrej Karpathy"
+          ],
+          "publication": null
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:cs336",
+        "title": "Stanford CS336 — Language Modeling from Scratch",
+        "summary": "Language model architecture, training and systems.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://cs336.stanford.edu/",
+          "resource_type": "course",
+          "authors": [
+            "Stanford University"
+          ],
+          "publication": null
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:cs330",
+        "title": "Stanford CS330 — Deep Multi-Task and Meta Learning",
+        "summary": "Multi-task learning, adaptation and meta-learning.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://web.stanford.edu/class/cs330/",
+          "resource_type": "course",
+          "authors": [
+            "Stanford University"
+          ],
+          "publication": null
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:cs285",
+        "title": "Berkeley CS285 — Deep Reinforcement Learning",
+        "summary": "Graduate-level deep reinforcement learning.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://rail.eecs.berkeley.edu/deeprlcourse/",
+          "resource_type": "course",
+          "authors": [
+            "UC Berkeley"
+          ],
+          "publication": null
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:sutton-barto",
+        "title": "Reinforcement Learning: An Introduction",
+        "summary": "Foundations of sequential decision-making.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "http://incompleteideas.net/book/the-book-2nd.html",
+          "resource_type": "book",
+          "authors": [
+            "Richard S. Sutton",
+            "Andrew G. Barto"
+          ],
+          "publication": "2018"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:marl-book",
+        "title": "Multi-Agent Reinforcement Learning: Foundations and Modern Approaches",
+        "summary": "Graduate textbook on multi-agent learning.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://www.marl-book.com/",
+          "resource_type": "book",
+          "authors": [
+            "Stefano V. Albrecht",
+            "Filippos Christianos",
+            "Lukas Schäfer"
+          ],
+          "publication": "2024"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:switch-paper",
+        "title": "Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity",
+        "summary": "Top-1 expert routing, capacity and load-balancing loss.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://arxiv.org/abs/2101.03961",
+          "resource_type": "paper",
+          "authors": [
+            "William Fedus",
+            "Barret Zoph",
+            "Noam Shazeer"
+          ],
+          "publication": "2021 preprint"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:sparse-moe-paper",
+        "title": "Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer",
+        "summary": "Sparsely gated experts and auxiliary losses.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://arxiv.org/abs/1701.06538",
+          "resource_type": "paper",
+          "authors": [
+            "Noam Shazeer et al."
+          ],
+          "publication": "2017"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:pcgrad-paper",
+        "title": "Gradient Surgery for Multi-Task Learning",
+        "summary": "Conflict between task gradients and gradient projection.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://arxiv.org/abs/2001.06782",
+          "resource_type": "paper",
+          "authors": [
+            "Tianhe Yu et al."
+          ],
+          "publication": "2020"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:attention-paper",
+        "title": "Attention Is All You Need",
+        "summary": "Original transformer architecture.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://arxiv.org/abs/1706.03762",
+          "resource_type": "paper",
+          "authors": [
+            "Ashish Vaswani et al."
+          ],
+          "publication": "2017"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:chin-paper",
+        "title": "Training Compute-Optimal Large Language Models",
+        "summary": "Compute allocation between parameter count and training data.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://arxiv.org/abs/2203.15556",
+          "resource_type": "paper",
+          "authors": [
+            "Jordan Hoffmann et al."
+          ],
+          "publication": "2022"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:simclr-paper",
+        "title": "A Simple Framework for Contrastive Learning of Visual Representations",
+        "summary": "Contrastive representation learning and augmentation.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://arxiv.org/abs/2002.05709",
+          "resource_type": "paper",
+          "authors": [
+            "Ting Chen et al."
+          ],
+          "publication": "2020"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:vae-paper",
+        "title": "Auto-Encoding Variational Bayes",
+        "summary": "Variational latent-variable learning.",
+        "body": "",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "resource",
+          "url": "https://arxiv.org/abs/1312.6114",
+          "resource_type": "paper",
+          "authors": [
+            "Diederik P. Kingma",
+            "Max Welling"
+          ],
+          "publication": "2013 preprint"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:math",
+        "title": "Mathematical foundations",
+        "summary": "Diagnose gaps in matrix calculus, probability, information theory and numerical optimization.",
+        "body": "Use this topic as a gap-filling route. You should be able to manipulate matrix products, identify gradient shapes, reason about expectations, interpret entropy and KL divergence, and understand local first- and second-order approximations.\n\nA useful diagnostic is not whether you can recite the definition of a gradient, but whether you can derive the gradient of a scalar loss with respect to a matrix and explain the assumptions used in the derivation.\n\n## Core concepts\n\n- Linear transformations and matrix/tensor dimensions.\n- Jacobians, vector-Jacobian products and chain rules.\n- Random variables, conditional probability, expectation and variance.\n- Cross-entropy, likelihood, KL divergence and information-theoretic interpretations.\n- Numerical conditioning, local curvature and stochastic estimates.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "gradient-shapes",
+              "text": "Derive gradients with compatible shapes."
+            },
+            {
+              "id": "probability",
+              "text": "Reason about conditional probability and expected values."
+            },
+            {
+              "id": "information",
+              "text": "Distinguish entropy, cross-entropy and KL divergence."
+            }
+          ],
+          "materials": [],
+          "resources": [
+            {
+              "resource_id": "dl:mml",
+              "purpose": "Use relevant chapters selectively; attempt derivations before reading solutions.",
+              "core": true,
+              "locator": "Chapters 2–7"
+            },
+            {
+              "resource_id": "dl:dl-book",
+              "purpose": "Review mathematical background as needed.",
+              "core": false,
+              "locator": "Chapters 2–5"
+            }
+          ],
+          "assessments": [],
+          "depth": "diagnostic"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:neural-computation",
+        "title": "Neural computation",
+        "summary": "Understand differentiable computation and numerical behavior, not just network APIs.",
+        "body": "A neural network is a composition of parameterized transformations. Reverse-mode automatic differentiation efficiently computes how a scalar output depends on each parameter. It does not determine what the learning objective should be.\n\nDistinguish architecture, objective, optimizer, initialization, data distribution and precision. Each can produce different failure modes. Trace intermediate activations and gradients rather than attributing all unexpected behavior to a learning rate.\n\nFollow the micrograd exercise, then generalize the scalar chain rule to matrix multiplication and batched tensors. Study activation saturation, residual paths, initialization and normalization.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:math",
+            "relation": "prerequisite"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "differentiate",
+              "text": "Trace gradients through a computational graph."
+            },
+            {
+              "id": "numerics",
+              "text": "Explain how initialization, normalization and precision affect training."
+            }
+          ],
+          "materials": [],
+          "resources": [
+            {
+              "resource_id": "dl:micrograd-video",
+              "purpose": "Implement reverse-mode differentiation; do not merely watch.",
+              "core": true,
+              "locator": null
+            },
+            {
+              "resource_id": "dl:dl-book",
+              "purpose": "Read deep feedforward networks and practical methodology.",
+              "core": false,
+              "locator": "Chapters 6 and 11"
+            }
+          ],
+          "assessments": [],
+          "depth": "core"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:optimization",
+        "title": "Optimization and training dynamics",
+        "summary": "Diagnose observed model behavior through gradients, losses, curvature and empirical experiments.",
+        "body": "Learning is not the same as minimizing training loss as quickly as possible. The loss is a differentiable proxy for a desired outcome, and the optimizer determines how parameters respond to gradient estimates.\n\nFor parameters $\\theta$ and a mini-batch loss $L_B$, plain SGD updates\n\n$$\\theta_{t+1}=\\theta_t-\\eta\\nabla_\\theta L_B(\\theta_t).$$\n\nThis expression hides several sources of behavior: sampling variability, learning-rate schedules, parameterization, gradient scale, local curvature and regularization. Two models with the same objective may learn very different representations.\n\nBegin with [loss geometry](pathiel:dl:loss-geometry) and [gradient signals](pathiel:dl:gradient-signals). Then examine [gradient interference](pathiel:dl:gradient-interference) and [expert routing](pathiel:dl:moe-training) as architecture-specific examples of objectives competing for shared parameters.\n\nWhen diagnosing a training problem, identify the failure, propose competing explanations, and design measurements or ablations that distinguish them. Do not select an optimizer based solely on a familiar name.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:neural-computation",
+            "relation": "prerequisite"
+          },
+          {
+            "target_id": "dl:gradient-interference",
+            "relation": "related"
+          },
+          {
+            "target_id": "dl:moe-training",
+            "relation": "related"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "objective",
+              "text": "Distinguish an objective from the behavior it is intended to induce."
+            },
+            {
+              "id": "diagnose",
+              "text": "Propose measurements to distinguish optimization failure from objective mismatch."
+            },
+            {
+              "id": "gradient",
+              "text": "Reason about how changes in a loss alter gradients and parameters."
+            }
+          ],
+          "materials": [
+            "dl:loss-geometry",
+            "dl:gradient-signals",
+            "dl:optimization-example"
+          ],
+          "resources": [
+            {
+              "resource_id": "dl:dl-book",
+              "purpose": "Study optimization algorithms and numerical behavior.",
+              "core": true,
+              "locator": "Chapters 7–8"
+            }
+          ],
+          "assessments": [
+            "dl:optimization-diagnostic"
+          ],
+          "depth": "core"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:loss-geometry",
+        "title": "Loss landscapes and curvature",
+        "summary": "Local linear/quadratic approximations, conditioning and update stability.",
+        "body": "A loss function maps parameters to a scalar. Gradient descent uses the first-order local approximation\n\n$$L(\\theta+\\Delta)\\approx L(\\theta)+g^\\top\\Delta,$$\n\nwhere $g=\\nabla L(\\theta)$. A quadratic approximation adds $\\tfrac12\\Delta^\\top H\\Delta$, where $H$ is the Hessian.\n\nConsider $L(x,y)=\\frac12(ax^2+by^2)$ with $a,b>0$. A gradient update gives $x'=(1-\\eta a)x$ and $y'=(1-\\eta b)y$. Both directions converge for $0<\\eta<2/\\max(a,b)$. If $a\\gg b$, a rate small enough to remain stable along the steep direction can be very slow along the shallow direction. This is a conditioning problem, not evidence that the model needs more data.\n\nThe Hessian of a deep network is not generally positive definite or constant, and stochastic gradients add sampling variability. Momentum and adaptive optimizers change update dynamics, not the underlying objective. Their behavior depends on parameterization, gradient statistics, and schedules.\n\n**Diagnostic measurements:** track training and validation loss separately; inspect gradient norms, update-to-weight ratios, learning-rate sensitivity and signs of numerical overflow. An apparently flat loss may result from saturation, disconnected gradients, insufficient step size or an objective that cannot distinguish outputs. Those explanations imply different interventions.",
+        "tags": [
+          "optimization",
+          "calculus"
+        ],
+        "links": [
+          {
+            "target_id": "dl:optimization",
+            "relation": "related"
+          }
+        ],
+        "data": {
+          "type": "concept"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:gradient-signals",
+        "title": "Gradient signals and auxiliary objectives",
+        "summary": "How objective composition changes learning signals.",
+        "body": "Suppose a model minimizes $L=L_1+\\lambda L_2$. Its gradient is\n\n$$\\nabla_\\theta L=\\nabla_\\theta L_1+\\lambda\\nabla_\\theta L_2.$$\n\nThe coefficient $\\lambda$ is not a direct measure of the relative influence of the two objectives. Influence also depends on gradient magnitude, direction, variance, and which parameters each term reaches. If a term is disconnected from a particular parameter group, its value can change without exerting a direct gradient on those parameters.\n\nFor two task gradients $g_1,g_2$, their dot product measures local first-order interaction. Under an update $-\\eta g_1$, the first-order change in task 2 is $-\\eta g_2^\\top g_1$. A negative dot product therefore predicts a local increase in task 2 loss for that update. This is not a proof of global task incompatibility.\n\nAn auxiliary objective can improve training while leaving inference unchanged. But the proxy can be optimized in unintended ways. When adding a term, specify what variables it directly influences, what behavior it is meant to induce, and what failure modes remain invisible to it.\n\nSee [gradient interference](pathiel:dl:gradient-interference) for multi-task learning and [load balancing](pathiel:dl:load-balancing) for router objectives.",
+        "tags": [
+          "gradients",
+          "loss functions"
+        ],
+        "links": [
+          {
+            "target_id": "dl:optimization",
+            "relation": "related"
+          }
+        ],
+        "data": {
+          "type": "concept"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:optimization-example",
+        "title": "Worked example: competing gradients",
+        "summary": "A first-order calculation for two learning objectives.",
+        "body": "Let $g_1=(2,0)$ and $g_2=(-1,1)$ at the current parameters. Suppose the objective is $L=L_1+\\lambda L_2$.\n\nWith $\\lambda=1$, the aggregate gradient is $g=(1,1)$ and the update is $-\\eta(1,1)$. First-order changes in the two task losses are $-2\\eta$ and $0$ respectively.\n\nWith $\\lambda=3$, $g=(-1,3)$. The change in task 1 is $+2\\eta$, while the change in task 2 is $-4\\eta$. Increasing the coefficient did not uniformly improve both tasks.\n\nA gradient-projection strategy can remove the component of one task gradient that opposes another, for example $g_1'=g_1-\\frac{g_1^\\top g_2}{\\|g_2\\|^2}g_2$ when the dot product is negative. In this example $g_1'=(1,1)$, perpendicular to $g_2$.\n\nThe calculation is local. Curvature, stochasticity and longer trajectories can alter the observed effect. Compare task-specific metrics rather than assuming a modified aggregate gradient is universally preferable.",
+        "tags": [
+          "worked example"
+        ],
+        "links": [
+          {
+            "target_id": "dl:gradient-signals",
+            "relation": "related"
+          },
+          {
+            "target_id": "dl:gradient-interference",
+            "relation": "related"
+          }
+        ],
+        "data": {
+          "type": "worked_example"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:representation",
+        "title": "Representation learning",
+        "summary": "Study what information learned representations retain and discard.",
+        "body": "A representation is a learned mapping from observations to a space used by a downstream computation. Its usefulness depends on the task: invariance to nuisance variation may be desirable, while invariance to a relevant factor destroys signal.\n\nStudy supervised embeddings, autoencoders, contrastive and non-contrastive self-supervised objectives, representation collapse, transfer and disentanglement. Compare representation geometry using actual downstream tasks, not solely visual clusters.\n\nAn important question is how an objective prevents the trivial solution where every input maps to the same embedding. Different approaches rely on negatives, asymmetry, variance constraints or other mechanisms. These are not interchangeable explanations.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:optimization",
+            "relation": "prerequisite"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "representation",
+              "text": "Explain how a learning objective shapes representations."
+            },
+            {
+              "id": "collapse",
+              "text": "Identify a representation-collapse failure mode and distinguish it from useful invariance."
+            }
+          ],
+          "materials": [],
+          "resources": [
+            {
+              "resource_id": "dl:simclr-paper",
+              "purpose": "Examine contrastive objective and ablations.",
+              "core": true,
+              "locator": null
+            }
+          ],
+          "assessments": [],
+          "depth": "core"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:attention",
+        "title": "Attention and transformers",
+        "summary": "Understand attention mechanisms, representation flow and architectural inductive biases.",
+        "body": "Scaled dot-product attention computes\n\n$$\\operatorname{Attention}(Q,K,V)=\\operatorname{softmax}(QK^\\top/\\sqrt{d_k})V.$$\n\nThis is a learned, content-dependent aggregation. It is not the only way to mix information across sequence positions. Examine why the scaling is used, how masking restricts information, and how attention weights interact with values and downstream transformations.\n\nThe feed-forward sublayer is an independent site for architectural modification. A mixture-of-experts model commonly replaces a dense feed-forward block with multiple expert blocks and a learned routing mechanism.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:neural-computation",
+            "relation": "prerequisite"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "attention",
+              "text": "Derive the shape and role of Q, K and V."
+            },
+            {
+              "id": "tradeoffs",
+              "text": "Compare architectural trade-offs of attention and alternatives."
+            }
+          ],
+          "materials": [],
+          "resources": [
+            {
+              "resource_id": "dl:attention-paper",
+              "purpose": "Read the original attention mechanism and architectural motivation.",
+              "core": true,
+              "locator": null
+            },
+            {
+              "resource_id": "dl:cs336",
+              "purpose": "Study modern architecture and attention alternatives.",
+              "core": true,
+              "locator": null
+            }
+          ],
+          "assessments": [],
+          "depth": "advanced"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:moe",
+        "title": "Mixture-of-experts architectures",
+        "summary": "Understand sparse conditional computation and why parameter count is not identical to compute per token.",
+        "body": "A mixture-of-experts layer contains several parameterized transformations called experts and a router that selects or weights them for each input. In a sparse MoE transformer, experts are often feed-forward networks. The attention block may remain dense.\n\nFor token representation $x$, router logits $z=W_rx$, and expert functions $E_i(x)$, a simplified top-$k$ layer can be written as\n\n$$y=\\sum_{i\\in S_k(x)}w_i(x)E_i(x),$$\n\nwhere $S_k(x)$ is the selected expert set and weights may be normalized over the selected set. Exact implementations vary. Sparse activation can increase total parameter capacity without proportionally increasing per-token expert compute, but routing, communication, memory and capacity constraints matter.\n\nExperts receive training signals primarily from routed tokens. Router decisions consequently affect which experts learn and how the allocation evolves. Non-differentiable top-$k$ selection complicates the relationship between task loss and the routing decision.\n\nRead [conditional computation](pathiel:dl:conditional-computation) before moving to [router training and expert utilization](pathiel:dl:moe-training).",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:attention",
+            "relation": "prerequisite"
+          },
+          {
+            "target_id": "dl:optimization",
+            "relation": "prerequisite"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "sparsity",
+              "text": "Explain sparse conditional computation and the parameter/compute distinction."
+            },
+            {
+              "id": "router",
+              "text": "Trace the roles of router scores, expert selection and expert outputs."
+            }
+          ],
+          "materials": [
+            "dl:conditional-computation"
+          ],
+          "resources": [
+            {
+              "resource_id": "dl:sparse-moe-paper",
+              "purpose": "Study sparsely gated layer and auxiliary objectives.",
+              "core": true,
+              "locator": null
+            },
+            {
+              "resource_id": "dl:cs336",
+              "purpose": "Review architecture and expert parallelism.",
+              "core": true,
+              "locator": null
+            }
+          ],
+          "assessments": [],
+          "depth": "advanced"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:conditional-computation",
+        "title": "Conditional computation",
+        "summary": "A mechanism for selecting a subset of model computation for a given input.",
+        "body": "A dense layer applies its full set of transformations to every input. Conditional computation instead chooses computation based on input or context. Sparse MoE is one instance; adaptive depth and dynamic routing are other examples.\n\nFor $N$ equal-size experts and top-$k$ routing, expert parameter count scales with $N$ while activated expert computation per token scales approximately with $k$, ignoring router and communication overhead. This distinction does not guarantee lower wall-clock latency: grouped matrix multiplications, expert capacity, dispatch, device placement and interconnect traffic can dominate.\n\nConditional computation also changes training data exposure. Expert $i$ trains on a routed distribution rather than the full data distribution, which can support specialization or produce starvation. Measure the achieved behavior rather than assuming sparsity causes useful specialization.",
+        "tags": [
+          "architecture"
+        ],
+        "links": [
+          {
+            "target_id": "dl:moe",
+            "relation": "related"
+          }
+        ],
+        "data": {
+          "type": "concept"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:moe-training",
+        "title": "Router training and expert utilization",
+        "summary": "Diagnose expert imbalance, starvation, capacity pressure and the effects of auxiliary objectives.",
+        "body": "## The problem\n\nSuppose eight experts are available but most tokens select only two. This is an observation, not yet a diagnosis. The skew could reflect router collapse, input distribution imbalance, a capacity bottleneck, or useful specialization. Compare routing behavior across training time, data strata and tasks.\n\n## Distinguish four measurements\n\n| Quantity | What it reveals |\n|---|---|\n| Assignment fraction | Hard routing decisions, ideally before and after capacity constraints |\n| Mean router probability | Soft routing preference before selection |\n| Expert training exposure | Number and diversity of tokens contributing gradients |\n| Quality and system metrics | Task losses, per-domain performance, dropped or rerouted tokens, dispatch latency |\n\nThese measurements need not agree. For example, capacity overflow can make observed processed-token counts seem balanced even while the router prefers one expert.\n\n## Interventions\n\nA [load-balancing loss](pathiel:dl:load-balancing) can encourage routing away from overloaded experts. Initialization, routing noise, capacity factor, router temperature and other constraints can also influence the dynamics, but implementation details matter. Some techniques have costs in training stability or specialization. Increasing balancing strength is not a universal solution.\n\n```mermaid\nflowchart TD\n    X[Token representation] --> R[Router scores]\n    R --> K[Top-k selection]\n    K --> C[Dispatch and capacity]\n    C --> E[Selected expert computations]\n    E --> Y[Weighted combination]\n    R --> L[Auxiliary router objective]\n    K --> L\n    Y --> T[Task objective]\n```\n\n## Research exercise\n\nKeep model, data order and compute budget controlled. Compare routing traces and quality metrics under several balancing strengths. Check whether the same experts dominate all input domains, whether utilization improves before capacity limits, and whether improved balance helps or harms performance. Read [the worked example](pathiel:dl:moe-utilization-example), then attempt the assessment without treating equal utilization as the sole goal.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:moe",
+            "relation": "prerequisite"
+          },
+          {
+            "target_id": "dl:optimization",
+            "relation": "prerequisite"
+          },
+          {
+            "target_id": "dl:gradient-signals",
+            "relation": "related"
+          },
+          {
+            "target_id": "dl:systems",
+            "relation": "related"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "diagnose",
+              "text": "Distinguish pathological routing collapse from useful specialization."
+            },
+            {
+              "id": "balance",
+              "text": "Explain what a load-balancing objective directly optimizes."
+            },
+            {
+              "id": "design",
+              "text": "Design diagnostic experiments and compare routing interventions."
+            }
+          ],
+          "materials": [
+            "dl:load-balancing",
+            "dl:moe-utilization-example"
+          ],
+          "resources": [
+            {
+              "resource_id": "dl:switch-paper",
+              "purpose": "Examine the auxiliary loss, capacity and observed training behavior.",
+              "core": true,
+              "locator": "Routing and load balancing"
+            },
+            {
+              "resource_id": "dl:sparse-moe-paper",
+              "purpose": "Compare earlier importance and load objectives.",
+              "core": false,
+              "locator": null
+            }
+          ],
+          "assessments": [
+            "dl:moe-diagnostic",
+            "dl:moe-practice",
+            "dl:moe-test"
+          ],
+          "depth": "advanced"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:load-balancing",
+        "title": "Load-balancing objective",
+        "summary": "Encourage distributed routing without claiming that uniform assignments imply useful specialization.",
+        "body": "In a simplified top-1 Switch-style router, for a batch of $T$ tokens and $N$ experts, define\n\n$$f_i=\\frac1T\\sum_{x\\in B}\\mathbf{1}\\{\\operatorname{argmax} p(x)=i\\},\\qquad P_i=\\frac1T\\sum_{x\\in B}p_i(x).$$\n\nHere $f_i$ is the hard assignment fraction and $P_i$ the mean router probability. A commonly used auxiliary term is\n\n$$L_{\\mathrm{balance}}=\\alpha N\\sum_i f_iP_i.$$\n\nThe discrete hard assignment fraction is treated as non-differentiable in this formulation; the soft probability provides a gradient path. The term discourages placing large mean routing probability on already frequently selected experts. For a uniform $f$ and $P$, the scaled dot product equals $\\alpha$. This is a reference value, not a proof that every optimization trajectory converges to uniform assignments.\n\nThe task loss and balancing loss can compete. The balance term does not measure semantic specialization, expert quality, or the diversity of the training examples arriving at each expert. A larger coefficient can change utilization while hurting task performance. Capacity and dispatch policies further complicate the observed fractions.\n\n## Read the source\n\nSee [Switch Transformers](pathiel:dl:switch-paper) for the original formulation and its training context. Do not assume every MoE implementation uses this exact objective.",
+        "tags": [
+          "moe",
+          "optimization",
+          "routing"
+        ],
+        "links": [
+          {
+            "target_id": "dl:moe-training",
+            "relation": "related"
+          },
+          {
+            "target_id": "dl:gradient-signals",
+            "relation": "related"
+          }
+        ],
+        "data": {
+          "type": "concept"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:moe-utilization-example",
+        "title": "Worked example: interpreting expert imbalance",
+        "summary": "Compare utilization statistics without treating one number as a diagnosis.",
+        "body": "Assume four experts, top-1 routing, and a batch large enough for stable estimates. Observed assignment fractions are $(0.70,0.20,0.07,0.03)$ and mean router probabilities are $(0.55,0.25,0.12,0.08)$.\n\nThe scaled dot product in a simplified Switch-style balancing loss is\n\n$$4(0.70\\times0.55+0.20\\times0.25+0.07\\times0.12+0.03\\times0.08)=1.7832.$$\n\nUniform assignments and mean probabilities give 1. The comparison tells us the soft routing probabilities and hard assignments are concentrated together. It does not tell us whether the experts are poorly specialized.\n\nSuppose the batch contains mostly examples from one domain and the dominant expert has learned useful specialization for that domain. Global utilization can be skewed even when per-domain quality is strong. Conversely, if every domain selects the same expert, other experts receive little training exposure, and quality stagnates, the evidence for starvation becomes stronger.\n\nA reasonable investigation records pre-capacity assignments, post-dispatch counts, per-domain routing histograms, per-expert gradient exposure and task metrics over time. Change a single balancing control under a comparable training budget and inspect both allocation and quality.",
+        "tags": [
+          "worked example",
+          "moe"
+        ],
+        "links": [
+          {
+            "target_id": "dl:load-balancing",
+            "relation": "related"
+          },
+          {
+            "target_id": "dl:moe-training",
+            "relation": "related"
+          }
+        ],
+        "data": {
+          "type": "worked_example"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:rl",
+        "title": "Reinforcement learning",
+        "summary": "Sequential decision-making, policy optimization, exploration and credit assignment.",
+        "body": "An MDP models states, actions, transition dynamics and rewards. A policy maps available observations to actions or action distributions. A value function estimates expected future return under a policy.\n\nUnlike ordinary supervised learning, actions affect future data. Learning signals can be delayed, observations incomplete, and sampling dependent on the policy. Study Bellman equations, temporal-difference learning, policy gradients, actor-critic methods, exploration, model-based learning and offline evaluation.\n\nThe curriculum uses benign examples such as inventory allocation, resource scheduling and navigation in simulation. Focus on how objective choices alter behavior and how to evaluate unexpected behavior.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:optimization",
+            "relation": "prerequisite"
+          },
+          {
+            "target_id": "dl:math",
+            "relation": "prerequisite"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "mdp",
+              "text": "Formulate a benign sequential decision problem as an MDP."
+            },
+            {
+              "id": "credit",
+              "text": "Explain temporal credit assignment and compare value-based and policy-gradient methods."
+            }
+          ],
+          "materials": [],
+          "resources": [
+            {
+              "resource_id": "dl:sutton-barto",
+              "purpose": "Derive the core equations and study tabular methods before deep variants.",
+              "core": true,
+              "locator": null
+            },
+            {
+              "resource_id": "dl:cs285",
+              "purpose": "Study modern deep RL algorithms and assignments.",
+              "core": true,
+              "locator": null
+            }
+          ],
+          "assessments": [],
+          "depth": "advanced"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:marl",
+        "title": "Multi-agent reinforcement learning",
+        "summary": "Cooperation, partial observability, non-stationarity and collective learning.",
+        "body": "A multi-agent system introduces interacting policies. Changes in one policy can change the effective environment faced by others, making independent learning non-stationary. A collective outcome may obscure the contribution of individual agents.\n\nStudy stochastic games, centralized training with decentralized execution, joint versus individual observations, coordination, credit assignment, communication, and equilibrium concepts. Use nonviolent cooperative domains such as warehouse robots, shared-resource allocation or cooperative simulation.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:rl",
+            "relation": "prerequisite"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "interaction",
+              "text": "Explain why learning with other adapting agents differs from single-agent learning."
+            },
+            {
+              "id": "coordination",
+              "text": "Compare learning under joint and local observations in cooperative tasks."
+            }
+          ],
+          "materials": [],
+          "resources": [
+            {
+              "resource_id": "dl:marl-book",
+              "purpose": "Study foundational models, algorithms and cooperative learning examples.",
+              "core": true,
+              "locator": null
+            }
+          ],
+          "assessments": [],
+          "depth": "advanced"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:multitask",
+        "title": "Multi-task learning",
+        "summary": "Shared representations, competing tasks and transfer.",
+        "body": "Multi-task learning optimizes several tasks within a shared system. Shared parameters can enable positive transfer, but differences in loss scale, data availability, task difficulty or gradient direction can produce negative transfer.\n\nSeparate architectural sharing (which parameters are common) from objective composition (how task losses are weighted) and data sampling (how often a task contributes updates). These are different intervention surfaces.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:optimization",
+            "relation": "prerequisite"
+          },
+          {
+            "target_id": "dl:representation",
+            "relation": "prerequisite"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "sharing",
+              "text": "Distinguish shared parameters, objective weighting and task sampling."
+            }
+          ],
+          "materials": [],
+          "resources": [
+            {
+              "resource_id": "dl:cs330",
+              "purpose": "Study multi-task learning and transfer.",
+              "core": true,
+              "locator": null
+            }
+          ],
+          "assessments": [],
+          "depth": "advanced"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:gradient-interference",
+        "title": "Gradient interference",
+        "summary": "Analyze local interaction between gradients from multiple learning objectives.",
+        "body": "For shared parameters, two task gradients may align, be orthogonal or oppose one another. The first-order change of task $j$ under a step along $-g_i$ is proportional to $-g_j^\\top g_i$.\n\nGradient conflict is local and parameter-dependent. It is not synonymous with incompatible tasks or proof that a multi-task model is failing. Gradient magnitudes, task scale, stochasticity and curvature all matter.\n\nStudy gradient surgery as one class of interventions, then contrast it with loss weighting, sampling adjustments, separate parameters and routing. Each addresses a different hypothesized cause.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:multitask",
+            "relation": "prerequisite"
+          },
+          {
+            "target_id": "dl:optimization",
+            "relation": "prerequisite"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "local",
+              "text": "Calculate a local first-order interaction between task gradients."
+            },
+            {
+              "id": "intervention",
+              "text": "Compare gradient projection with architectural or sampling interventions."
+            }
+          ],
+          "materials": [
+            "dl:gradient-signals",
+            "dl:optimization-example"
+          ],
+          "resources": [
+            {
+              "resource_id": "dl:pcgrad-paper",
+              "purpose": "Analyze the proposed method and empirical evidence.",
+              "core": true,
+              "locator": null
+            }
+          ],
+          "assessments": [
+            "dl:gradient-practice"
+          ],
+          "depth": "advanced"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:meta-learning",
+        "title": "Meta-learning and adaptation",
+        "summary": "Learning across tasks and adapting to new distributions.",
+        "body": "Meta-learning treats the ability to learn or adapt as a learning objective. The unit of training often shifts from examples to tasks or episodes. Distinguish ordinary transfer, few-shot prediction, optimization-based adaptation, and learning a shared initialization.\n\nStudy evaluation on genuinely held-out tasks, adaptation budgets, task distributions and the distinction between memorization and reusable inductive bias.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:multitask",
+            "relation": "prerequisite"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "adaptation",
+              "text": "Distinguish transfer learning from explicit optimization of adaptation."
+            }
+          ],
+          "materials": [],
+          "resources": [
+            {
+              "resource_id": "dl:cs330",
+              "purpose": "Study meta-learning and generalization.",
+              "core": true,
+              "locator": null
+            }
+          ],
+          "assessments": [],
+          "depth": "advanced"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:generative",
+        "title": "Probabilistic and generative models",
+        "summary": "Latent variables, approximate inference and generative training objectives.",
+        "body": "Generative models learn a distribution over observations, possibly conditioned on other variables. A latent-variable model introduces unobserved quantities whose posterior can be difficult to compute exactly.\n\nStudy variational inference and evidence lower bounds, autoregressive factorization, diffusion models and the relationship between training objectives and sampling procedures. Compare likelihood and sample quality rather than assuming they measure the same property.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:representation",
+            "relation": "prerequisite"
+          },
+          {
+            "target_id": "dl:math",
+            "relation": "prerequisite"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "inference",
+              "text": "Explain why approximate inference is required in many latent-variable models."
+            },
+            {
+              "id": "objective",
+              "text": "Distinguish generative training objectives from sampling methods."
+            }
+          ],
+          "materials": [],
+          "resources": [
+            {
+              "resource_id": "dl:vae-paper",
+              "purpose": "Derive the variational objective and examine reparameterization.",
+              "core": true,
+              "locator": null
+            }
+          ],
+          "assessments": [],
+          "depth": "advanced"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:systems",
+        "title": "Deep learning systems",
+        "summary": "Scaling, mixed precision, distributed training and hardware efficiency.",
+        "body": "Training a model is a systems problem as well as a statistical one. Model parameters, optimizer state, activations and communication impose different bottlenecks. Batch size, sequence length, precision and device placement interact.\n\nStudy data, tensor, pipeline and expert parallelism; gradient accumulation and checkpointing; mixed precision; compute and memory estimates; and empirical scaling laws. A scaling relationship observed under one data regime and architecture is not a universal guarantee.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:neural-computation",
+            "relation": "prerequisite"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "bottlenecks",
+              "text": "Identify compute, memory and communication bottlenecks."
+            },
+            {
+              "id": "scaling",
+              "text": "Reason about allocating a fixed training budget."
+            }
+          ],
+          "materials": [],
+          "resources": [
+            {
+              "resource_id": "dl:cs336",
+              "purpose": "Study efficiency, distributed training and scaling laws.",
+              "core": true,
+              "locator": null
+            },
+            {
+              "resource_id": "dl:chin-paper",
+              "purpose": "Examine compute-optimal training experiments and assumptions.",
+              "core": true,
+              "locator": null
+            }
+          ],
+          "assessments": [],
+          "depth": "advanced"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:research-methods",
+        "title": "Research methodology",
+        "summary": "Translate observed behavior into testable hypotheses and evaluate evidence.",
+        "body": "## A useful research loop\n\n1. Define the behavior and measurement before selecting an intervention.\n2. Generate competing explanations and identify what each predicts.\n3. Choose an experiment that distinguishes the explanations.\n4. Compare controlled baselines and meaningful ablations at a relevant budget.\n5. Inspect variance and failure cases, not only the best run.\n6. Record what changed, what evidence supports the conclusion and what remains uncertain.\n\nFor a paper, reconstruct its problem, objective, assumptions, baseline and evidence. Ask whether its claim follows from the reported measurements and whether the experimental regime resembles your intended use. Reproduction, implementation and theoretical reasoning are complementary skills.",
+        "tags": [
+          "deep learning"
+        ],
+        "links": [
+          {
+            "target_id": "dl:optimization",
+            "relation": "prerequisite"
+          }
+        ],
+        "data": {
+          "type": "topic",
+          "objectives": [
+            {
+              "id": "experiment",
+              "text": "Design a controlled experiment that differentiates competing hypotheses."
+            },
+            {
+              "id": "paper",
+              "text": "Explain a research claim and its supporting evidence, limitations and assumptions."
+            }
+          ],
+          "materials": [],
+          "resources": [],
+          "assessments": [],
+          "depth": "cross-cutting"
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:q-opt-1",
+        "title": "Interpreting a training failure",
+        "summary": "",
+        "body": "Training loss has stopped improving, but the gradient norm is near zero. Which conclusion follows from that observation alone?",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "question",
+          "question_kind": "single_choice",
+          "choices": [
+            {
+              "id": "a",
+              "text": "The learning rate must be too low."
+            },
+            {
+              "id": "b",
+              "text": "The model has necessarily reached a global minimum."
+            },
+            {
+              "id": "c",
+              "text": "The dataset is necessarily too small."
+            },
+            {
+              "id": "d",
+              "text": "No unique cause is established; additional measurements are needed."
+            }
+          ],
+          "answer": {
+            "type": "choices",
+            "ids": [
+              "d"
+            ]
+          },
+          "explanation": "A small gradient can have multiple causes. Inspect activation saturation, gradient paths, objective sensitivity and numerical precision before choosing an intervention.",
+          "targets": [
+            {
+              "item_id": "dl:optimization",
+              "objective_id": "diagnose",
+              "dimension": "recognition"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:q-opt-2",
+        "title": "Reasoning about auxiliary objectives",
+        "summary": "",
+        "body": "A model uses $L=L_a+\\lambda L_b$. Increasing $\\lambda$ improves the value of $L_b$ but worsens the validation task metric associated with $L_a$. Explain at least two possible mechanisms and propose a diagnostic experiment.",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "question",
+          "question_kind": "scenario",
+          "choices": [],
+          "answer": {
+            "type": "rubric",
+            "model_answer": "The auxiliary gradient may conflict with the task gradient on shared parameters; its magnitude or scale may dominate updates. The auxiliary objective may also be a poor proxy for the desired behavior, or validation distribution may differ. Compare task-specific gradient directions/norms, training versus validation behavior and controlled runs over balancing coefficients with otherwise comparable conditions.",
+            "criteria": [
+              {
+                "id": "mechanisms",
+                "description": "Identify two distinct plausible mechanisms.",
+                "weight": 2
+              },
+              {
+                "id": "diagnostic",
+                "description": "Propose measurements that distinguish them.",
+                "weight": 2
+              },
+              {
+                "id": "controls",
+                "description": "Describe controlled comparison and relevant task metrics.",
+                "weight": 1
+              }
+            ]
+          },
+          "explanation": "A loss value alone does not reveal the influence of its gradient. Separate optimization dynamics from mismatch between objectives and metrics.",
+          "targets": [
+            {
+              "item_id": "dl:optimization",
+              "objective_id": "objective",
+              "dimension": "application"
+            },
+            {
+              "item_id": "dl:optimization",
+              "objective_id": "diagnose",
+              "dimension": "application"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:optimization-diagnostic",
+        "title": "Optimization diagnostic",
+        "summary": "Identify gaps in loss interpretation and training dynamics.",
+        "body": "Attempt the questions independently before inspecting feedback. Explain assumptions and trade-offs where relevant.",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "assessment",
+          "mode": "diagnostic",
+          "questions": [
+            "dl:q-opt-1",
+            "dl:q-opt-2"
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:q-moe-1",
+        "title": "Expert utilization versus collapse",
+        "summary": "",
+        "body": "A sparse MoE routes 78% of tokens to two out of eight experts. Which observation would be most directly useful in distinguishing genuine specialization from a pathological failure?",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "question",
+          "question_kind": "single_choice",
+          "choices": [
+            {
+              "id": "a",
+              "text": "The total number of expert parameters."
+            },
+            {
+              "id": "b",
+              "text": "Whether the histogram is exactly uniform."
+            },
+            {
+              "id": "c",
+              "text": "Routing and expert exposure across domains over time, together with task performance."
+            },
+            {
+              "id": "d",
+              "text": "The router loss value from a single batch."
+            }
+          ],
+          "answer": {
+            "type": "choices",
+            "ids": [
+              "c"
+            ]
+          },
+          "explanation": "Per-domain behavior, training exposure and quality reveal more than a global assignment histogram. Capacity can also hide routing preference.",
+          "targets": [
+            {
+              "item_id": "dl:moe-training",
+              "objective_id": "diagnose",
+              "dimension": "recognition"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:q-moe-2",
+        "title": "What can cause misleading utilization statistics?",
+        "summary": "",
+        "body": "Select all observations that can make processed-token utilization misleading when diagnosing router preferences.",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "question",
+          "question_kind": "multiple_choice",
+          "choices": [
+            {
+              "id": "a",
+              "text": "An overloaded expert reaches its capacity and drops tokens."
+            },
+            {
+              "id": "b",
+              "text": "Tokens are rerouted after the initial choice."
+            },
+            {
+              "id": "c",
+              "text": "The experts have equal parameter counts."
+            },
+            {
+              "id": "d",
+              "text": "A batch is dominated by one input domain."
+            }
+          ],
+          "answer": {
+            "type": "choices",
+            "ids": [
+              "a",
+              "b",
+              "d"
+            ]
+          },
+          "explanation": "Post-dispatch metrics may be distorted by capacity limits and token rerouting. Aggregate data mixture may obscure domain-level behavior. Parameter count alone is not a measurement of preference.",
+          "targets": [
+            {
+              "item_id": "dl:moe-training",
+              "objective_id": "diagnose",
+              "dimension": "recognition"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:q-moe-3",
+        "title": "Compute the balancing term",
+        "summary": "",
+        "body": "For four experts, let $f=(0.5,0.3,0.1,0.1)$ and $P=(0.4,0.3,0.2,0.1)$. Compute $N\\sum_i f_iP_i$, compare it to the uniform reference, and explain what the statistic does not establish.",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "question",
+          "question_kind": "mathematical",
+          "choices": [],
+          "answer": {
+            "type": "rubric",
+            "model_answer": "The dot product is 0.20 + 0.09 + 0.02 + 0.01 = 0.32; multiplying by four gives 1.28. Uniform f and P yield 1. This indicates joint concentration of hard assignments and soft probability in this batch, not proof of harmful collapse, semantic specialization, or task quality.",
+            "criteria": [
+              {
+                "id": "calculation",
+                "description": "Compute 1.28 correctly.",
+                "weight": 2
+              },
+              {
+                "id": "reference",
+                "description": "Identify uniform reference as 1.",
+                "weight": 1
+              },
+              {
+                "id": "limits",
+                "description": "State why the statistic is insufficient to diagnose collapse.",
+                "weight": 2
+              }
+            ]
+          },
+          "explanation": "The loss uses both hard assignment fractions and soft router probabilities; its value is not a specialization metric.",
+          "targets": [
+            {
+              "item_id": "dl:moe-training",
+              "objective_id": "balance",
+              "dimension": "derivation"
+            },
+            {
+              "item_id": "dl:load-balancing",
+              "objective_id": null,
+              "dimension": "derivation"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:q-moe-4",
+        "title": "Investigate skewed routing",
+        "summary": "",
+        "body": "A model has sparse top-2 routing. During training, most tokens repeatedly select a few experts. You have capacity to run three controlled experiments. Explain what you would measure first, propose competing explanations, and describe how you would decide whether an intervention was beneficial.",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "question",
+          "question_kind": "scenario",
+          "choices": [],
+          "answer": {
+            "type": "rubric",
+            "model_answer": "Start by measuring hard selections before capacity, soft router preferences, post-dispatch counts, expert training exposure, overflow and per-domain/task quality over time. Consider pathological starvation, useful input-conditioned specialization, data mixture and capacity effects. Choose controlled interventions based on these measurements, e.g. compare balancing coefficients under a fixed budget, inspect capacity effects, or stratify evaluation by domain. Judge both task quality and routing/system behavior rather than uniformity alone.",
+            "criteria": [
+              {
+                "id": "metrics",
+                "description": "Measure preference, actual utilization/exposure and task quality separately.",
+                "weight": 3
+              },
+              {
+                "id": "hypotheses",
+                "description": "Distinguish plausible causes of observed skew.",
+                "weight": 3
+              },
+              {
+                "id": "experiment",
+                "description": "Propose controlled experiments tied to hypotheses.",
+                "weight": 3
+              },
+              {
+                "id": "tradeoff",
+                "description": "Evaluate trade-offs rather than maximizing uniformity.",
+                "weight": 2
+              }
+            ]
+          },
+          "explanation": "This is a reasoning problem. Multiple intervention sequences can be defensible if they are grounded in measurements and competing hypotheses.",
+          "targets": [
+            {
+              "item_id": "dl:moe-training",
+              "objective_id": "diagnose",
+              "dimension": "application"
+            },
+            {
+              "item_id": "dl:moe-training",
+              "objective_id": "design",
+              "dimension": "application"
+            },
+            {
+              "item_id": "dl:optimization",
+              "objective_id": "diagnose",
+              "dimension": "application"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:q-moe-5",
+        "title": "Explain sparse compute",
+        "summary": "",
+        "body": "Explain why increasing the number of experts in a sparse top-k MoE does not imply a proportional increase in activated compute per token, and identify two costs that can nevertheless increase.",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "question",
+          "question_kind": "explanation",
+          "choices": [],
+          "answer": {
+            "type": "rubric",
+            "model_answer": "At fixed expert size and k, total expert parameters grow with expert count, while each token runs only k expert transformations. Router scoring, memory, expert dispatch, inter-device communication, padding and capacity overhead may still grow. Wall-clock efficiency depends on placement and hardware utilization.",
+            "criteria": [
+              {
+                "id": "distinction",
+                "description": "Separate total parameters from activated expert compute.",
+                "weight": 2
+              },
+              {
+                "id": "costs",
+                "description": "Explain at least two other costs.",
+                "weight": 2
+              },
+              {
+                "id": "qualification",
+                "description": "Avoid asserting guaranteed speed or cost savings.",
+                "weight": 1
+              }
+            ]
+          },
+          "explanation": "Sparse activation is a computational property, not a guarantee of lower end-to-end latency.",
+          "targets": [
+            {
+              "item_id": "dl:moe",
+              "objective_id": "sparsity",
+              "dimension": "explanation"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:q-moe-6",
+        "title": "Name the auxiliary objective",
+        "summary": "",
+        "body": "What is the common name for an auxiliary router objective intended to discourage concentrating assignments on a small subset of experts?",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "question",
+          "question_kind": "short_answer",
+          "choices": [],
+          "answer": {
+            "type": "exact",
+            "accepted": [
+              "load balancing loss",
+              "load-balancing loss",
+              "auxiliary load balancing loss",
+              "auxiliary load-balancing loss",
+              "load balancing",
+              "load-balancing"
+            ]
+          },
+          "explanation": "A load-balancing auxiliary objective can influence router allocation. The name does not imply a single universal formula.",
+          "targets": [
+            {
+              "item_id": "dl:moe-training",
+              "objective_id": "balance",
+              "dimension": "recall"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:q-grad-1",
+        "title": "Local gradient conflict",
+        "summary": "",
+        "body": "Let $g_1=(1,2)$ and $g_2=(-2,0)$. Compute their dot product and the first-order effect on task 2 of taking a small update $-\\eta g_1$. Does the result imply the tasks are globally incompatible?",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "question",
+          "question_kind": "mathematical",
+          "choices": [],
+          "answer": {
+            "type": "rubric",
+            "model_answer": "The dot product is -2. The first-order change in L2 is -η(-2)=+2η; task 2 loss locally increases. This does not establish global incompatibility because gradients and curvature change along the trajectory.",
+            "criteria": [
+              {
+                "id": "dot",
+                "description": "Compute -2.",
+                "weight": 1
+              },
+              {
+                "id": "direction",
+                "description": "Identify first-order increase +2η.",
+                "weight": 2
+              },
+              {
+                "id": "scope",
+                "description": "Explain the local nature of the conclusion.",
+                "weight": 2
+              }
+            ]
+          },
+          "explanation": "Gradient conflict describes a local relationship, not a proof that two tasks cannot be learned jointly.",
+          "targets": [
+            {
+              "item_id": "dl:gradient-interference",
+              "objective_id": "local",
+              "dimension": "derivation"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:q-grad-2",
+        "title": "Compare interventions",
+        "summary": "",
+        "body": "Two tasks share a backbone. One has a much larger gradient norm and often opposes the other. Describe an experimental comparison of loss weighting, sampling, gradient projection and partial parameter separation.",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "question",
+          "question_kind": "practical",
+          "choices": [],
+          "answer": {
+            "type": "rubric",
+            "model_answer": "Measure per-task gradient norms and directional alignment, exposure, performance and validation metrics. Compare controlled baselines: adjust weighting or sampling for scale/exposure, project conflicting gradients for local directional interaction, and reduce sharing for persistent parameter conflict. Hold budget and data comparable; examine both task performance and variance. No intervention is universally best.",
+            "criteria": [
+              {
+                "id": "diagnose",
+                "description": "Measure scale, direction and task exposure separately.",
+                "weight": 2
+              },
+              {
+                "id": "mechanisms",
+                "description": "Explain what each intervention changes.",
+                "weight": 3
+              },
+              {
+                "id": "evaluation",
+                "description": "Use comparable baselines and task-specific metrics.",
+                "weight": 2
+              }
+            ]
+          },
+          "explanation": "These interventions act at different mechanisms; compare them using evidence.",
+          "targets": [
+            {
+              "item_id": "dl:gradient-interference",
+              "objective_id": "intervention",
+              "dimension": "implementation"
+            },
+            {
+              "item_id": "dl:multitask",
+              "objective_id": "sharing",
+              "dimension": "application"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:moe-diagnostic",
+        "title": "MoE diagnostic",
+        "summary": "Recognize core distinctions in sparse expert training.",
+        "body": "Attempt the questions independently before inspecting feedback. Explain assumptions and trade-offs where relevant.",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "assessment",
+          "mode": "diagnostic",
+          "questions": [
+            "dl:q-moe-1",
+            "dl:q-moe-6"
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:moe-practice",
+        "title": "MoE routing practice",
+        "summary": "Practice allocation diagnostics and calculate a balancing term with immediate feedback.",
+        "body": "Attempt the questions independently before inspecting feedback. Explain assumptions and trade-offs where relevant.",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "assessment",
+          "mode": "practice",
+          "questions": [
+            "dl:q-moe-2",
+            "dl:q-moe-3"
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:moe-test",
+        "title": "MoE applied reasoning test",
+        "summary": "Explain conditional computation and diagnose an unfamiliar routing scenario.",
+        "body": "Attempt the questions independently before inspecting feedback. Explain assumptions and trade-offs where relevant.",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "assessment",
+          "mode": "test",
+          "questions": [
+            "dl:q-moe-5",
+            "dl:q-moe-4"
+          ]
+        }
+      }
+    },
+    {
+      "document": {
+        "id": "dl:gradient-practice",
+        "title": "Competing gradient practice",
+        "summary": "Calculate and diagnose first-order interactions between learning objectives.",
+        "body": "Attempt the questions independently before inspecting feedback. Explain assumptions and trade-offs where relevant.",
+        "tags": [],
+        "links": [],
+        "data": {
+          "type": "assessment",
+          "mode": "practice",
+          "questions": [
+            "dl:q-grad-1",
+            "dl:q-grad-2"
+          ]
+        }
+      }
+    }
+  ]
+}

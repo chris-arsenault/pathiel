@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+/backend/target/
+/backend/target-clippy/
+/backend/target-cov/
+/frontend/node_modules/
+/frontend/dist/
+/frontend/coverage/
+*.tsbuildinfo
+/infrastructure/terraform/.terraform/
+/infrastructure/terraform/.terraform.lock.hcl
+/infrastructure/terraform/*.tfstate
+/infrastructure/terraform/*.tfstate.*
+.ahara-tf-patterns/
+*.log
+.DS_Store

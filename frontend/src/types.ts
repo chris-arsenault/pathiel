@@ -1,0 +1,209 @@
+export type ContentKind =
+  | "path"
+  | "topic"
+  | "lesson"
+  | "concept"
+  | "term"
+  | "article"
+  | "worked_example"
+  | "resource"
+  | "question"
+  | "assessment";
+export type Relation =
+  "prerequisite" | "related" | "extension" | "reference" | "contains" | "progression" | "assesses";
+export type LinkRef = { target_id: string; relation: Relation };
+export type Objective = { id: string; text: string };
+export type Branch = {
+  id: string;
+  title: string;
+  description: string;
+  from_topic?: string | null;
+  rejoin_topic?: string | null;
+  topics: string[];
+};
+export type ResourceUse = {
+  resource_id: string;
+  purpose: string;
+  core: boolean;
+  locator?: string | null;
+  start_seconds?: number | null;
+  end_seconds?: number | null;
+};
+export type Dimension =
+  "recognition" | "recall" | "explanation" | "application" | "derivation" | "implementation";
+export type Target = { item_id: string; objective_id?: string | null; dimension: Dimension };
+export type Mode = "diagnostic" | "practice" | "quiz" | "test" | "review";
+export type QuestionKind =
+  | "single_choice"
+  | "multiple_choice"
+  | "short_answer"
+  | "mathematical"
+  | "scenario"
+  | "explanation"
+  | "practical";
+export type Choice = { id: string; text: string };
+export type Criterion = { id: string; description: string; weight: number };
+export type AnswerKey =
+  | { type: "choices"; ids: string[] }
+  | { type: "exact"; accepted: string[] }
+  | { type: "rubric"; criteria: Criterion[]; model_answer: string };
+export type PathData = { type: "path"; goal: string; primary: string[]; branches: Branch[] };
+export type TopicData = {
+  type: "topic";
+  objectives: Objective[];
+  materials: string[];
+  resources: ResourceUse[];
+  assessments: string[];
+  depth: string;
+};
+export type ResourceData = {
+  type: "resource";
+  url: string;
+  resource_type: string;
+  authors: string[];
+  publication?: string | null;
+};
+export type QuestionData = {
+  type: "question";
+  question_kind: QuestionKind;
+  choices: Choice[];
+  targets: Target[];
+  answer?: AnswerKey;
+  explanation?: string;
+};
+export type AssessmentData = { type: "assessment"; mode: Mode; questions: string[] };
+export type ContentData =
+  | PathData
+  | TopicData
+  | ResourceData
+  | QuestionData
+  | AssessmentData
+  | { type: "lesson" | "concept" | "article" | "worked_example" }
+  | { type: "term"; aliases: string[] };
+export type Document = {
+  id: string;
+  title: string;
+  summary: string;
+  body: string;
+  tags: string[];
+  links: LinkRef[];
+  data: ContentData;
+};
+export type Summary = {
+  id: string;
+  kind: ContentKind;
+  title: string;
+  summary: string;
+  revision: number;
+};
+export type Related = Summary & { relation: Relation };
+export type ContentDetail = {
+  revision: number;
+  document: Document;
+  backlinks: (Pick<Summary, "id" | "title" | "kind"> & { relation: Relation })[];
+  links: LinkRef[];
+};
+export type Source = { kind: string; provider?: string; reference?: string; excerpt?: string };
+export type ArtifactKind =
+  "note" | "gotcha" | "question" | "recommendation" | "path_proposal" | "content_draft";
+export type ArtifactStatus = "open" | "resolved" | "dismissed" | "accepted";
+export type Artifact = {
+  id: string;
+  target_id: string | null;
+  kind: ArtifactKind;
+  title: string;
+  body: string;
+  status: ArtifactStatus;
+  payload: unknown;
+  source: Source;
+  session_id?: string;
+  created_at: string;
+  updated_at: string;
+};
+export type Activity = {
+  id: string;
+  item_id: string;
+  event: "opened" | "completed" | "skipped" | "bookmarked";
+  revision: number;
+  path_id?: string;
+  occurred_at: string;
+};
+export type Evidence = {
+  id: string;
+  target_id: string;
+  objective_id?: string;
+  outcome: string;
+  dimension: Dimension;
+  detail: string;
+  source: Source;
+  created_at: string;
+  evaluation_id?: string;
+};
+export type Understanding = {
+  target_id: string;
+  objective_id?: string;
+  title: string;
+  dimension: Dimension;
+  state: "familiar" | "developing" | "demonstrated" | "review_needed";
+  detail: string;
+  last_evidence: string;
+};
+export type Profile = {
+  evidence: Evidence[];
+  activity: Activity[];
+  understanding: Understanding[];
+};
+export type Context = {
+  content: ContentDetail;
+  related: Related[];
+  profile: Profile;
+  annotations: Artifact[];
+};
+export type PathDetail = {
+  revision: number;
+  document: Document & { data: PathData };
+  topics: (Pick<Document, "id" | "title" | "summary"> & { data: TopicData })[];
+  personal_branches: Branch[];
+  activity: Pick<Activity, "item_id" | "event" | "occurred_at">[];
+};
+export type Evaluation = {
+  id: string;
+  score: number;
+  feedback: string;
+  criterion_results: unknown;
+  source: Source;
+  created_at: string;
+};
+export type Attempt = {
+  id: string;
+  assessment_id: string;
+  assessment_revision: number;
+  mode: Mode;
+  started_at: string;
+  submitted_at: string | null;
+  title?: string;
+};
+export type Answer = string | string[];
+export type AttemptQuestion = {
+  question: Document & { data: QuestionData };
+  revision: number;
+  answer: Answer | null;
+  evaluation: Evaluation | null;
+  answer_key?: AnswerKey;
+  explanation?: string;
+};
+export type AttemptDetail = { attempt: Attempt; questions: AttemptQuestion[] };
+export type Recommendations = {
+  artifacts: Artifact[];
+  gaps: Understanding[];
+  assessments?: Summary[];
+};
+export type PackageEntry = { expected_revision?: number | null; document: Document };
+export type ContentPackage = {
+  schema_version: number;
+  id: string;
+  title: string;
+  version: string;
+  entries: PackageEntry[];
+};
+export type PackageSummary = { id: string; title: string; version: string };

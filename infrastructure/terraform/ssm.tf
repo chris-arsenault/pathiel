@@ -1,0 +1,17 @@
+# Per-project DB credentials and shared auth parameters
+
+data "aws_ssm_parameter" "db_username" {
+  name = "/ahara/db/pathiel/username"
+}
+
+data "aws_ssm_parameter" "db_password" {
+  name = "/ahara/db/pathiel/password"
+}
+
+data "aws_ssm_parameter" "db_database" {
+  name = "/ahara/db/pathiel/database"
+}
+
+data "aws_ssm_parameter" "agent_issuer" {
+  name = "/ahara-auth/agent-issuer"
+}

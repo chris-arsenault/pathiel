@@ -1,0 +1,10 @@
+project: pathiel
+prefix: pathiel
+migrations: db/migrations
+stack:
+  - rust
+  - typescript
+  - terraform
+rust_artifacts:
+  lambdas:
+    - pathiel-api
