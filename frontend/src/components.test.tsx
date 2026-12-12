@@ -2,7 +2,9 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ContentRow, ErrorMessage, PageHeading, UnderstandingRow } from "./components";
-import type { Summary, Understanding } from "./types";
+import { DiagnosticSummary } from "./AssessmentFeedback";
+import { SessionsPanel } from "./SessionsPanel";
+import type { AttemptDetail, SessionSummary, Summary, Understanding } from "./types";
 
 const SAMPLE_TOPIC: Pick<Summary, "id" | "kind" | "title" | "summary"> = {
   id: "dl:moe",
@@ -16,9 +18,65 @@ const SAMPLE_UNDERSTANDING: Understanding = {
   title: "Mixture of Experts",
   dimension: "derivation",
   state: "demonstrated",
+  rationale: "Demonstrated through evaluated derivation.",
+  has_conflict: true,
   detail: "Derived auxiliary loss gradient.",
   last_evidence: "2026-12-12T00:00:00Z",
 };
+
+const SAMPLE_SESSION: SessionSummary = {
+  id: "sess-1",
+  title: "MoE Routing Deep Dive",
+  summary: "Discussed router collapse and load balancing.",
+  source: { kind: "tutor_observation", provider: "Claude" },
+  created_at: "2026-12-12T00:00:00Z",
+  artifacts: [],
+  evidence: [
+    {
+      id: "ev-1",
+      target_id: "dl:moe",
+      outcome: "difficulty",
+      dimension: "derivation",
+      detail: "Confused load-balance term sign.",
+    },
+  ],
+};
+
+const SAMPLE_DIAGNOSTIC: AttemptDetail = {
+  attempt: {
+    id: "att-1",
+    assessment_id: "dl:diag",
+    assessment_revision: 1,
+    mode: "diagnostic",
+    started_at: "2026-12-12T00:00:00Z",
+    submitted_at: "2026-12-12T00:10:00Z",
+  },
+  questions: [
+    {
+      question: {
+        id: "dl:q1",
+        title: "Q1",
+        summary: "",
+        body: "Prompt",
+        tags: [],
+        links: [],
+        data: { type: "question", question_kind: "single_choice", choices: [], targets: [] },
+      },
+      revision: 1,
+      answer: "a",
+      evaluation: {
+        id: "e1",
+        score: 0.0,
+        feedback: "Missed.",
+        criterion_results: [],
+        source: { kind: "deterministic" },
+        created_at: "2026-12-12T00:10:00Z",
+      },
+    },
+  ],
+};
+
+const SAMPLE_SESSIONS: SessionSummary[] = [SAMPLE_SESSION];
 
 describe("core UI components", () => {
   it("renders PageHeading and ErrorMessage", () => {
@@ -41,5 +99,19 @@ describe("core UI components", () => {
     );
     expect(screen.getByText("Conditional computation")).toBeTruthy();
     expect(screen.getByText("Demonstrated")).toBeTruthy();
+    expect(screen.getByText("Conflicting")).toBeTruthy();
+    expect(screen.getByText("Demonstrated through evaluated derivation.")).toBeTruthy();
+  });
+
+  it("renders DiagnosticSummary and SessionsPanel", () => {
+    render(
+      <MemoryRouter>
+        <DiagnosticSummary detail={SAMPLE_DIAGNOSTIC} />
+        <SessionsPanel sessions={SAMPLE_SESSIONS} />
+      </MemoryRouter>
+    );
+    expect(screen.getByText(/1 question flagged gaps/i)).toBeTruthy();
+    expect(screen.getByText("MoE Routing Deep Dive")).toBeTruthy();
+    expect(screen.getByText("Claude")).toBeTruthy();
   });
 });

@@ -169,6 +169,26 @@ function ExpectedAnswerDetails({
   );
 }
 
+export function DiagnosticSummary({ detail }: { detail: AttemptDetail }) {
+  if (detail.attempt.mode !== "diagnostic" || !detail.attempt.submitted_at) {
+    return null;
+  }
+  const missed = detail.questions.filter((q) => q.evaluation !== null && q.evaluation.score < 0.8);
+  const pending = detail.questions.filter((q) => q.evaluation === null).length;
+  const suffix = missed.length === 1 ? "" : "s";
+  const summaryText =
+    missed.length > 0
+      ? `${missed.length} question${suffix} flagged gaps to study before skipping ahead.`
+      : "No deterministic gaps detected; topics you demonstrated can be skipped.";
+  return (
+    <div className="inline-result" role="status">
+      <Badge tone={missed.length === 0 ? "success" : "warning"}>Diagnostic guidance</Badge>{" "}
+      {summaryText}
+      {pending > 0 ? ` ${pending} open-ended question(s) still await rubric evaluation.` : ""}
+    </div>
+  );
+}
+
 export function AnswerFeedback({
   q,
   attemptId,

@@ -1,9 +1,11 @@
 import { useCallback, useRef, useState } from "react";
-import { BookOpen, ClipboardCopy, Download, FileJson, Upload } from "lucide-react";
+import { ClipboardCopy, Download, FileJson, Upload } from "lucide-react";
 import { contentApi, operation } from "./api";
 import { useAction, useLoad } from "./hooks";
 import { Badge, Empty, ErrorMessage, Loading, PageHeading, Panel } from "./components";
-import type { Artifact, ContentPackage, PackageEntry, PackageSummary } from "./types";
+import { buildStagedPackage } from "./drafts";
+import { DraftsPanel } from "./DraftBundlePanel";
+import type { Artifact, ContentPackage, DraftPublishResult, PackageSummary } from "./types";
 
 const TEMPLATE: ContentPackage = {
   schema_version: 1,
@@ -34,21 +36,6 @@ function downloadJson(name: string, text: string) {
   URL.revokeObjectURL(url);
 }
 
-async function buildStagedPackage(artifact: Artifact): Promise<ContentPackage> {
-  const payload = artifact.payload as { package_id?: string; entry?: PackageEntry };
-  if (!payload?.entry || !payload.package_id) {
-    throw new Error("Draft is missing its content entry.");
-  }
-  const pkg = await contentApi.export(payload.package_id);
-  const idx = pkg.entries.findIndex((e) => e.document.id === payload.entry!.document.id);
-  if (idx >= 0) {
-    pkg.entries[idx] = payload.entry;
-  } else {
-    pkg.entries.push(payload.entry);
-  }
-  return pkg;
-}
-
 function PublishedPackagesPanel({
   loading,
   packages,
@@ -77,6 +64,7 @@ function PublishedPackagesPanel({
               <strong>{p.title}</strong>
               <div className="micro">
                 {p.id} · {p.version}
+                {p.item_count !== undefined ? ` · ${p.item_count} items` : ""}
               </div>
             </div>
             <button
@@ -98,45 +86,6 @@ function PublishedPackagesPanel({
             </button>
           </div>
         ))}
-    </Panel>
-  );
-}
-
-function DraftsPanel({
-  drafts,
-  pending,
-  onStage,
-}: {
-  drafts: Artifact[];
-  pending: boolean;
-  onStage: (artifact: Artifact) => void;
-}) {
-  return (
-    <Panel
-      title="Tutor content drafts"
-      subtitle="Drafts stay personal until explicitly promoted into canonical content."
-    >
-      {drafts.length > 0 ? (
-        drafts.map((a) => (
-          <div key={a.id} className="package-row">
-            <BookOpen size={20} />
-            <div className="grow">
-              <strong>{a.title}</strong>
-              <div className="micro">{a.source.provider ?? a.source.kind}</div>
-            </div>
-            <button
-              type="button"
-              className="button small secondary"
-              disabled={pending}
-              onClick={() => onStage(a)}
-            >
-              Stage
-            </button>
-          </div>
-        ))
-      ) : (
-        <Empty>No pending content drafts.</Empty>
-      )}
     </Panel>
   );
 }
@@ -281,6 +230,35 @@ function PackageEditorPanel({
   );
 }
 
+function useDraftMutations(
+  action: ReturnType<typeof useAction>,
+  reload: () => void,
+  onStaged: (pkg: ContentPackage) => void,
+  onBranchAccepted: () => void
+) {
+  const [lastPublished, setLastPublished] = useState<DraftPublishResult | null>(null);
+  const stageDraft = useCallback(
+    (artifact: Artifact) => {
+      action.run(() => buildStagedPackage(artifact), onStaged);
+    },
+    [action, onStaged]
+  );
+  const acceptBranch = useCallback(
+    (proposalId: string) => {
+      action.run(
+        () => operation("apply_path_change", { proposal_id: proposalId }),
+        () => {
+          setLastPublished((prev) => (prev ? { ...prev, branch_proposal_id: null } : null));
+          onBranchAccepted();
+          reload();
+        }
+      );
+    },
+    [action, onBranchAccepted, reload]
+  );
+  return { lastPublished, setLastPublished, stageDraft, acceptBranch };
+}
+
 function useAuthoringActions(reload: () => void) {
   const action = useAction();
   const [text, setText] = useState("");
@@ -292,6 +270,16 @@ function useAuthoringActions(reload: () => void) {
     setConfirmed(false);
     setResult("");
   }, []);
+  const handleStaged = useCallback((pkg: ContentPackage) => {
+    setText(JSON.stringify(pkg, null, 2));
+    setConfirmed(false);
+    setResult("Draft staged in editor. Review the revision and contents before publishing.");
+  }, []);
+  const handleBranchAccepted = useCallback(
+    () => setResult("Staged personal branch added to your learning path."),
+    []
+  );
+  const drafts = useDraftMutations(action, reload, handleStaged, handleBranchAccepted);
 
   const loadPackage = useCallback(
     (id: string) => {
@@ -302,7 +290,6 @@ function useAuthoringActions(reload: () => void) {
     },
     [action, updateText]
   );
-
   const downloadPackage = useCallback(
     (id: string) => {
       action.run(
@@ -312,7 +299,6 @@ function useAuthoringActions(reload: () => void) {
     },
     [action]
   );
-
   const publish = useCallback(() => {
     setResult("");
     action.run(
@@ -324,21 +310,6 @@ function useAuthoringActions(reload: () => void) {
       }
     );
   }, [action, reload, text]);
-
-  const stageDraft = useCallback(
-    (artifact: Artifact) => {
-      action.run(
-        () => buildStagedPackage(artifact),
-        (pkg) => {
-          setText(JSON.stringify(pkg, null, 2));
-          setConfirmed(false);
-          setResult("Draft staged in editor. Review the revision and contents before publishing.");
-        }
-      );
-    },
-    [action]
-  );
-
   const copyJson = useCallback(() => {
     action.run(() => navigator.clipboard.writeText(text));
   }, [action, text]);
@@ -354,8 +325,8 @@ function useAuthoringActions(reload: () => void) {
     loadPackage,
     downloadPackage,
     publish,
-    stageDraft,
     copyJson,
+    ...drafts,
   };
 }
 
@@ -373,7 +344,7 @@ export function AuthoringPage() {
       <PageHeading
         eyebrow="Content administration"
         title="Authoring"
-        description="Import, revise and export subject-independent educational packages. Personal learner state is never included in content exports."
+        description="Review tutor draft bundles or import, revise and export subject-independent educational packages. Personal learner state is never included in content exports."
       />
       <ErrorMessage error={state.error ?? editor.error} />
       <div className="split-layout">
@@ -384,7 +355,15 @@ export function AuthoringPage() {
           onEdit={editor.loadPackage}
           onDownload={editor.downloadPackage}
         />
-        <DraftsPanel drafts={openDrafts} pending={editor.pending} onStage={editor.stageDraft} />
+        <DraftsPanel
+          drafts={openDrafts}
+          pending={editor.pending}
+          lastPublished={editor.lastPublished}
+          onStage={editor.stageDraft}
+          onPublished={editor.setLastPublished}
+          onAcceptBranch={editor.acceptBranch}
+          onChanged={state.reload}
+        />
       </div>
       <PackageEditorPanel
         text={editor.text}

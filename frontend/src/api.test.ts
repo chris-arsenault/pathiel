@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   apiUrl,
   attemptHref,
+  contentApi,
   displayKind,
   itemHref,
   operation,
@@ -53,6 +54,32 @@ describe("api helpers", () => {
     });
     await expect(operation("submit_assessment", { attempt_id: "1" })).rejects.toThrow(
       "revision conflict"
+    );
+  });
+
+  it("posts explicit draft publication requests to /api/drafts/{id}/publish", async () => {
+    setAccessToken("tok-pub");
+    const mockFetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        published: true,
+        draft_id: "draft-1",
+        package_id: "deep-learning",
+        changed: 2,
+        unchanged: 0,
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    const res = await contentApi.publishDraft("draft-1", { rationale: "Reviewed citations" });
+    expect(res.published).toBe(true);
+    expect(res.changed).toBe(2);
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/drafts/draft-1/publish",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ Authorization: "Bearer tok-pub" }),
+      })
     );
   });
 });

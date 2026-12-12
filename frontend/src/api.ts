@@ -1,5 +1,5 @@
 import { getConfig } from "./config";
-import type { ContentPackage, PackageSummary } from "./types";
+import type { ContentPackage, DraftPublishResult, PackageEntry, PackageSummary } from "./types";
 
 let accessToken: string | null = null;
 
@@ -50,6 +50,11 @@ export const contentApi = {
     request<{ changed: number; unchanged: number; package_id: string }>("/api/packages/import", {
       method: "POST",
       body: JSON.stringify(pkg),
+    }),
+  publishDraft: (id: string, body: { entries?: PackageEntry[]; rationale?: string } = {}) =>
+    request<DraftPublishResult>(`/api/drafts/${encodeURIComponent(id)}/publish`, {
+      method: "POST",
+      body: JSON.stringify(body),
     }),
 };
 

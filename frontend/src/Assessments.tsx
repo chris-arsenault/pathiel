@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, CheckCircle2, ClipboardCheck, Clock } from "lucide-react";
+import { ArrowRight, CheckCircle2, ClipboardCheck, Clock, RotateCcw } from "lucide-react";
 import { attemptHref, displayKind, itemHref, operation } from "./api";
 import { useAction, useLoad } from "./hooks";
 import { Badge, DateText, Empty, ErrorMessage, Loading, PageHeading, Panel } from "./components";
@@ -99,12 +99,29 @@ export function AssessmentsPage() {
     [action, nav]
   );
 
+  const startTargetedReview = useCallback(() => {
+    action.run(
+      () => operation<AttemptDetail>("start_review_attempt", { limit: 6 }),
+      (a) => nav(attemptHref(a.attempt.id))
+    );
+  }, [action, nav]);
+
   return (
     <>
       <PageHeading
         eyebrow="Practice and evaluation"
         title="Assessments"
         description="Test what you can explain, derive and apply. Practice is for feedback; tests are evidence of understanding."
+        actions={
+          <button
+            type="button"
+            className="button secondary"
+            disabled={action.pending}
+            onClick={startTargetedReview}
+          >
+            <RotateCcw size={15} /> Start targeted review
+          </button>
+        }
       />
       <ErrorMessage error={state.error ?? action.error} />
       {state.loading ? (

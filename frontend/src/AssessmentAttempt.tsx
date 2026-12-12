@@ -5,7 +5,7 @@ import { displayKind, operation } from "./api";
 import { useAction, useLoad } from "./hooks";
 import { Badge, Empty, ErrorMessage, Loading, PageHeading, Panel } from "./components";
 import { Markdown } from "./MarkdownView";
-import { AnswerFeedback } from "./AssessmentFeedback";
+import { AnswerFeedback, DiagnosticSummary } from "./AssessmentFeedback";
 import type { Answer, Attempt, AttemptDetail, AttemptQuestion } from "./types";
 
 function selectedChoices(value: Answer): string[] {
@@ -353,22 +353,25 @@ export function AttemptPage() {
   }
 
   const submitted = Boolean(state.data.attempt.submitted_at);
+  const headingTitle =
+    state.data.attempt.title || (submitted ? "Assessment results" : "Assessment attempt");
   return (
     <>
       <div className="breadcrumbs">
         <Link to="/assessments">Assessments</Link>
         <span>/</span>
-        <span>Attempt</span>
+        <span>{headingTitle}</span>
       </div>
       <PageHeading
         eyebrow={displayKind(state.data.attempt.mode)}
-        title={submitted ? "Assessment results" : "Assessment attempt"}
+        title={headingTitle}
         description={
           submitted
             ? "Review feedback and identify concepts that require more work."
             : "Work through the questions. Save your own reasoning before reviewing explanations."
         }
       />
+      <DiagnosticSummary detail={state.data} />
       <ErrorMessage error={action.error} />
       <div className="attempt-layout">
         <AttemptSidebar

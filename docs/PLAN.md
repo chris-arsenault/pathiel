@@ -242,7 +242,7 @@ The precise format is an implementation decision. The important capabilities are
 - Updating educational content without losing notes or historical assessment attempts.
 - Adding a new subject without modifying the frontend or backend implementation.
 
-Make PostgreSQL the authoritative store for published content at runtime, with packages serving as a portable authoring and exchange format. Imports should create or update content revisions with conflict detection, rather than establish a second independently mutable source of truth.
+Make PostgreSQL the sole authoritative educational library from the first authored record onward. Fresh databases contain schema only — never a checked-in repository curriculum or seed. Structured packages serve as a portable transfer/recovery format, while web authoring, content agents, and tutor draft bundles all operate on the same revision-aware content service with per-revision provenance and conflict detection, independently of application releases.
 
 That also allows MCP to create new draft educational material without needing Git access. Personal information should never be exported into public content packages implicitly, particularly given that Pathiel's repository is public.
 

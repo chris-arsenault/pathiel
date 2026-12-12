@@ -253,6 +253,33 @@ pub struct Entry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RevisionProvenance {
+    pub actor: String,
+    pub kind: String,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub rationale: Option<String>,
+    #[serde(default)]
+    pub citations: Vec<String>,
+    #[serde(default)]
+    pub draft_id: Option<String>,
+}
+
+impl RevisionProvenance {
+    pub fn authoring(actor: &str, kind: &str) -> Self {
+        Self {
+            actor: actor.to_owned(),
+            kind: kind.to_owned(),
+            provider: None,
+            rationale: None,
+            citations: Vec::new(),
+            draft_id: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Source {
     pub kind: String,
     pub provider: Option<String>,
@@ -263,6 +290,8 @@ pub struct Source {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtifactInput {
     pub target_id: Option<String>,
+    #[serde(default)]
+    pub related_ids: Vec<String>,
     pub kind: String,
     pub title: String,
     pub body: String,
@@ -285,9 +314,37 @@ pub struct SessionInput {
     pub summary: String,
     pub source: Source,
     #[serde(default)]
+    pub idempotency_key: Option<String>,
+    #[serde(default)]
     pub artifacts: Vec<ArtifactInput>,
     #[serde(default)]
     pub evidence: Vec<EvidenceInput>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BranchProposalInput {
+    pub path_id: String,
+    pub branch: Branch,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DraftBundleInput {
+    pub package_id: String,
+    #[serde(default)]
+    pub package_title: Option<String>,
+    #[serde(default)]
+    pub package_version: Option<String>,
+    pub title: String,
+    #[serde(default)]
+    pub rationale: String,
+    #[serde(default)]
+    pub citations: Vec<String>,
+    pub entries: Vec<Entry>,
+    #[serde(default)]
+    pub branch_proposal: Option<BranchProposalInput>,
+    pub source: Source,
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
 }
 
 pub fn valid_id(s: &str) -> bool {
@@ -452,6 +509,122 @@ fn extract_markdown_links(body: &str, links: &mut BTreeSet<Link>) {
             });
         }
     }
+}
+
+pub fn bundle_affected_ids(
+    entries: &[Entry],
+    branch_proposal: Option<&BranchProposalInput>,
+) -> Vec<String> {
+    let mut ids = BTreeSet::new();
+    for entry in entries {
+        ids.insert(entry.document.id.clone());
+        for link in entry.document.references() {
+            ids.insert(link.target_id);
+        }
+    }
+    if let Some(proposal) = branch_proposal {
+        ids.insert(proposal.path_id.clone());
+        if let Some(from) = &proposal.branch.from_topic {
+            ids.insert(from.clone());
+        }
+        if let Some(rejoin) = &proposal.branch.rejoin_topic {
+            ids.insert(rejoin.clone());
+        }
+        for topic in &proposal.branch.topics {
+            ids.insert(topic.clone());
+        }
+    }
+    ids.into_iter().collect()
+}
+
+pub fn validate_answer_for_question(doc: &Document, answer: &Value) -> Result<(), String> {
+    let Content::Question {
+        question_kind,
+        choices,
+        ..
+    } = &doc.data
+    else {
+        return Err("document is not a question".into());
+    };
+    let valid_choice = |id: &str| choices.iter().any(|c| c.id == id);
+    match question_kind {
+        QuestionKind::SingleChoice => {
+            let selected = answer
+                .as_str()
+                .ok_or_else(|| "single choice answer must be a choice ID string".to_owned())?;
+            if !valid_choice(selected) {
+                return Err(format!("unknown choice ID: {selected}"));
+            }
+            Ok(())
+        }
+        QuestionKind::MultipleChoice => {
+            let arr = answer.as_array().ok_or_else(|| {
+                "multiple choice answer must be an array of choice IDs".to_owned()
+            })?;
+            let ids: Vec<String> = arr
+                .iter()
+                .map(|v| v.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| "multiple choice entries must be strings".to_owned())?;
+            if ids.is_empty() || !unique(ids.clone()) || !ids.iter().all(|id| valid_choice(id)) {
+                return Err("multiple choice answer requires distinct valid choice IDs".into());
+            }
+            Ok(())
+        }
+        QuestionKind::ShortAnswer
+        | QuestionKind::Mathematical
+        | QuestionKind::Scenario
+        | QuestionKind::Explanation
+        | QuestionKind::Practical => {
+            if answer.as_str().is_some_and(|s| !s.trim().is_empty()) {
+                Ok(())
+            } else {
+                Err("free-form answer must be a non-empty string".into())
+            }
+        }
+    }
+}
+
+pub fn validate_rubric_evaluation(
+    doc: &Document,
+    score: f64,
+    criterion_results: &Value,
+) -> Result<(), String> {
+    let Content::Question {
+        answer: AnswerKey::Rubric { criteria, .. },
+        ..
+    } = &doc.data
+    else {
+        return Err("deterministic questions cannot be externally graded".into());
+    };
+    if !score.is_finite() || !(0.0..=1.0).contains(&score) {
+        return Err("score must be between 0 and 1".into());
+    }
+    if criterion_results.is_null() {
+        return Ok(());
+    }
+    let Some(items) = criterion_results.as_array() else {
+        return Err("criterion_results must be an array".into());
+    };
+    let known: HashSet<&str> = criteria.iter().map(|c| c.id.as_str()).collect();
+    let mut seen = HashSet::new();
+    for item in items {
+        let cid = item
+            .get("criterion_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "criterion result missing criterion_id".to_owned())?;
+        if !known.contains(cid) || !seen.insert(cid) {
+            return Err(format!("invalid or duplicate criterion_id: {cid}"));
+        }
+        let cscore = item
+            .get("score")
+            .and_then(Value::as_f64)
+            .ok_or_else(|| format!("criterion {cid} missing numeric score"))?;
+        if !cscore.is_finite() || !(0.0..=1.0).contains(&cscore) {
+            return Err(format!("criterion {cid} score must be between 0 and 1"));
+        }
+    }
+    Ok(())
 }
 
 impl Document {
@@ -758,6 +931,68 @@ mod tests {
             target_id: "test:c1".into(),
             relation: Relation::Assesses
         }));
+    }
+
+    #[test]
+    fn validates_answer_shapes_and_rubric_criteria() {
+        let single = sample_question(
+            QuestionKind::SingleChoice,
+            vec![
+                Choice {
+                    id: "a".into(),
+                    text: "A".into(),
+                },
+                Choice {
+                    id: "b".into(),
+                    text: "B".into(),
+                },
+            ],
+            AnswerKey::Choices {
+                ids: vec!["a".into()],
+            },
+        );
+        assert!(validate_answer_for_question(&single, &json!("a")).is_ok());
+        assert!(validate_answer_for_question(&single, &json!("z")).is_err());
+        assert!(validate_answer_for_question(&single, &json!(["a"])).is_err());
+
+        let rubric = sample_question(
+            QuestionKind::Scenario,
+            vec![],
+            AnswerKey::Rubric {
+                criteria: vec![Criterion {
+                    id: "mech".into(),
+                    description: "Explain mechanism".into(),
+                    weight: 2.0,
+                }],
+                model_answer: "Worked answer".into(),
+            },
+        );
+        assert!(validate_answer_for_question(&rubric, &json!("Reasoned answer")).is_ok());
+        assert!(validate_answer_for_question(&rubric, &json!("   ")).is_err());
+        assert!(
+            validate_rubric_evaluation(
+                &rubric,
+                0.8,
+                &json!([{ "criterion_id": "mech", "score": 0.8 }])
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_rubric_evaluation(
+                &rubric,
+                0.8,
+                &json!([{ "criterion_id": "unknown", "score": 0.8 }])
+            )
+            .is_err()
+        );
+        assert!(
+            validate_rubric_evaluation(
+                &rubric,
+                0.8,
+                &json!([{ "criterion_id": "mech", "score": 1.5 }])
+            )
+            .is_err()
+        );
     }
 
     #[test]

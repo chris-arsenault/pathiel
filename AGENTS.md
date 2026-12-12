@@ -4,8 +4,8 @@ Read `docs/PLAN.md` (approved design) and `docs/CONTENT.md` (content contract) b
 
 ## Architectural invariants
 
-- Preserve content / system / learner separation; keep subject knowledge inside content packages.
-- Preserve revision-pinned assessment attempts, answer-key redaction before submission/reveal, and evidence provenance.
+- Preserve content / system / learner separation; PostgreSQL is the sole authoritative educational library (no checked-in curriculum or default seed). Keep subject knowledge out of application code.
+- Record per-revision provenance on content publication; preserve revision-pinned assessment attempts, answer-key redaction before submission/reveal, and evidence provenance.
 - Keep one shared `Application` boundary (`backend/src/application.rs`) for HTTP API, Lambda, and MCP.
 - Do not expose canonical content publication or direct path-change acceptance as MCP tools.
 - Do not invent a competing identity provider. Production routes authenticate via ALB `jwt-validation` + shared Cognito / `ahara-auth` CIMD; `backend/src/main.rs` (`pathiel serve`) is loopback-only for local development.

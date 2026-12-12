@@ -67,8 +67,15 @@ pub fn tools() -> Vec<Value> {
     vec![
         tool(
             "search_knowledge",
-            "Search published Pathiel knowledge, paths and resources (never answer keys).",
-            json!({ "query": string(), "kind": string() }),
+            "Search published Pathiel knowledge, paths and resources (never answer keys). Filter optionally by kind and tag.",
+            json!({ "query": string(), "kind": string(), "tag": string() }),
+            &[],
+            true,
+        ),
+        tool(
+            "list_content_inventory",
+            "List published packages, content item IDs, revisions, path outlines and topic objectives (never answer keys) so drafts can link cleanly and set expected_revision.",
+            json!({ "package_id": string(), "kind": string() }),
             &[],
             true,
         ),
@@ -102,16 +109,18 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "record_learning_session",
-            "Record a tutoring session and meaningful outcomes. Do not assume mastery because you explained material. Use evidence of learner performance; do not invent observations.",
+            "Record a tutoring session and meaningful outcomes. Pass idempotency_key for retry safety. Do not assume mastery because you explained material; record concrete evidence of learner performance.",
             json!({
                 "title": string(),
                 "summary": string(),
                 "source": source_schema(),
+                "idempotency_key": string(),
                 "artifacts": {
                     "type": "array",
                     "items": schema(
                         json!({
                             "target_id": string(),
+                            "related_ids": { "type": "array", "items": string() },
                             "kind": {
                                 "type": "string",
                                 "enum": ["note", "gotcha", "question", "recommendation", "path_proposal", "content_draft"]
@@ -147,6 +156,28 @@ pub fn tools() -> Vec<Value> {
             false,
         ),
         tool(
+            "list_sessions",
+            "List recent tutoring and study sessions with recorded artifacts and evidence for cross-assistant continuity.",
+            json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 100 } }),
+            &[],
+            true,
+        ),
+        tool(
+            "correct_evidence",
+            "Supersede an earlier learning evidence record with corrected outcome and rationale while preserving history.",
+            json!({
+                "supersedes_id": string(),
+                "outcome": {
+                    "type": "string",
+                    "enum": ["familiar", "success", "difficulty", "correction"]
+                },
+                "detail": string(),
+                "source": source_schema()
+            }),
+            &["supersedes_id", "outcome", "detail", "source"],
+            false,
+        ),
+        tool(
             "list_annotations",
             "Read personal notes, gotchas, questions, drafts and proposals.",
             json!({ "target_id": string() }),
@@ -177,6 +208,18 @@ pub fn tools() -> Vec<Value> {
             "Start a revision-pinned assessment attempt.",
             json!({ "id": string() }),
             &["id"],
+            false,
+        ),
+        tool(
+            "start_review_attempt",
+            "Start a targeted revision-pinned review attempt composed from published reusable questions (by explicit question_ids, target_ids, or the learner's active review gaps).",
+            json!({
+                "title": string(),
+                "target_ids": { "type": "array", "items": string() },
+                "question_ids": { "type": "array", "items": string() },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
+            }),
+            &[],
             false,
         ),
         tool(
@@ -228,9 +271,50 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "propose_content",
-            "Draft an educational content entry without publishing it. Entry contains expected_revision (nullable) and document (id,title,summary,body,tags,links,data). Consult the content package contract.",
-            json!({ "package_id": string(), "entry": object(), "source": source_schema() }),
+            "Draft a single educational content entry without publishing it. Entry contains expected_revision (nullable) and document (id,title,summary,body,tags,links,data).",
+            json!({
+                "package_id": string(),
+                "entry": object(),
+                "rationale": string(),
+                "citations": { "type": "array", "items": string() },
+                "idempotency_key": string(),
+                "source": source_schema()
+            }),
             &["package_id", "entry", "source"],
+            false,
+        ),
+        tool(
+            "propose_content_bundle",
+            "Draft a coherent multi-entry educational bundle (topics, lessons, concepts, examples, questions, assessments, optional branch_proposal) for explicit learner review and atomic batch publication in the web app. Never publishes canonical content directly.",
+            json!({
+                "package_id": string(),
+                "package_title": string(),
+                "package_version": string(),
+                "title": string(),
+                "rationale": string(),
+                "citations": { "type": "array", "items": string() },
+                "entries": { "type": "array", "items": object() },
+                "branch_proposal": schema(
+                    json!({
+                        "path_id": string(),
+                        "branch": schema(
+                            json!({
+                                "id": string(),
+                                "title": string(),
+                                "description": string(),
+                                "from_topic": string(),
+                                "rejoin_topic": string(),
+                                "topics": { "type": "array", "items": string() }
+                            }),
+                            &["id", "title", "topics"],
+                        )
+                    }),
+                    &["path_id", "branch"],
+                ),
+                "idempotency_key": string(),
+                "source": source_schema()
+            }),
+            &["package_id", "title", "entries", "source"],
             false,
         ),
         tool(
@@ -249,6 +333,7 @@ pub fn tools() -> Vec<Value> {
                     }),
                     &["id", "title", "topics"],
                 ),
+                "idempotency_key": string(),
                 "source": source_schema()
             }),
             &["path_id", "branch", "source"],
@@ -349,11 +434,19 @@ mod tests {
     fn tool_surface_excludes_canonical_publish_and_direct_path_apply() {
         let list = tools();
         let names: Vec<&str> = list.iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(names.len(), 17);
-        assert!(names.contains(&"record_learning_session"));
-        assert!(names.contains(&"propose_content"));
-        assert!(names.contains(&"propose_path_change"));
-        assert!(!names.contains(&"apply_path_change"));
-        assert!(!names.contains(&"import"));
+        assert_eq!(names.len(), 22);
+        let required = [
+            "record_learning_session",
+            "list_content_inventory",
+            "propose_content",
+            "propose_content_bundle",
+            "propose_path_change",
+            "list_sessions",
+            "correct_evidence",
+            "start_review_attempt",
+        ];
+        assert!(required.iter().all(|name| names.contains(name)));
+        let forbidden = ["apply_path_change", "publish_draft", "import"];
+        assert!(forbidden.iter().all(|name| !names.contains(name)));
     }
 }

@@ -46,12 +46,41 @@ export function PathsPage() {
   );
 }
 
+function topicUnderstandingState(detail: PathDetail, id: string): string | null {
+  const entries = (detail.understanding ?? []).filter((u) => u.target_id === id);
+  if (entries.length === 0) {
+    return null;
+  }
+  if (entries.some((u) => u.state === "review_needed")) {
+    return "review_needed";
+  }
+  if (entries.some((u) => u.state === "developing")) {
+    return "developing";
+  }
+  if (entries.some((u) => u.state === "demonstrated")) {
+    return "demonstrated";
+  }
+  return "familiar";
+}
+
+function understandingBadgeTone(state: string | null): string {
+  if (state === "demonstrated") {
+    return "success";
+  }
+  if (state === "developing" || state === "review_needed") {
+    return "warning";
+  }
+  return "";
+}
+
 function TopicLine({ id, detail, pathId }: { id: string; detail: PathDetail; pathId: string }) {
   const topic = detail.topics.find((t) => t.id === id);
   const status = detail.activity.find((a) => a.item_id === id)?.event;
+  const understanding = topicUnderstandingState(detail, id);
   if (!topic) {
     return <div className="error-message">Missing topic: {id}</div>;
   }
+  const uTone = understandingBadgeTone(understanding);
   return (
     <Link className="topic-line" to={`${itemHref(id)}?path=${encodeURIComponent(pathId)}`}>
       <StatusIcon status={status} />
@@ -61,6 +90,7 @@ function TopicLine({ id, detail, pathId }: { id: string; detail: PathDetail; pat
       </div>
       <div className="right-stack">
         <Badge>{displayKind(topic.data.depth || "topic")}</Badge>
+        {understanding && <Badge tone={uTone}>{displayKind(understanding)}</Badge>}
         {status === "skipped" && <span className="micro">Skipped</span>}
       </div>
       <ArrowRight size={16} />
@@ -95,6 +125,9 @@ function BranchOutline({
           <strong>{branch.title}</strong>
           <div className="micro">{meta}</div>
         </div>
+        {personal && branch.compatible === false && (
+          <Badge tone="warning">Canonical path changed</Badge>
+        )}
         <ChevronDown size={15} />
       </summary>
       {branch.description && <p className="branch-description">{branch.description}</p>}

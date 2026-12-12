@@ -1,4 +1,4 @@
-.PHONY: ci lint fmt typecheck test test-integration terraform-fmt-check build deploy db-up db-down seed backend frontend
+.PHONY: ci lint fmt typecheck test test-integration terraform-fmt-check build deploy db-up db-down backend frontend
 
 # Mirrors the shared workflow at chris-arsenault/ahara/.github/workflows/ci.yml.
 # Keep these targets in sync with that workflow.
@@ -37,9 +37,6 @@ db-up:
 
 db-down:
 	docker compose down
-
-seed:
-	cd backend && cargo run --bin pathiel -- import ../content/deep-learning/package.json
 
 backend:
 	cd backend && cargo run --bin pathiel -- serve

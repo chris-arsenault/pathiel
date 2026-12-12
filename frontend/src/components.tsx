@@ -106,8 +106,13 @@ export function DateText({ value }: { value: string }) {
   return <time dateTime={value}>{formatted}</time>;
 }
 
-export function ContentRow({ item }: { item: Pick<Summary, "id" | "kind" | "title" | "summary"> }) {
+export function ContentRow({
+  item,
+}: {
+  item: Pick<Summary, "id" | "kind" | "title" | "summary" | "tags">;
+}) {
   const destination = item.kind === "path" ? pathHref(item.id) : itemHref(item.id);
+  const tags = item.tags?.slice(0, 4) ?? [];
   return (
     <Link className="content-row" to={destination}>
       <div className="content-row-icon">
@@ -116,7 +121,10 @@ export function ContentRow({ item }: { item: Pick<Summary, "id" | "kind" | "titl
       <div className="content-row-text">
         <div className="row-title">{item.title}</div>
         {item.summary && <p>{item.summary}</p>}
-        <div className="micro">{displayKind(item.kind)}</div>
+        <div className="micro">
+          {displayKind(item.kind)}
+          {tags.length > 0 ? ` · ${tags.join(", ")}` : ""}
+        </div>
       </div>
       <ArrowRight size={16} className="muted" />
     </Link>
@@ -150,11 +158,14 @@ export function UnderstandingRow({ item }: { item: Understanding }) {
         <div className="micro">
           {displayKind(item.dimension)}
           {item.objective_id ? ` · ${item.objective_id}` : ""}
+          {item.evidence_count ? ` · ${item.evidence_count} records` : ""}
         </div>
         <p>{item.detail}</p>
+        {item.rationale && <div className="micro">{item.rationale}</div>}
       </div>
       <div className="right-stack">
         <Badge tone={understandingTone(item.state)}>{displayKind(item.state)}</Badge>
+        {item.has_conflict && <Badge tone="warning">Conflicting</Badge>}
         <span className="micro">
           <DateText value={item.last_evidence} />
         </span>

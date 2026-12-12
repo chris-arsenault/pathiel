@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
-import { displayKind, itemHref, operation } from "./api";
-import { useLoad } from "./hooks";
+import { useCallback, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowRight, RotateCcw } from "lucide-react";
+import { attemptHref, displayKind, itemHref, operation } from "./api";
+import { useAction, useLoad } from "./hooks";
 import {
   Badge,
   ContentRow,
@@ -15,15 +15,39 @@ import {
   UnderstandingRow,
 } from "./components";
 import { ArtifactCard } from "./Annotations";
-import type { Profile, Recommendations } from "./types";
+import type { AttemptDetail, Evidence, Profile, Recommendations } from "./types";
 
 const REVIEW_TABS = ["priorities", "all", "evidence"] as const;
 type ReviewTab = (typeof REVIEW_TABS)[number];
 
 function ReviewPriorities({ recs, onChange }: { recs: Recommendations; onChange: () => void }) {
   const assessments = recs.assessments ?? [];
+  const pendingEvals = recs.pending_evaluations ?? [];
   return (
     <>
+      {pendingEvals.length > 0 && (
+        <Panel
+          title="Pending rubric evaluations"
+          subtitle="Submitted open-ended responses awaiting self-reflection or tutor evaluation"
+        >
+          {pendingEvals.map((item) => (
+            <Link
+              key={`${item.attempt_id}-${item.question_id}`}
+              to={attemptHref(item.attempt_id)}
+              className="history-row"
+            >
+              <div className="grow">
+                <strong>{item.question_title}</strong>
+                <div className="micro">
+                  {item.attempt_title} · {displayKind(item.mode)} ·{" "}
+                  <DateText value={item.submitted_at} />
+                </div>
+              </div>
+              <Badge tone="warning">Needs evaluation</Badge>
+            </Link>
+          ))}
+        </Panel>
+      )}
       <div className="split-layout">
         <Panel
           title="Concepts to revisit"
@@ -62,32 +86,121 @@ function ReviewPriorities({ recs, onChange }: { recs: Recommendations; onChange:
   );
 }
 
-function EvidenceHistoryPanel({ profile }: { profile: Profile }) {
+function EvidenceRowItem({ item, onChanged }: { item: Evidence; onChanged: () => void }) {
+  const [outcome, setOutcome] = useState("correction");
+  const [detail, setDetail] = useState("");
+  const action = useAction();
+
+  const submitCorrection = () =>
+    action.run(
+      () =>
+        operation("correct_evidence", {
+          supersedes_id: item.id,
+          outcome,
+          detail,
+          source: { kind: "self_report", provider: "web" },
+        }),
+      () => {
+        setDetail("");
+        onChanged();
+      }
+    );
+
   return (
-    <Panel title="Evidence history">
+    <article className="evidence-row">
+      <div className="artifact-meta">
+        <Badge>{displayKind(item.outcome)}</Badge>
+        <Badge>{displayKind(item.dimension)}</Badge>
+        <span className="micro">
+          <DateText value={item.created_at} />
+        </span>
+      </div>
+      <Link className="row-title" to={itemHref(item.target_id)}>
+        {item.target_id}
+      </Link>
+      <p>{item.detail}</p>
+      <div className="micro">
+        Source: {item.source.provider ?? displayKind(item.source.kind)}
+        {item.source.reference ? ` · ${item.source.reference}` : ""}
+      </div>
+      {item.source.excerpt && <blockquote>{item.source.excerpt}</blockquote>}
+      <details className="rubric-self">
+        <summary>Correct or supersede record</summary>
+        <label>
+          Revised outcome
+          <select value={outcome} onChange={(e) => setOutcome(e.target.value)}>
+            <option value="correction">Correction</option>
+            <option value="familiar">Familiar</option>
+            <option value="difficulty">Difficulty</option>
+            <option value="success">Success (self-report)</option>
+          </select>
+        </label>
+        <label>
+          Rationale
+          <textarea
+            rows={2}
+            value={detail}
+            onChange={(e) => setDetail(e.target.value)}
+            placeholder="Explain why this evidence record is being superseded…"
+          />
+        </label>
+        <ErrorMessage error={action.error} />
+        <button
+          type="button"
+          className="button secondary small"
+          disabled={!detail.trim() || action.pending}
+          onClick={submitCorrection}
+        >
+          Supersede evidence
+        </button>
+      </details>
+    </article>
+  );
+}
+
+function EvidenceHistoryPanel({ profile, onChanged }: { profile: Profile; onChanged: () => void }) {
+  return (
+    <Panel title="Evidence history" subtitle="Superseding a record preserves prior history.">
       {profile.evidence.length > 0 ? (
-        profile.evidence.map((e) => (
-          <article className="evidence-row" key={e.id}>
-            <div className="artifact-meta">
-              <Badge>{displayKind(e.outcome)}</Badge>
-              <Badge>{displayKind(e.dimension)}</Badge>
-              <span className="micro">
-                <DateText value={e.created_at} />
-              </span>
-            </div>
-            <Link className="row-title" to={itemHref(e.target_id)}>
-              {e.target_id}
-            </Link>
-            <p>{e.detail}</p>
-            <div className="micro">
-              Source: {e.source.provider ?? displayKind(e.source.kind)}
-              {e.source.reference ? ` · ${e.source.reference}` : ""}
-            </div>
-            {e.source.excerpt && <blockquote>{e.source.excerpt}</blockquote>}
-          </article>
-        ))
+        profile.evidence.map((e) => <EvidenceRowItem key={e.id} item={e} onChanged={onChanged} />)
       ) : (
         <Empty>No learning evidence yet.</Empty>
+      )}
+    </Panel>
+  );
+}
+
+function ReviewTabContent({
+  view,
+  recs,
+  profile,
+  onReload,
+}: {
+  view: ReviewTab;
+  recs: Recommendations;
+  profile: Profile;
+  onReload: () => void;
+}) {
+  if (view === "priorities") {
+    return <ReviewPriorities recs={recs} onChange={onReload} />;
+  }
+  if (view === "evidence") {
+    return <EvidenceHistoryPanel profile={profile} onChanged={onReload} />;
+  }
+  return (
+    <Panel
+      title="Understanding"
+      subtitle="Distinct dimensions, grounded in actual evidence; not a global mastery score."
+    >
+      {profile.understanding.length > 0 ? (
+        profile.understanding.map((g) => (
+          <UnderstandingRow
+            key={`${g.target_id}-${g.objective_id ?? ""}-${g.dimension}`}
+            item={g}
+          />
+        ))
+      ) : (
+        <Empty>Complete assessments or record learning observations to establish evidence.</Empty>
       )}
     </Panel>
   );
@@ -103,6 +216,15 @@ export function ReviewPage() {
     "review"
   );
   const [view, setView] = useState<ReviewTab>("priorities");
+  const action = useAction();
+  const nav = useNavigate();
+
+  const startTargetedReview = useCallback(() => {
+    action.run(
+      () => operation<AttemptDetail>("start_review_attempt", { limit: 6 }),
+      (a) => nav(attemptHref(a.attempt.id))
+    );
+  }, [action, nav]);
 
   if (state.loading) {
     return <Loading />;
@@ -119,7 +241,20 @@ export function ReviewPage() {
         eyebrow="Understanding and retention"
         title="Review"
         description="Revisit gaps, retain previously demonstrated knowledge, and investigate the evidence behind your learning profile."
+        actions={
+          recs.gaps.length > 0 && (
+            <button
+              type="button"
+              className="button primary"
+              disabled={action.pending}
+              onClick={startTargetedReview}
+            >
+              <RotateCcw size={15} /> Start targeted review
+            </button>
+          )
+        }
       />
+      <ErrorMessage error={action.error} />
       <div className="tabs">
         {REVIEW_TABS.map((t) => (
           <button
@@ -132,27 +267,7 @@ export function ReviewPage() {
           </button>
         ))}
       </div>
-      {view === "priorities" && <ReviewPriorities recs={recs} onChange={state.reload} />}
-      {view === "all" && (
-        <Panel
-          title="Understanding"
-          subtitle="Distinct dimensions, grounded in actual evidence; not a global mastery score."
-        >
-          {profile.understanding.length > 0 ? (
-            profile.understanding.map((g) => (
-              <UnderstandingRow
-                key={`${g.target_id}-${g.objective_id ?? ""}-${g.dimension}`}
-                item={g}
-              />
-            ))
-          ) : (
-            <Empty>
-              Complete assessments or record learning observations to establish evidence.
-            </Empty>
-          )}
-        </Panel>
-      )}
-      {view === "evidence" && <EvidenceHistoryPanel profile={profile} />}
+      <ReviewTabContent view={view} recs={recs} profile={profile} onReload={state.reload} />
     </>
   );
 }

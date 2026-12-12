@@ -15,6 +15,7 @@ import {
   UnderstandingRow,
 } from "./components";
 import { AnnotationForm, ArtifactCard } from "./Annotations";
+import { SessionsPanel } from "./SessionsPanel";
 import type {
   Activity,
   Artifact,
@@ -22,6 +23,7 @@ import type {
   ArtifactStatus,
   Profile,
   Recommendations,
+  SessionSummary,
   Summary,
 } from "./types";
 
@@ -255,33 +257,115 @@ function NotebookToolbar({
   );
 }
 
-export function NotebookPage() {
-  const [kind, setKind] = useState<ArtifactKind | "">("");
-  const [status, setStatus] = useState<ArtifactStatus | "">("open");
-  const [query, setQuery] = useState("");
-  const [adding, setAdding] = useState(false);
-  const state = useLoad(() => operation<Artifact[]>("list_annotations"), "notebook");
-
-  const handleSaved = useCallback(() => {
-    setAdding(false);
-    state.reload();
-  }, [state]);
-
+function filterArtifacts(
+  artifacts: Artifact[],
+  kind: ArtifactKind | "",
+  status: ArtifactStatus | "",
+  query: string
+): Artifact[] {
   const needle = query.toLowerCase();
-  const items = (state.data ?? []).filter((a) => {
+  return artifacts.filter((a) => {
     const matchKind = !kind || a.kind === kind;
     const matchStatus = !status || a.status === status;
     const matchQuery =
       !needle || `${a.title} ${a.body} ${a.target_id ?? ""}`.toLowerCase().includes(needle);
     return matchKind && matchStatus && matchQuery;
   });
+}
+
+function NotebookBody({
+  loading,
+  tab,
+  items,
+  sessions,
+  onReload,
+}: {
+  loading: boolean;
+  tab: "annotations" | "sessions";
+  items: Artifact[];
+  sessions: SessionSummary[];
+  onReload: () => void;
+}) {
+  if (loading) {
+    return <Loading />;
+  }
+  if (tab === "sessions") {
+    return <SessionsPanel sessions={sessions} />;
+  }
+  return (
+    <div className="notebook-grid">
+      {items.length > 0 ? (
+        items.map((a) => <ArtifactCard key={a.id} item={a} onChange={onReload} />)
+      ) : (
+        <Empty>
+          No matching annotations. Record notes as you study or ask your tutor to record learning
+          outcomes through MCP.
+        </Empty>
+      )}
+    </div>
+  );
+}
+
+function NotebookTabs({
+  tab,
+  artifactCount,
+  sessionCount,
+  onSelect,
+}: {
+  tab: "annotations" | "sessions";
+  artifactCount: number;
+  sessionCount: number;
+  onSelect: (next: "annotations" | "sessions") => void;
+}) {
+  return (
+    <div className="tabs">
+      <button
+        type="button"
+        className={tab === "annotations" ? "active" : ""}
+        onClick={() => onSelect("annotations")}
+      >
+        Annotations ({artifactCount})
+      </button>
+      <button
+        type="button"
+        className={tab === "sessions" ? "active" : ""}
+        onClick={() => onSelect("sessions")}
+      >
+        Tutor sessions ({sessionCount})
+      </button>
+    </div>
+  );
+}
+
+export function NotebookPage() {
+  const [tab, setTab] = useState<"annotations" | "sessions">("annotations");
+  const [kind, setKind] = useState<ArtifactKind | "">("");
+  const [status, setStatus] = useState<ArtifactStatus | "">("open");
+  const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState(false);
+  const state = useLoad(
+    () =>
+      Promise.all([
+        operation<Artifact[]>("list_annotations"),
+        operation<SessionSummary[]>("list_sessions", { limit: 30 }),
+      ]),
+    "notebook"
+  );
+
+  const handleSaved = useCallback(() => {
+    setAdding(false);
+    state.reload();
+  }, [state]);
+
+  const [artifacts, sessions] = state.data ?? [[], []];
+  const items = filterArtifacts(artifacts, kind, status, query);
 
   return (
     <>
       <PageHeading
         eyebrow="Personal knowledge"
         title="Notebook"
-        description="Notes, gotchas, unresolved questions, recommendations and proposals from your learning sessions."
+        description="Notes, gotchas, unresolved questions, proposals and tutoring session history across assistants."
         actions={
           <button
             type="button"
@@ -292,34 +376,35 @@ export function NotebookPage() {
           </button>
         }
       />
+      <NotebookTabs
+        tab={tab}
+        artifactCount={artifacts.length}
+        sessionCount={sessions.length}
+        onSelect={setTab}
+      />
       {adding && (
         <Panel title="New annotation">
           <AnnotationForm onSaved={handleSaved} />
         </Panel>
       )}
-      <NotebookToolbar
-        query={query}
-        kind={kind}
-        status={status}
-        onQuery={setQuery}
-        onKind={setKind}
-        onStatus={setStatus}
-      />
-      <ErrorMessage error={state.error} />
-      {state.loading ? (
-        <Loading />
-      ) : (
-        <div className="notebook-grid">
-          {items.length > 0 ? (
-            items.map((a) => <ArtifactCard key={a.id} item={a} onChange={state.reload} />)
-          ) : (
-            <Empty>
-              No matching annotations. Record notes as you study or ask your tutor to record
-              learning outcomes through MCP.
-            </Empty>
-          )}
-        </div>
+      {tab === "annotations" && (
+        <NotebookToolbar
+          query={query}
+          kind={kind}
+          status={status}
+          onQuery={setQuery}
+          onKind={setKind}
+          onStatus={setStatus}
+        />
       )}
+      <ErrorMessage error={state.error} />
+      <NotebookBody
+        loading={state.loading}
+        tab={tab}
+        items={items}
+        sessions={sessions}
+        onReload={state.reload}
+      />
     </>
   );
 }

@@ -20,6 +20,7 @@ export type Branch = {
   from_topic?: string | null;
   rejoin_topic?: string | null;
   topics: string[];
+  compatible?: boolean;
 };
 export type ResourceUse = {
   resource_id: string;
@@ -91,14 +92,26 @@ export type Document = {
 };
 export type Summary = {
   id: string;
+  package_id?: string;
   kind: ContentKind;
   title: string;
   summary: string;
   revision: number;
+  tags?: string[];
 };
 export type Related = Summary & { relation: Relation };
+export type RevisionProvenance = {
+  actor?: string;
+  kind?: string;
+  provider?: string | null;
+  rationale?: string | null;
+  citations?: string[];
+  draft_id?: string | null;
+};
 export type ContentDetail = {
   revision: number;
+  package_id?: string;
+  provenance?: RevisionProvenance;
   document: Document;
   backlinks: (Pick<Summary, "id" | "title" | "kind"> & { relation: Relation })[];
   links: LinkRef[];
@@ -145,6 +158,10 @@ export type Understanding = {
   title: string;
   dimension: Dimension;
   state: "familiar" | "developing" | "demonstrated" | "review_needed";
+  rationale?: string;
+  evidence_count?: number;
+  difficulty_count?: number;
+  has_conflict?: boolean;
   detail: string;
   last_evidence: string;
 };
@@ -158,6 +175,14 @@ export type Context = {
   related: Related[];
   profile: Profile;
   annotations: Artifact[];
+  drafts?: Artifact[];
+};
+export type PathUnderstanding = {
+  target_id: string;
+  objective_id?: string | null;
+  dimension: Dimension;
+  state: Understanding["state"];
+  last_evidence: string;
 };
 export type PathDetail = {
   revision: number;
@@ -165,6 +190,7 @@ export type PathDetail = {
   topics: (Pick<Document, "id" | "title" | "summary"> & { data: TopicData })[];
   personal_branches: Branch[];
   activity: Pick<Activity, "item_id" | "event" | "occurred_at">[];
+  understanding?: PathUnderstanding[];
 };
 export type Evaluation = {
   id: string;
@@ -176,8 +202,8 @@ export type Evaluation = {
 };
 export type Attempt = {
   id: string;
-  assessment_id: string;
-  assessment_revision: number;
+  assessment_id: string | null;
+  assessment_revision: number | null;
   mode: Mode;
   started_at: string;
   submitted_at: string | null;
@@ -193,12 +219,61 @@ export type AttemptQuestion = {
   explanation?: string;
 };
 export type AttemptDetail = { attempt: Attempt; questions: AttemptQuestion[] };
+export type PendingEvaluation = {
+  attempt_id: string;
+  attempt_title: string;
+  mode: Mode;
+  submitted_at: string;
+  question_id: string;
+  question_title: string;
+};
 export type Recommendations = {
   artifacts: Artifact[];
   gaps: Understanding[];
   assessments?: Summary[];
+  pending_evaluations?: PendingEvaluation[];
+};
+export type SessionSummary = {
+  id: string;
+  title: string;
+  summary: string;
+  source: Source;
+  created_at: string;
+  artifacts: {
+    id: string;
+    kind: ArtifactKind;
+    title: string;
+    status: ArtifactStatus;
+    target_id: string | null;
+  }[];
+  evidence: {
+    id: string;
+    target_id: string;
+    objective_id?: string | null;
+    outcome: string;
+    dimension: Dimension;
+    detail: string;
+  }[];
 };
 export type PackageEntry = { expected_revision?: number | null; document: Document };
+export type DraftBundlePayload = {
+  package_id?: string;
+  package_title?: string | null;
+  package_version?: string | null;
+  rationale?: string | null;
+  citations?: string[];
+  entry?: PackageEntry;
+  entries?: PackageEntry[];
+  branch_proposal?: { path_id: string; branch: Branch } | null;
+};
+export type DraftPublishResult = {
+  published: boolean;
+  draft_id: string;
+  package_id: string;
+  changed: number;
+  unchanged: number;
+  branch_proposal_id?: string | null;
+};
 export type ContentPackage = {
   schema_version: number;
   id: string;
@@ -206,4 +281,4 @@ export type ContentPackage = {
   version: string;
   entries: PackageEntry[];
 };
-export type PackageSummary = { id: string; title: string; version: string };
+export type PackageSummary = { id: string; title: string; version: string; item_count?: number };

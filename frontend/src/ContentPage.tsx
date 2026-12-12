@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowRight, BookMarked, Check, GitBranch, SkipForward } from "lucide-react";
+import { ArrowRight, GitBranch } from "lucide-react";
 import { attemptHref, displayKind, itemHref, operation, pathHref } from "./api";
 import { useAction, useLoad } from "./hooks";
 import {
@@ -9,13 +9,13 @@ import {
   Empty,
   ErrorMessage,
   Loading,
-  PageHeading,
   Panel,
   UnderstandingRow,
 } from "./components";
 import { AnnotationForm, ArtifactCard } from "./Annotations";
 import { Markdown, ResourcePlayer } from "./MarkdownView";
 import { ContentAside, type ContentTab } from "./ContentAside";
+import { ContentHeader } from "./ContentHeader";
 import { ResourcesTab } from "./ContentResources";
 import type { AttemptDetail, Context, Summary, TopicData } from "./types";
 
@@ -100,6 +100,11 @@ function DocumentExtras({
   return null;
 }
 
+function objectiveState(ctx: Context, objectiveId: string): string | null {
+  const hit = ctx.profile.understanding.find((u) => u.objective_id === objectiveId);
+  return hit ? hit.state : null;
+}
+
 function ReadTab({
   ctx,
   topic,
@@ -124,9 +129,19 @@ function ReadTab({
           <div className="objectives">
             <h2>Learning objectives</h2>
             <ul>
-              {topic.objectives.map((o) => (
-                <li key={o.id}>{o.text}</li>
-              ))}
+              {topic.objectives.map((o) => {
+                const state = objectiveState(ctx, o.id);
+                return (
+                  <li key={o.id}>
+                    {o.text}{" "}
+                    {state && (
+                      <Badge tone={state === "demonstrated" ? "success" : "warning"}>
+                        {displayKind(state)}
+                      </Badge>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
@@ -204,105 +219,6 @@ function UnderstandingTab({ ctx }: { ctx: Context }) {
         ))}
       </div>
     </Panel>
-  );
-}
-
-function ContentActions({
-  isTopic,
-  completed,
-  pending,
-  onMark,
-}: {
-  isTopic: boolean;
-  completed: boolean;
-  pending: boolean;
-  onMark: (event: string) => void;
-}) {
-  return (
-    <div className="actions">
-      <button
-        type="button"
-        className="button secondary"
-        disabled={pending}
-        onClick={() => onMark("bookmarked")}
-      >
-        <BookMarked size={15} />
-        Bookmark
-      </button>
-      {isTopic && (
-        <>
-          <button
-            type="button"
-            className="button quiet"
-            disabled={pending}
-            onClick={() => onMark("skipped")}
-          >
-            <SkipForward size={15} />
-            Skip
-          </button>
-          <button
-            type="button"
-            className="button primary"
-            disabled={pending}
-            onClick={() => onMark("completed")}
-          >
-            <Check size={15} />
-            {completed ? "Completed" : "Mark studied"}
-          </button>
-        </>
-      )}
-    </div>
-  );
-}
-
-function ContentHeader({
-  ctx,
-  topic,
-  path,
-  pending,
-  onMark,
-}: {
-  ctx: Context;
-  topic: TopicData | null;
-  path: string | null;
-  pending: boolean;
-  onMark: (event: string) => void;
-}) {
-  const doc = ctx.content.document;
-  const lastCompletion = ctx.profile.activity.find(
-    (a) => a.event === "completed" || a.event === "skipped"
-  );
-  return (
-    <>
-      <div className="breadcrumbs">
-        <Link to={path ? pathHref(path) : "/knowledge"}>
-          {path ? "Learning path" : "Knowledge"}
-        </Link>
-        <span>/</span>
-        <span>{doc.title}</span>
-      </div>
-      <PageHeading
-        eyebrow={displayKind(doc.data.type)}
-        title={doc.title}
-        description={doc.summary}
-        actions={
-          <ContentActions
-            isTopic={Boolean(topic)}
-            completed={lastCompletion?.event === "completed"}
-            pending={pending}
-            onMark={onMark}
-          />
-        }
-      />
-      <div className="tag-row">
-        {topic?.depth && <Badge>{displayKind(topic.depth)}</Badge>}
-        {doc.tags.map((tag) => (
-          <Badge key={tag}>{tag}</Badge>
-        ))}
-        <span className="micro">Revision {ctx.content.revision}</span>
-        {lastCompletion && <Badge tone="success">{displayKind(lastCompletion.event)}</Badge>}
-      </div>
-    </>
   );
 }
 

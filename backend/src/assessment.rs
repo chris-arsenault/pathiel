@@ -167,7 +167,150 @@ async fn fetch_editable_question(
     Ok(serde_json::from_value(qrow.get("document"))?)
 }
 
+pub struct ReviewAttemptInput {
+    pub title: Option<String>,
+    pub target_ids: Vec<String>,
+    pub question_ids: Vec<String>,
+    pub limit: usize,
+}
+
+fn stamp_source(source: Source, user: &str) -> Result<Value> {
+    let mut val = serde_json::to_value(source)?;
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert("recorded_by".into(), json!(user));
+    }
+    Ok(val)
+}
+
+async fn resolve_review_questions(
+    tx: &mut Transaction<'_, Postgres>,
+    user: &str,
+    input: &ReviewAttemptInput,
+) -> Result<Vec<(String, i32)>> {
+    let cap = input.limit.clamp(1, 20) as i64;
+    if !input.question_ids.is_empty() {
+        let mut selected = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for qid in &input.question_ids {
+            if !seen.insert(qid) {
+                continue;
+            }
+            let rev: i32 = sqlx::query_scalar(
+                "SELECT revision FROM published_content WHERE id = $1 AND kind = 'question'",
+            )
+            .bind(qid)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or_else(|| Error::Missing(qid.clone()))?;
+            selected.push((qid.clone(), rev));
+            if selected.len() as i64 >= cap {
+                break;
+            }
+        }
+        return Ok(selected);
+    }
+
+    let targets = if !input.target_ids.is_empty() {
+        input.target_ids.clone()
+    } else {
+        sqlx::query_scalar(
+            r#"WITH recent AS (
+                SELECT DISTINCT ON (target_id, coalesce(objective_id, ''), dimension) *
+                FROM learning_evidence e
+                WHERE learner_id = $1
+                  AND NOT EXISTS (
+                      SELECT 1 FROM learning_evidence n
+                      WHERE n.learner_id = e.learner_id AND n.supersedes_id = e.id
+                  )
+                ORDER BY target_id, coalesce(objective_id, ''), dimension, created_at DESC
+            )
+            SELECT DISTINCT target_id FROM recent
+            WHERE outcome = 'difficulty'
+               OR (outcome = 'success' AND (evaluation_id IS NULL OR dimension IN ('recognition', 'recall') OR created_at < now() - interval '30 days'))"#,
+        )
+        .bind(user)
+        .fetch_all(&mut **tx)
+        .await?
+    };
+
+    if targets.is_empty() {
+        return Err(Error::Invalid(
+            "no active review gaps; pass target_ids or question_ids".into(),
+        ));
+    }
+
+    let rows: Vec<(String, i32)> = sqlx::query_as(
+        r#"SELECT q.id, q.revision
+           FROM published_content q
+           JOIN content_links l ON l.source_id = q.id AND l.source_revision = q.revision AND l.relation = 'assesses'
+           WHERE q.kind = 'question' AND l.target_id = ANY($1)
+           GROUP BY q.id, q.revision
+           ORDER BY min(coalesce((
+               SELECT e.score FROM answer_evaluations e
+               JOIN assessment_attempts a ON a.id = e.attempt_id
+               WHERE a.learner_id = $2 AND e.question_id = q.id
+               ORDER BY e.created_at DESC LIMIT 1
+           ), -1.0)), q.id
+           LIMIT $3"#,
+    )
+    .bind(&targets)
+    .bind(user)
+    .bind(cap)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    if rows.is_empty() {
+        return Err(Error::Missing(
+            "no published questions match the requested targets".into(),
+        ));
+    }
+    Ok(rows)
+}
+
 impl Store {
+    pub async fn start_review_attempt(
+        &self,
+        user: &str,
+        input: ReviewAttemptInput,
+    ) -> Result<Value> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            .execute(&mut *tx)
+            .await?;
+        let questions = resolve_review_questions(&mut tx, user, &input).await?;
+        let title = input
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Targeted review");
+        let attempt = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO assessment_attempts(id, learner_id, mode, custom_title) \
+             VALUES ($1, $2, 'review', $3)",
+        )
+        .bind(attempt)
+        .bind(user)
+        .bind(title)
+        .execute(&mut *tx)
+        .await?;
+
+        for (position, (question_id, question_rev)) in questions.iter().enumerate() {
+            sqlx::query(
+                "INSERT INTO attempt_questions(attempt_id, question_id, question_revision, position) \
+                 VALUES ($1, $2, $3, $4)",
+            )
+            .bind(attempt)
+            .bind(question_id)
+            .bind(*question_rev)
+            .bind(position as i32)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        self.attempt(user, attempt).await
+    }
+
     pub async fn start_attempt(&self, user: &str, id: &str) -> Result<Value> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
@@ -224,11 +367,11 @@ impl Store {
 
     pub async fn attempts(&self, user: &str) -> Result<Value> {
         let rows: Vec<Value> = sqlx::query_scalar(
-            "SELECT to_jsonb(a) - 'learner_id' || jsonb_build_object('title', r.document->>'title') \
+            "SELECT to_jsonb(a) - 'learner_id' || jsonb_build_object('title', coalesce(r.document->>'title', a.custom_title, a.assessment_id)) \
              FROM assessment_attempts a \
-             JOIN content_revisions r ON r.item_id = a.assessment_id AND r.revision = a.assessment_revision \
-             WHERE learner_id = $1 \
-             ORDER BY started_at DESC \
+             LEFT JOIN content_revisions r ON r.item_id = a.assessment_id AND r.revision = a.assessment_revision \
+             WHERE a.learner_id = $1 \
+             ORDER BY a.started_at DESC \
              LIMIT 100",
         )
         .bind(user)
@@ -239,7 +382,10 @@ impl Store {
 
     pub async fn attempt(&self, user: &str, id: Uuid) -> Result<Value> {
         let attempt: Value = sqlx::query_scalar(
-            "SELECT to_jsonb(a) - 'learner_id' FROM assessment_attempts a WHERE learner_id = $1 AND id = $2",
+            "SELECT to_jsonb(a) - 'learner_id' || jsonb_build_object('title', coalesce(r.document->>'title', a.custom_title, a.assessment_id)) \
+             FROM assessment_attempts a \
+             LEFT JOIN content_revisions r ON r.item_id = a.assessment_id AND r.revision = a.assessment_revision \
+             WHERE a.learner_id = $1 AND a.id = $2",
         )
         .bind(user)
         .bind(id)
@@ -280,6 +426,7 @@ impl Store {
         let mut tx = self.pool.begin().await?;
         let mode = fetch_editable_mode(&mut tx, id, user).await?;
         let doc = fetch_editable_question(&mut tx, id, question_id, &mode).await?;
+        validate_answer_for_question(&doc, &answer).map_err(Error::Invalid)?;
         sqlx::query(
             "UPDATE attempt_questions SET answer = $3, answered_at = now() \
              WHERE attempt_id = $1 AND question_id = $2",
@@ -367,17 +514,8 @@ impl Store {
             .get::<Option<Value>, _>("answer")
             .ok_or_else(|| Error::Invalid("answer missing".into()))?;
         let doc: Document = serde_json::from_value(row.get("document"))?;
-        if !matches!(
-            &doc.data,
-            Content::Question {
-                answer: AnswerKey::Rubric { .. },
-                ..
-            }
-        ) {
-            return Err(Error::Invalid(
-                "deterministic questions cannot be externally graded".into(),
-            ));
-        }
+        validate_rubric_evaluation(&doc, eval.score, &eval.criterion_results)
+            .map_err(Error::Invalid)?;
 
         record_evaluation(
             &mut tx,
@@ -389,7 +527,7 @@ impl Store {
                 score: eval.score,
                 feedback: &eval.feedback,
                 criteria: eval.criterion_results,
-                source: serde_json::to_value(eval.source)?,
+                source: stamp_source(eval.source, user)?,
             },
         )
         .await?;

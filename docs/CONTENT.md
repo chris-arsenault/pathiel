@@ -1,6 +1,6 @@
-# Educational content contract — initial implementation
+# Educational content contract
 
-The system, reusable educational content and personal learning state are distinct. Runtime published content lives in PostgreSQL. JSON packages are a portable authoring/exchange representation of that content, not an independently mutable runtime database. Rich bodies are Markdown. The implementation uses immutable JSON document revisions plus relational link projections, rather than a table per content subtype.
+The system, reusable educational content, and personal learning state are distinct. **PostgreSQL is the sole authoritative educational library from the first authored record onward.** Fresh application databases contain schema only — never a checked-in repository curriculum or default seed. JSON packages are a portable transfer/recovery format, not a maintained repository source of truth. Rich bodies are Markdown. The implementation uses immutable JSONB document revisions (with per-revision provenance) plus relational link projections, rather than a table per content subtype.
 
 ## Package
 
@@ -29,15 +29,17 @@ The system, reusable educational content and personal learning state are distinc
 
 All document IDs are stable globally unique strings (lowercase letters/digits, `-_.:/`, maximum 200 characters). Namespaced IDs are recommended. Do not derive an identity from a title that might change. IDs are owned by their original package and retain their kind. Optional fields may be omitted; serialized exports contain explicit nulls where applicable. The Rust `Document`, `Content`, `Package` and related types in `backend/src/domain.rs` are the initial authoritative implementation of this contract; extend them deliberately when adding capabilities.
 
-## Revisions and imports
+## Revisions, provenance, and publication
 
 - A new document is revision 1; omit `expected_revision` or use null. Existing unchanged documents do not create new revisions.
 - An edited existing document must supply its current revision as `expected_revision`. Stale edits fail atomically. Export includes the revision to use as the base for editing.
-- Import validates the package, duplicate identities, document-specific constraints, reference existence, selected reference kinds, objective references, branch sequence cycles and prerequisite cycles. All changed revisions and link projections publish in one transaction.
+- Every published revision records `provenance` (`actor`, `kind`, optional `provider`, `rationale`, `citations`, `draft_id`) on `content_revisions`.
+- Publication validates the package or draft bundle, duplicate identities, document-specific constraints, reference existence, selected reference kinds, objective references, branch sequence cycles, and prerequisite cycles. All changed revisions and link projections publish in one transaction.
+- Authorized authoring agents and the web authoring workspace publish directly to PostgreSQL through the shared content service (`POST /api/packages/import` or `POST /api/drafts/{id}/publish`) independently of application releases.
 - An omitted document is not deleted. No content deletion is supplied in this implementation; this prevents accidental removal of referenced educational history.
 - Package version is descriptive authoring metadata, not the conflict-control mechanism; per-document expected revision protects concurrent edits.
-- To bootstrap a **new** database from an export rather than import a fresh package, explicitly reset entry `expected_revision` fields to null before import. Current exports do not carry all historical revisions. Backup/restore of history belongs to database backup, not content export. A dedicated portable restore workflow may be useful later.
-- Personal annotations, assessments, evidence and sessions are not exported. Authoring export intentionally includes question answer keys; ordinary content/MCP reads redact them. Do not put private notes in a package.
+- To restore into a **new** database from an export, explicitly reset entry `expected_revision` fields to null before import. Current exports carry published revisions only, not full historical database state.
+- Personal annotations, assessments, evidence, and sessions are never exported. Authoring export intentionally includes question answer keys; ordinary content and MCP reads redact them. Do not put private notes in canonical content.
 
 ## Content forms
 
@@ -119,4 +121,4 @@ Example (illustrative, not actual learner history):
 }
 ```
 
-An agent may propose a canonical entry through `propose_content` (package ID + entry + source) or a personal curriculum branch through `propose_path_change` (path ID + branch + source). Proposals are personal artifacts, not published knowledge. The authoring view can stage content drafts for explicit import; the notebook accepts branch proposals through the local web interface. Canonical publishing/authoring export and branch acceptance are deliberately not registered as ordinary MCP tutor tools. Future authorization must enforce these differences server-side using Ahara identities/scopes.
+An agent may propose a single canonical entry through `propose_content` or a linked multi-document bundle (lessons, concepts, resources, questions, assessments, and an optional branch proposal) through `propose_content_bundle`, or propose a personal curriculum branch through `propose_path_change`. Proposals are staged as private drafts linked to every affected content ID so they surface in context while studying, without mutating canonical knowledge. The web authoring workspace reviews and publishes an entire draft bundle atomically in one explicit batch operation (`POST /api/drafts/{id}/publish`), recording provenance and marking the draft accepted. Canonical publishing, authoring export, and direct branch acceptance remain deliberately excluded from MCP tutor tools.
