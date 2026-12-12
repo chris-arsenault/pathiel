@@ -8,3 +8,11 @@ module "cognito_app" {
   callback_urls       = ["https://${local.frontend_hostname}/"]
   logout_urls         = ["https://${local.frontend_hostname}/"]
 }
+
+# Publish the client ID so ahara-infra folds it into /ahara/auth-trigger/client-map
+# and attaches managed login branding on its next apply.
+resource "aws_ssm_parameter" "cognito_client" {
+  name  = "/ahara/auth-trigger/clients/${local.prefix}"
+  type  = "String"
+  value = module.cognito_app.client_id
+}
