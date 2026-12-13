@@ -1936,7 +1936,9 @@ h2.editor-title:only-child,
   align-items: center;
   gap: 8px;
 }
+.list-editor-row textarea,
 .list-editor-row input:not([type="checkbox"]):not([type="radio"]) {
+  min-width: 0;
   flex: 1;
 }
 .list-editor-row input.narrow {

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Authors can set learning outcomes and exclusions on a path. Learners see scope limits and optional sources under **Beyond this path**.
+
 ## v0.1.0 - 2026-12-13
 
 ### Learning

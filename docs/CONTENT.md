@@ -74,6 +74,28 @@ A path recommends an ordered route through reusable topics. A topic names learni
 }
 ```
 
+### Path scope
+
+Before suggesting additions, call `get_path` and check `document.data.outcomes` and `document.data.exclusions`. An exclusion records a decision. Leave it out of recommendations and course material unless the author changes the relevant outcomes. Publish changes directly in the path editor or with `save_path`.
+
+```json
+{
+  "id": "example:path",
+  "outcomes": [{"id": "compare", "text": "Compare two methods using the same evidence."}],
+  "exclusions": [{
+    "id": "history",
+    "title": "History of the methods",
+    "reason": "Comparing the evidence requires understanding the methods, but no chronology of their development.",
+    "near": "example:foundations",
+    "pointers": ["example:source"]
+  }]
+}
+```
+
+Each list uses stable IDs unique within that list. Explain the limit in terms of what the learner should be able to do. Optionally set `near` to a topic on the main route or a shared branch, and `pointers` to resource IDs for further reading. Learners see exclusions under **Beyond this path**. The links carry no progress requirements. Omit either list to preserve it on edit or send `[]` to clear it. Empty lists are omitted on read.
+
+### Dependencies and sources
+
 An explicit prerequisite means the source depends on the target. Related, extension and reference links express other relationships. Ordered path steps express progression. The [architecture guide](architecture.md#following-a-path) explains how Pathiel checks personal detours when a path changes.
 
 Keep a source's URL, authors and publication details on the reusable resource. Put the purpose, core or supplementary role, and assigned chapter or video segment on the association with a topic. Supported YouTube links play inline. Readers can also open the source directly.

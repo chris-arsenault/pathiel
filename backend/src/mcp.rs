@@ -122,7 +122,7 @@ fn orientation_and_reading_tools() -> Vec<Value> {
     vec![
         tool(
             "orient",
-            "Skip this tool for blind question review. Get immediate workspace context: active learning paths and next topic, recent sessions, review gaps, pending rubric evaluations, and open notes/questions/gotchas.",
+            "Skip this tool for blind question review. Get immediate workspace context: active learning paths and next topic, recent sessions, review gaps, pending rubric evaluations, and open notes/questions/gotchas. Call get_path for outcomes and exclusions before reviewing a path.",
             json!({}),
             &[],
             true,
@@ -150,7 +150,7 @@ fn orientation_and_reading_tools() -> Vec<Value> {
         ),
         tool(
             "get_path",
-            "Read a learning path's primary route, canonical and personal branches, topic summaries, activity, and understanding state.",
+            "Check a path's outcomes and exclusions before proposing changes. Read its primary route, canonical and personal branches, topic summaries, activity, and understanding state.",
             json!({ "id": string() }),
             &["id"],
             true,
@@ -315,7 +315,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_path",
-            "Create a path with id, title, goal and primary topic sequence. To edit, send id and changed fields.",
+            "Create a path with id, title, goal and primary topic sequence. Set outcomes and exclusions to define scope. To edit, send id and changed fields. Lists replace the whole list.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -324,6 +324,14 @@ fn authoring_tools() -> Vec<Value> {
                 "body": string(),
                 "primary": string_array(),
                 "branches": { "type": "array", "items": object() },
+                "outcomes": { "type": "array", "items": schema(json!({ "id": string(), "text": string() }), &["id", "text"]) },
+                "exclusions": { "type": "array", "items": schema(json!({
+                    "id": string(),
+                    "title": string(),
+                    "reason": { "type": "string", "description": "Why this falls outside the learning outcomes." },
+                    "near": { "type": ["string","null"], "description": "Optional topic ID on the primary route or a canonical branch." },
+                    "pointers": { "type": "array", "items": string(), "description": "Optional resource IDs for further reading." }
+                }), &["id", "title", "reason"]) },
                 "tags": string_array(),
                 "links": links_schema(),
                 "collection": string(),
@@ -688,7 +696,7 @@ fn initialize_result(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": { "name": "pathiel", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Pathiel is the learner's persistent knowledge library and understanding store. For a blind review of questions or a question bank, call guide(topic='blind_review') first and follow it instead of orient(). Otherwise start with orient() for live workspace context and call guide(topic) on demand for authoring, curriculum, assessment, or evidence contracts. Before writing or revising questions, consult get_question_reviews for the relevant topics and question IDs. Edit by ID with only changed fields. Supplied lists replace whole lists. Revision guards are optional. Record only observed learner performance."
+        "instructions": "Pathiel is the learner's persistent knowledge library and understanding store. For a blind review of questions or a question bank, call guide(topic='blind_review') first and follow it instead of orient(). Otherwise start with orient() for live workspace context and call guide(topic) on demand for authoring, curriculum, assessment, or evidence contracts. Before proposing path changes, check get_path for outcomes and exclusions. Before writing or revising questions, consult get_question_reviews for the relevant topics and question IDs. Edit by ID with only changed fields. Supplied lists replace whole lists. Revision guards are optional. Record only observed learner performance."
     })
 }
 
@@ -816,6 +824,22 @@ mod tests {
             input("batch_delete")["properties"]["items"]["items"]["required"],
             json!(["id", "kind"])
         );
+    }
+
+    #[test]
+    fn path_scope_is_editable_without_resending_the_route() {
+        let list = tools_for_actor(&Actor::authenticated("owner", Role::Author));
+        let schema = &list.iter().find(|t| t["name"] == "save_path").unwrap()["inputSchema"];
+        assert_eq!(schema["required"], json!(["id"]));
+        let fields = &schema["properties"];
+        assert_eq!(
+            fields["outcomes"]["items"]["required"],
+            json!(["id", "text"])
+        );
+        let entry = &fields["exclusions"]["items"];
+        assert_eq!(entry["required"], json!(["id", "title", "reason"]));
+        assert_eq!(entry["properties"]["pointers"]["items"], string());
+        assert!(entry["properties"].get("near").is_some());
     }
 
     #[test]

@@ -753,7 +753,10 @@ impl Store {
     pub async fn path(&self, user: Option<&str>, id: &str) -> Result<Value> {
         let (rev, doc) = self.get_doc(id).await?;
         let Content::Path {
-            primary, branches, ..
+            primary,
+            branches,
+            exclusions,
+            ..
         } = &doc.data
         else {
             return Err(Error::Invalid("not a learning path".into()));
@@ -792,6 +795,19 @@ impl Store {
             }));
         }
 
+        let pointers: Vec<_> = exclusions.iter().flat_map(|e| &e.pointers).collect();
+        let pointer_titles: Value = if pointers.is_empty() {
+            json!({})
+        } else {
+            sqlx::query_scalar(
+                "SELECT COALESCE(jsonb_object_agg(id, document->>'title'), '{}'::jsonb)
+                 FROM published_content WHERE id = ANY($1) AND kind = 'resource'",
+            )
+            .bind(&pointers)
+            .fetch_one(&self.pool)
+            .await?
+        };
+
         let (activity, understanding) = match user {
             Some(user) => self.load_path_learner_overlay(user, &ids).await?,
             None => (Vec::new(), Vec::new()),
@@ -801,6 +817,7 @@ impl Store {
             "revision": rev,
             "document": doc.public(),
             "topics": topics,
+            "pointer_titles": pointer_titles,
             "personal_branches": personal,
             "activity": activity,
             "understanding": understanding

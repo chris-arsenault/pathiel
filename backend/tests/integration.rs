@@ -2218,3 +2218,72 @@ export default function QuadLab({ props }: LabProps) {
     let missing_build = author_op(&state, "get_widget_build", json!({"id": "dl:quad-lab"})).await;
     assert_eq!(missing_build.0, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn path_scope_survives_partial_edits_and_stays_out_of_progress() {
+    let (_container, state) = seeded_state().await;
+    let outcomes = json!([{"id":"compare","text":"Compare two methods."}]);
+    let exclusions = json!([{"id":"history","title":"History","reason":"Comparison needs no chronology.",
+        "near":"dl:opt","pointers":["dl:source"]}]);
+    mcp_result(&state,"batch_save", json!({"items":[
+        {"id":"dl:path","exclusions":exclusions},
+        {"id":"dl:source","kind":"resource","title":"Further reading","resource_type":"article","url":"https://example.org/source"}
+    ]})).await;
+    mcp_result(
+        &state,
+        "save_path",
+        json!({"id":"dl:path","outcomes":outcomes}),
+    )
+    .await;
+    let args = json!({"id":"dl:path"});
+    let detail = mcp_result(&state, "get_path", args.clone()).await;
+    let data = &detail["document"]["data"];
+    assert_eq!(data["outcomes"], outcomes);
+    assert_eq!(data["exclusions"], exclusions);
+    assert_eq!(detail["pointer_titles"]["dl:source"], "Further reading");
+    assert_eq!(data["primary"], json!(["dl:opt", "dl:moe"]));
+    let (status, learner) = http_json(
+        &state,
+        "POST",
+        "/api/operations/get_path",
+        Some("bob"),
+        Some(args.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(learner["document"], detail["document"]);
+    let orient = mcp_result(&state, "orient", json!({})).await;
+    assert_eq!(orient["paths"][0]["total_topics"], 2);
+    assert_eq!(orient["open_notes"], json!([]));
+    let source = state.app.store.get("dl:source").await.unwrap();
+    assert_eq!(source["backlinks"][0]["relation"], "reference");
+    mcp_result(&state, "save_path", json!({"id":"dl:path","exclusions":[]})).await;
+    let updated = mcp_result(&state, "get_path", args).await;
+    assert!(updated["document"]["data"].get("exclusions").is_none());
+    assert_eq!(updated["document"]["data"]["outcomes"], outcomes);
+    assert_eq!(
+        state.app.store.get("dl:source").await.unwrap()["backlinks"],
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn path_scope_rejects_invalid_entries_and_off_route_anchors() {
+    let (_container, state) = seeded_state().await;
+    for patch in [
+        json!({"outcomes":[{"id":"a","text":" " }]}),
+        json!({"outcomes":[{"id":"a","text":"A"},{"id":"a","text":"B"}]}),
+        json!({"exclusions":[{"id":"x","title":"X","reason":" "}]}),
+        json!({"exclusions":[{"id":"x","title":"X","reason":"Y","near":"other"}]}),
+        json!({"exclusions":[{"id":"x","title":"X","reason":"Y","pointers":["dl:opt"]}]}),
+    ] {
+        let mut args = patch;
+        args["id"] = json!("dl:path");
+        let response = mcp_call_json(&state, "alice", "save_path", args).await;
+        assert_eq!(
+            response["result"]["structuredContent"]["code"], "invalid_input",
+            "{response}"
+        );
+    }
+    assert_eq!(state.app.store.get("dl:path").await.unwrap()["revision"], 1);
+}

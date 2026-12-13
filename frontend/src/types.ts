@@ -56,7 +56,21 @@ export type AnswerKey =
   | { type: "choices"; ids: string[] }
   | { type: "exact"; accepted: string[] }
   | { type: "rubric"; criteria: Criterion[]; model_answer: string };
-export type PathData = { type: "path"; goal: string; primary: string[]; branches: Branch[] };
+export type Exclusion = {
+  id: string;
+  title: string;
+  reason: string;
+  near?: string | null;
+  pointers: string[];
+};
+export type PathData = {
+  type: "path";
+  goal: string;
+  primary: string[];
+  branches: Branch[];
+  outcomes?: Objective[];
+  exclusions?: Exclusion[];
+};
 export type TopicData = {
   type: "topic";
   objectives: Objective[];
@@ -280,6 +294,7 @@ export type PathDetail = {
   revision: number;
   document: Document & { data: PathData };
   topics: (Pick<Document, "id" | "title" | "summary"> & { data: TopicData })[];
+  pointer_titles: Record<string, string>;
   personal_branches: Branch[];
   activity: Pick<Activity, "item_id" | "event" | "occurred_at">[];
   understanding?: PathUnderstanding[];

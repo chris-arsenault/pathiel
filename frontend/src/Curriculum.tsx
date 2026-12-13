@@ -17,6 +17,7 @@ import { useCrumbs } from "./crumbs";
 import { depthLabel, weakestState, type UnderstandingState } from "./library";
 import { Markdown } from "./MarkdownView";
 import { Menu } from "./Menu";
+import { BeyondPath, LearningOutcomes } from "./PathScope";
 import { PathGraph } from "./PathGraph";
 import { ProgressMeter, RouteStrip, type StripCell } from "./Progress";
 import { useSession } from "./sessionContext";
@@ -335,6 +336,7 @@ export function PathPage() {
       </header>
       <div className="columns">
         <div className="column-main">
+          <LearningOutcomes path={path.data} />
           <Section
             title="Route"
             actions={
@@ -347,6 +349,7 @@ export function PathPage() {
               <PathGraph detail={detail} />
             )}
           </Section>
+          <BeyondPath detail={detail} />
         </div>
         <PathAside body={path.body} anonymous={session.isAnonymous} />
       </div>

@@ -275,6 +275,8 @@ fn parse_path_item(args: &Value) -> Result<UpsertItem> {
         goal: required(args, "goal")?.to_owned(),
         primary: optional_typed(args, "primary")?,
         branches: optional_typed(args, "branches")?,
+        outcomes: optional_typed(args, "outcomes")?,
+        exclusions: optional_typed(args, "exclusions")?,
     };
     build_upsert(args, data, None, Vec::new())
 }

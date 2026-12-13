@@ -58,6 +58,17 @@ pub struct Objective {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Exclusion {
+    pub id: String,
+    pub title: String,
+    pub reason: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub near: Option<String>,
+    #[serde(default)]
+    pub pointers: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Target {
     pub item_id: String,
     pub objective_id: Option<String>,
@@ -238,6 +249,10 @@ pub enum Content {
         primary: Vec<String>,
         #[serde(default)]
         branches: Vec<Branch>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        outcomes: Vec<Objective>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        exclusions: Vec<Exclusion>,
     },
     Topic {
         #[serde(default)]
@@ -533,7 +548,12 @@ fn path_edges(primary: &[String], branches: &[Branch]) -> Vec<(String, String)> 
     edges
 }
 
-fn validate_path(primary: &[String], branches: &[Branch]) -> Result<(), String> {
+fn validate_path(
+    primary: &[String],
+    branches: &[Branch],
+    outcomes: &[Objective],
+    exclusions: &[Exclusion],
+) -> Result<(), String> {
     if primary.is_empty()
         || !unique(primary.to_vec())
         || !unique(branches.iter().map(|b| b.id.clone()))
@@ -547,17 +567,45 @@ fn validate_path(primary: &[String], branches: &[Branch]) -> Result<(), String> 
     for branch in branches {
         validate_branch(branch, &all)?;
     }
+    validate_objectives(outcomes, "outcomes")?;
+    if !unique(exclusions.iter().map(|e| e.id.clone())) {
+        return Err("path needs distinct exclusion IDs".into());
+    }
+    for entry in exclusions {
+        if !valid_id(&entry.id) || entry.title.trim().is_empty() || entry.reason.trim().is_empty() {
+            return Err("each exclusion needs a valid ID, title and reason".into());
+        }
+        if let Some(id) = &entry.near
+            && !all.contains(id)
+        {
+            return Err(format!(
+                "exclusion {} must anchor to a topic on this path, got {id}",
+                entry.id
+            ));
+        }
+        if !unique(entry.pointers.clone()) {
+            return Err(format!(
+                "exclusion {} needs distinct resource pointers",
+                entry.id
+            ));
+        }
+    }
     check_acyclic(&path_edges(primary, branches))
 }
 
-fn validate_topic(objectives: &[Objective], resources: &[ResourceUse]) -> Result<(), String> {
+fn validate_objectives(objectives: &[Objective], field: &str) -> Result<(), String> {
     if !unique(objectives.iter().map(|x| x.id.clone()))
         || objectives
             .iter()
             .any(|x| !valid_id(&x.id) || x.text.trim().is_empty())
     {
-        return Err("invalid objectives".into());
+        return Err(format!("{field} need distinct valid IDs and nonempty text"));
     }
+    Ok(())
+}
+
+fn validate_topic(objectives: &[Objective], resources: &[ResourceUse]) -> Result<(), String> {
+    validate_objectives(objectives, "objectives")?;
     if resources.iter().any(|r| {
         r.start_seconds
             .zip(r.end_seconds)
@@ -932,7 +980,10 @@ fn append_data_references(data: &Content, links: &mut BTreeSet<Link>) {
     };
     match data {
         Content::Path {
-            primary, branches, ..
+            primary,
+            branches,
+            exclusions,
+            ..
         } => {
             for id in primary.iter().chain(branches.iter().flat_map(|b| {
                 b.from_topic
@@ -941,6 +992,9 @@ fn append_data_references(data: &Content, links: &mut BTreeSet<Link>) {
                     .chain(b.rejoin_topic.iter())
             })) {
                 add(id, Relation::Contains);
+            }
+            for id in exclusions.iter().flat_map(|e| &e.pointers) {
+                add(id, Relation::Reference);
             }
         }
         Content::Topic {
@@ -989,7 +1043,10 @@ fn append_data_typed_references(
 ) {
     match data {
         Content::Path {
-            primary, branches, ..
+            primary,
+            branches,
+            exclusions,
+            ..
         } => {
             for id in primary.iter().chain(branches.iter().flat_map(|b| {
                 b.from_topic
@@ -999,6 +1056,12 @@ fn append_data_typed_references(
             })) {
                 result.push((id.clone(), &["topic"][..]));
             }
+            result.extend(
+                exclusions
+                    .iter()
+                    .flat_map(|e| &e.pointers)
+                    .map(|id| (id.clone(), &["resource"][..])),
+            );
         }
         Content::Topic {
             materials,
@@ -1053,8 +1116,12 @@ impl Document {
         }
         match &self.data {
             Content::Path {
-                primary, branches, ..
-            } => validate_path(primary, branches)?,
+                primary,
+                branches,
+                outcomes,
+                exclusions,
+                ..
+            } => validate_path(primary, branches, outcomes, exclusions)?,
             Content::Topic {
                 objectives,
                 resources,
@@ -1137,6 +1204,11 @@ impl Document {
 
     pub fn search_text(&self) -> String {
         let extra = match &self.data {
+            Content::Path { outcomes, .. } => outcomes
+                .iter()
+                .map(|o| o.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
             Content::Term { aliases } => aliases.join(" "),
             Content::Widget { fallback, .. } => fallback.clone(),
             _ => String::new(),

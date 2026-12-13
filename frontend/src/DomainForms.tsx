@@ -1,3 +1,4 @@
+import { OutcomesEditor, ExclusionsEditor } from "./PathScopeEditor";
 import { ContentPicker } from "./ContentPicker";
 import { EditorFooter, IdentityFields, SelectField, TextAreaField, TextField } from "./FormFields";
 import {
@@ -307,8 +308,8 @@ export function ResourceForm({ index, existing, onSaved }: EditorProps) {
 const BLANK_PATH: PathData = { type: "path", goal: "", primary: [], branches: [] };
 
 function initialPath(doc: Document | undefined) {
-  const { goal, primary, branches } = dataOf(doc, BLANK_PATH);
-  return { ...baseFields(doc), goal, primary, branches };
+  const { goal, primary, branches, outcomes = [], exclusions = [] } = dataOf(doc, BLANK_PATH);
+  return { ...baseFields(doc), goal, primary, branches, outcomes, exclusions };
 }
 
 export function PathForm({ index, existing, onSaved }: EditorProps) {
@@ -327,6 +328,8 @@ export function PathForm({ index, existing, onSaved }: EditorProps) {
       goal: d.goal,
       primary: d.primary,
       branches: d.branches,
+      outcomes: d.outcomes,
+      exclusions: d.exclusions,
       body: d.body,
     }),
     onSaved
@@ -349,6 +352,7 @@ export function PathForm({ index, existing, onSaved }: EditorProps) {
         onChange={field("goal")}
         hint="What the learner can do at the end."
       />
+      <OutcomesEditor value={d.outcomes} onChange={field("outcomes")} />
       <ContentPicker
         label="Main route"
         options={index.options}
@@ -364,6 +368,7 @@ export function PathForm({ index, existing, onSaved }: EditorProps) {
           branches from the path page.
         </p>
       )}
+      <ExclusionsEditor path={d} options={index.options} onChange={field("exclusions")} />
       <TextAreaField
         label="About this path"
         rows={6}
