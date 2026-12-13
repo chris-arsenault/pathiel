@@ -15,3 +15,13 @@ data "aws_ssm_parameter" "db_database" {
 data "aws_ssm_parameter" "agent_issuer" {
   name = "/ahara-auth/agent-issuer"
 }
+
+# Ahara API keys: the edge swapper exchanges them for JWTs from this issuer,
+# which the ALB key rules check.
+data "aws_ssm_parameter" "key_issuer" {
+  name = "/ahara-auth/key-issuer"
+}
+
+data "aws_ssm_parameter" "key_jwks" {
+  name = "/ahara-auth/key-jwks"
+}

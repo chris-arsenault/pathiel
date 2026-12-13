@@ -27,6 +27,14 @@ module "api" {
     authorization_server = nonsensitive(data.aws_ssm_parameter.agent_issuer.value)
   }
 
+  # Ahara API keys, swapped for JWTs by the edge (edge.tf). The token's aud is
+  # the API base URL registered in the ahara-auth app registry.
+  key_auth = {
+    issuer   = nonsensitive(data.aws_ssm_parameter.key_issuer.value)
+    jwks     = nonsensitive(data.aws_ssm_parameter.key_jwks.value)
+    audience = "https://${local.api_hostname}"
+  }
+
   lambdas = {
     pathiel-api = {
       binary = "${path.module}/../../backend/target/lambda/pathiel-api/bootstrap"
@@ -39,6 +47,7 @@ module "api" {
         },
         {
           priority      = 481
+          key_priority  = 478
           paths         = ["/api/*"]
           authenticated = true
           jwt_claims = [
@@ -49,6 +58,7 @@ module "api" {
         },
         {
           priority      = 482
+          key_priority  = 479
           paths         = ["/mcp"]
           authenticated = true
           jwt_claims = [

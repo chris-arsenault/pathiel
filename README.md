@@ -53,4 +53,4 @@ make test-integration
 
 ## Platform integration
 
-Pathiel deploys through the shared Ahara CI/CD workflow (`.github/workflows/ci.yml` + `platform.yml`) using shared ALB, RDS, VPC, Cognito, `edge`, and `ahara-auth` CIMD for remote MCP (`https://api.pathiel.ahara.io/mcp`). Educational content is authored and published through the content service independently of application deployments.
+Pathiel deploys through the shared Ahara CI/CD workflow (`.github/workflows/ci.yml` + `platform.yml`) using shared ALB, RDS, VPC, Cognito, `edge`, and `ahara-auth` CIMD for remote MCP (`https://api.pathiel.ahara.io/mcp`), and Ahara API keys (app `pathiel`) on `/api/*` and `/mcp`, which the `edge` swaps for JWTs the ALB checks. Educational content is authored and published through the content service independently of application deployments.
