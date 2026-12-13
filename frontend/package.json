@@ -54,5 +54,10 @@
     "typescript-eslint": "^8.56.1",
     "vite": "^6.0.0",
     "vitest": "^3.2.4"
+  },
+  "pnpm": {
+    "overrides": {
+      "eslint-plugin-sonarjs>minimatch": "^10.2.6"
+    }
   }
 }
