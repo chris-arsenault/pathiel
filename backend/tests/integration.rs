@@ -1793,7 +1793,32 @@ async fn widgets_compile_persist_survive_failed_edits_and_enforce_references_ove
 
     let widget_guide = mcp_result(&state, "guide", json!({"topic":"widgets"})).await;
     assert_eq!(widget_guide["topic"], "widgets");
-    assert!(widget_guide["runtime_v1"]["allowed_imports"]["@pathiel/widget"].is_string());
+    assert!(widget_guide["runtime_v1"]["allowed_imports"]["@pathiel/widget"].is_object());
+    assert!(!widget_guide.to_string().contains("WidgetFrame"));
+
+    let sdk_guide = mcp_result(&state, "guide", json!({"topic":"widget_sdk"})).await;
+    assert_eq!(sdk_guide["topic"], "widget_sdk");
+    assert!(
+        sdk_guide["typescript_declarations"]
+            .as_str()
+            .unwrap()
+            .contains("export interface Plot2DProps")
+    );
+
+    let check_bad_sdk_prop = mcp_result(
+        &state,
+        "check_widget",
+        json!({"source":"import { Plot2D } from '@pathiel/widget'; export default function W() { return <Plot2D data={[]} />; }"}),
+    )
+    .await;
+    assert_eq!(check_bad_sdk_prop["ok"], false);
+    assert!(
+        check_bad_sdk_prop["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "unknown_widget_prop")
+    );
 
     let valid_source = r#"
 import { useState } from "react";

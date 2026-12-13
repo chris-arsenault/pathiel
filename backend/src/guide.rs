@@ -1,4 +1,7 @@
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    widget_sdk_v1::WIDGET_SDK_V1_DTS,
+};
 use serde_json::{Value, json};
 
 const TOPICS: &[(&str, &str)] = &[
@@ -33,6 +36,10 @@ const TOPICS: &[(&str, &str)] = &[
     (
         "widgets",
         "Author, compile-check, and embed reusable sandboxed React/TypeScript widgets on the pinned v1 SDK",
+    ),
+    (
+        "widget_sdk",
+        "Complete TypeScript signatures, prop contracts, and usage examples for @pathiel/widget (v1)",
     ),
 ];
 
@@ -189,26 +196,52 @@ fn markdown_guide() -> Value {
 fn widgets_guide() -> Value {
     json!({
         "topic": "widgets",
-        "summary": "Author first-class reusable React/TypeScript interactive widgets compiled in-process and rendered in an isolated sandbox.",
+        "summary": "Author first-class reusable React/TypeScript interactive widgets compiled in-process and rendered in an isolated sandbox. Call guide(topic='widget_sdk') for full TypeScript signatures and component examples.",
         "workflow": [
-            "1. Test TSX source with check_widget({source, runtime:'v1'}) to inspect compile diagnostics, allowed imports, and bundle byte size.",
-            "2. Publish or update directly with save_widget({id, title, source, default_props?, props_schema?, fallback?, tags?, links?}) or inside batch_save alongside lessons and assessments. Failed compiles never overwrite a live published revision.",
-            "3. Embed the widget in any lesson, concept, worked_example, or article Markdown using a fenced ```widget block with optional per-embed props so one reusable laboratory can serve many lessons.",
-            "4. Inspect rendered behavior and custom props on the web widget preview page (/knowledge/<id>)."
+            "1. Call guide(topic='widget_sdk') to inspect exact @pathiel/widget TypeScript interfaces and prop contracts.",
+            "2. Test TSX source with check_widget({source, runtime:'v1'}) to verify syntax, SDK import names, JSX prop names/required props/static types, math helper arity, and bundle byte size.",
+            "3. Publish or update directly with save_widget({id, title, source, default_props?, props_schema?, fallback?, tags?, links?}) or inside batch_save alongside lessons and assessments. Failed compiles never overwrite a live published revision.",
+            "4. Embed the widget in any lesson, concept, worked_example, or article Markdown using a fenced ```widget block with optional per-embed props so one reusable laboratory can serve many lessons.",
+            "5. Inspect rendered behavior and custom props on the web widget preview page (/knowledge/<id> or /widgets/<id>)."
         ],
         "runtime_v1": {
-            "entry": "Export a default React component: export default function Widget({ props, resetKey }: WidgetProps) { ... } (or accept props directly: ({ props })).",
+            "entry": "Export a default React component: export default function Widget({ props, resetKey }: { props: MyProps; resetKey: number }) { ... }",
             "allowed_imports": {
-                "react": "useState, useMemo, useEffect, useRef, useCallback, Fragment",
-                "@pathiel/widget": "WidgetFrame/Panel, Slider, NumberInput, Select, Toggle, Button, Metric, Callout, MathText (KaTeX), Plot2D (SVG function/series/scatter plot), clamp, linspace, formatNumber, useWidgetState"
+                "react": "default/namespace import and named hooks/helpers: useState, useEffect, useMemo, useCallback, useRef, useReducer, useId, useContext, createContext, Fragment, Children, cloneElement, isValidElement, memo, forwardRef, createElement (plus any `import type` from 'react')",
+                "@pathiel/widget": {
+                    "layout_and_controls": ["Panel", "Controls", "Slider", "NumberInput", "Select", "Toggle", "Button", "MetricRow", "Metric", "Callout", "Prediction", "MathText", "useWidgetState"],
+                    "plotting": ["Plot2D"],
+                    "math_utilities": ["clamp", "linspace", "range", "formatNumber", "sum", "mean", "softmax", "klDivergence"],
+                    "types": ["WidgetEntryProps", "PanelProps", "ControlsProps", "SliderProps", "NumberInputProps", "SelectOption", "SelectProps", "ToggleProps", "ButtonProps", "MetricRowProps", "MetricProps", "CalloutProps", "PredictionOption", "PredictionProps", "MathTextProps", "PlotPoint", "PlotSeries", "PlotGuide", "PlotMarker", "Plot2DProps"]
+                }
             },
+            "compile_time_checks": [
+                "Validates every named import against the exact v1 exports for 'react' and '@pathiel/widget' (rejects nonexistent components and internal helpers).",
+                "Validates JSX attributes on @pathiel/widget components: rejects unknown props, flags missing required props, and checks static literal prop types/enums (tone, variant, numeric/boolean/array shapes, 2-element domains).",
+                "Validates argument counts on @pathiel/widget math utilities.",
+                "Rejects dynamic import(), eval(), new Function(), forbidden browser/network/storage APIs, and injects __pathielTick() loop-iteration guards."
+            ],
             "constraints": [
                 "No arbitrary npm packages, dynamic import(), eval(), new Function(), network requests (connect-src 'none'), cookies, storage, or host DOM access.",
                 "Widgets run in an opaque-origin sandbox='allow-scripts' iframe with injected loop-iteration guards, a host heartbeat watchdog, ErrorBoundary, Reset button, and Markdown fallback.",
                 "Never put assessment answer keys inside widgets; widget interactions stay activity/exposure only, separate from evaluated understanding evidence."
             ]
         },
-        "example_source": "import { useState } from 'react';\nimport { Slider, Metric, MathText, Plot2D, linspace } from '@pathiel/widget';\n\nexport default function QuadraticStep({ props }: { props?: { curvature?: number; lr?: number } }) {\n  const [lr, setLr] = useState(props?.lr ?? 0.6);\n  const curvature = props?.curvature ?? 2.0;\n  const multiplier = 1 - lr * curvature;\n  const xs = linspace(-3, 3, 61);\n  const series = [{ id: 'loss', label: 'f(x)', points: xs.map((x) => ({ x, y: 0.5 * curvature * x * x })) }];\n  return (\n    <div>\n      <Slider label='Learning rate' min={0.05} max={1.25} step={0.05} value={lr} onChange={setLr} />\n      <Metric label='Multiplier m = 1 - lr*lambda' value={multiplier.toFixed(2)} />\n      <MathText display math='x_{t+1} = (1 - \\eta\\lambda) x_t' />\n      <Plot2D series={series} xLabel='x' yLabel='f(x)' height={220} />\n    </div>\n  );\n}\n"
+        "example_source": "import { useState } from 'react';\nimport { Panel, Controls, Slider, MetricRow, Metric, MathText, Plot2D, linspace, formatNumber } from '@pathiel/widget';\n\nexport default function QuadraticStep({ props }: { props: { curvature?: number; lr?: number } }) {\n  const [lr, setLr] = useState(props.lr ?? 0.6);\n  const curvature = props.curvature ?? 2.0;\n  const multiplier = 1 - lr * curvature;\n  const xs = linspace(-3, 3, 61);\n  const series = [{ id: 'loss', label: 'f(x)', points: xs.map((x) => ({ x, y: 0.5 * curvature * x * x })) }];\n  return (\n    <Panel title='1D Quadratic Step' subtitle='Adjust learning rate to compare contraction vs oscillation'>\n      <Controls>\n        <Slider label='Learning rate' min={0.05} max={1.25} step={0.05} value={lr} onChange={setLr} />\n      </Controls>\n      <MetricRow>\n        <Metric label='Multiplier m' value={formatNumber(multiplier, 2)} tone={Math.abs(multiplier) < 1 ? 'ok' : 'alert'} />\n        <Metric label='Regime' value={multiplier < 0 ? 'Oscillatory' : 'Monotonic'} tone='ink' />\n      </MetricRow>\n      <MathText display math='x_{t+1} = (1 - \\eta\\lambda) x_t' />\n      <Plot2D series={series} xDomain={[-3, 3]} yDomain={[0, 10]} xLabel='x' yLabel='f(x)' xLines={[{ value: 0, label: 'x*' }]} height={220} />\n    </Panel>\n  );\n}\n"
+    })
+}
+
+fn widget_sdk_guide() -> Value {
+    json!({
+        "topic": "widget_sdk",
+        "runtime": "v1",
+        "summary": "Verbatim TypeScript contract and focused usage examples for @pathiel/widget (v1).",
+        "typescript_declarations": WIDGET_SDK_V1_DTS,
+        "examples": {
+            "plot2d_full": "<Plot2D\n  series={[\n    { id: 'true', label: 'True density p(x)', points: pPts },\n    { id: 'approx', label: 'Fit q(x)', points: qPts, dashed: true },\n    { id: 'samples', label: 'Samples', points: samplePts, kind: 'scatter' }\n  ]}\n  xDomain={[-4, 4]}\n  yDomain={[0, 0.5]}\n  xLabel='x'\n  yLabel='Density'\n  xLines={[{ value: 0, label: 'mean' }]}\n  yLines={[{ value: 0.25, label: 'threshold' }]}\n  markers={[{ x: 1.2, y: 0.31, label: 'mode' }]}\n  height={260}\n/>",
+            "prediction_before_reveal": "<Prediction\n  prompt='If q(x) puts near-zero mass where p(x) > 0, what happens to KL(p || q)?'\n  options={[\n    { id: 'small', label: 'Stays bounded near 0' },\n    { id: 'large', label: 'Diverges toward +infinity' }\n  ]}\n  selected={choice}\n  onSelect={setChoice}\n  reveal={choice !== null}\n  feedback={<Callout tone='info'>Forward KL weights log(p/q) by p(x), so missing support where p(x) &gt; 0 incurs unbounded penalty.</Callout>}\n/>",
+            "probability_helpers": "const p = softmax([2.0, 0.5, -1.0]);\nconst q = softmax([0.5, 0.5, 0.5]);\nconst forwardKl = klDivergence(p, q);\nconst reverseKl = klDivergence(q, p);\nconst avg = mean(p); // sum(p) === 1"
+        }
     })
 }
 
@@ -222,8 +255,9 @@ pub fn guide(topic: Option<&str>) -> Result<Value> {
         Some("evidence") => Ok(evidence_guide()),
         Some("links_and_markdown") => Ok(markdown_guide()),
         Some("widgets") => Ok(widgets_guide()),
+        Some("widget_sdk") => Ok(widget_sdk_guide()),
         Some(other) => Err(Error::Invalid(format!(
-            "unknown guide topic '{other}'; valid topics: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown, widgets"
+            "unknown guide topic '{other}'; valid topics: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown, widgets, widget_sdk"
         ))),
     }
 }

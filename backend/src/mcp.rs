@@ -129,7 +129,7 @@ fn orientation_and_reading_tools() -> Vec<Value> {
         ),
         tool(
             "guide",
-            "Read just-in-time documentation for Pathiel workflows and contracts. Omit topic for index, or pass: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown, widgets. For blind review, call this first with topic='blind_review'.",
+            "Read just-in-time documentation for Pathiel workflows and contracts. Omit topic for index, or pass: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown, widgets, widget_sdk. For blind review, call this first with topic='blind_review'.",
             json!({ "topic": string() }),
             &[],
             true,

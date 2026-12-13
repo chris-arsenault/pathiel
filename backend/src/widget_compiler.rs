@@ -1,16 +1,25 @@
 //! In-process Rust TSX-to-ESM widget compiler powered by `oxc`.
-//! Enforces versioned SDK import allowlists, rejects dangerous APIs and dynamic imports,
+//! Enforces versioned SDK import allowlists, validates named SDK exports, JSX component
+//! prop contracts, and math helper arity, rejects dangerous APIs and dynamic imports,
 //! injects loop-iteration budget guards, and emits actionable line/column diagnostics.
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    widget_sdk_v1::{
+        ComponentSpec, PropExpectation, REACT_VALUE_EXPORTS, WIDGET_TYPE_EXPORTS,
+        WIDGET_VALUE_EXPORTS, component_spec, fn_arity_spec,
+    },
+};
 use oxc::{
     allocator::Allocator,
     ast::ast::{
-        BindingIdentifier, CallExpression, ComputedMemberExpression, DoWhileStatement,
+        Argument, BindingIdentifier, CallExpression, ComputedMemberExpression, DoWhileStatement,
         ExportAllDeclaration, ExportDefaultDeclaration, ExportNamedDeclaration, Expression,
         ForInStatement, ForOfStatement, ForStatement, IdentifierReference, ImportDeclaration,
-        ImportExpression, NewExpression, Program, Statement, StaticMemberExpression,
-        WhileStatement,
+        ImportDeclarationSpecifier, ImportExpression, JSXAttributeItem, JSXAttributeName,
+        JSXAttributeValue, JSXElementName, JSXExpression, JSXMemberExpressionObject,
+        JSXOpeningElement, NewExpression, Program, Statement, StaticMemberExpression,
+        UnaryOperator, WhileStatement,
     },
     ast_visit::{Visit, VisitMut, walk, walk_mut},
     codegen::Codegen,
@@ -22,7 +31,10 @@ use oxc::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    path::Path,
+};
 
 pub const RUNTIME_V1: &str = "v1";
 pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
@@ -159,10 +171,94 @@ fn oxc_diagnostic(
     )
 }
 
+#[derive(Debug, Clone, Copy)]
+enum StaticLiteral<'a> {
+    String(&'a str),
+    Number,
+    Boolean,
+    Array(usize),
+    Object,
+    Null,
+}
+
+fn classify_jsx_expression<'a>(expr: &'a JSXExpression<'a>) -> Option<StaticLiteral<'a>> {
+    match expr {
+        JSXExpression::StringLiteral(s) => Some(StaticLiteral::String(s.value.as_str()?)),
+        JSXExpression::NumericLiteral(_) => Some(StaticLiteral::Number),
+        JSXExpression::BooleanLiteral(_) => Some(StaticLiteral::Boolean),
+        JSXExpression::ArrayExpression(arr) => Some(StaticLiteral::Array(arr.elements.len())),
+        JSXExpression::ObjectExpression(_) => Some(StaticLiteral::Object),
+        JSXExpression::NullLiteral(_) => Some(StaticLiteral::Null),
+        JSXExpression::UnaryExpression(un)
+            if matches!(
+                un.operator,
+                UnaryOperator::UnaryNegation | UnaryOperator::UnaryPlus
+            ) && matches!(un.argument, Expression::NumericLiteral(_)) =>
+        {
+            Some(StaticLiteral::Number)
+        }
+        _ => None,
+    }
+}
+
+fn classify_attr_value<'a>(value: Option<&'a JSXAttributeValue<'a>>) -> Option<StaticLiteral<'a>> {
+    match value {
+        None => Some(StaticLiteral::Boolean),
+        Some(JSXAttributeValue::StringLiteral(s)) => Some(StaticLiteral::String(s.value.as_str()?)),
+        Some(JSXAttributeValue::ExpressionContainer(ec)) => classify_jsx_expression(&ec.expression),
+        _ => None,
+    }
+}
+
+fn check_prop_expectation(
+    component: &str,
+    prop: &str,
+    expected: PropExpectation,
+    actual: StaticLiteral<'_>,
+) -> Option<String> {
+    match (expected, actual) {
+        (PropExpectation::Number, StaticLiteral::Number)
+        | (PropExpectation::Boolean, StaticLiteral::Boolean)
+        | (PropExpectation::String, StaticLiteral::String(_))
+        | (PropExpectation::Array, StaticLiteral::Array(_)) => None,
+        (PropExpectation::DomainPair, StaticLiteral::Array(2)) => None,
+        (PropExpectation::DomainPair, StaticLiteral::Array(n)) => Some(format!(
+            "<{component} {prop}> expects a 2-element [min, max] tuple, got {n} elements"
+        )),
+        (PropExpectation::DomainPair, _) => Some(format!(
+            "<{component} {prop}> expects a 2-element [min, max] numeric array"
+        )),
+        (PropExpectation::Enum(allowed), StaticLiteral::String(val)) => {
+            if allowed.contains(&val) {
+                None
+            } else {
+                Some(format!(
+                    "<{component} {prop}=\"{val}\"> is invalid; expected one of: {}",
+                    allowed.join(", ")
+                ))
+            }
+        }
+        (PropExpectation::Enum(allowed), _) => Some(format!(
+            "<{component} {prop}> expects one of: {}",
+            allowed.join(", ")
+        )),
+        (PropExpectation::Number, _) => {
+            Some(format!("<{component} {prop}> expects a numeric expression"))
+        }
+        (PropExpectation::Boolean, _) => {
+            Some(format!("<{component} {prop}> expects a boolean expression"))
+        }
+        (PropExpectation::String, _) => Some(format!("<{component} {prop}> expects a string")),
+        (PropExpectation::Array, _) => Some(format!("<{component} {prop}> expects an array")),
+    }
+}
+
 struct SecurityVisitor<'a> {
     source: &'a str,
     allowed_imports: &'static [&'static str],
     imports: BTreeSet<String>,
+    local_to_sdk: HashMap<String, String>,
+    sdk_namespaces: HashSet<String>,
     diagnostics: Vec<WidgetDiagnostic>,
     has_default_export: bool,
 }
@@ -173,6 +269,8 @@ impl<'a> SecurityVisitor<'a> {
             source,
             allowed_imports,
             imports: BTreeSet::new(),
+            local_to_sdk: HashMap::new(),
+            sdk_namespaces: HashSet::new(),
             diagnostics: Vec::new(),
             has_default_export: false,
         }
@@ -188,9 +286,10 @@ impl<'a> SecurityVisitor<'a> {
         ));
     }
 
-    fn check_import_specifier(&mut self, specifier: &str, span: Span) {
+    fn check_import_specifier(&mut self, specifier: &str, span: Span) -> bool {
         if self.allowed_imports.contains(&specifier) {
             self.imports.insert(specifier.to_owned());
+            true
         } else {
             self.push_error(
                 "disallowed_import",
@@ -200,13 +299,241 @@ impl<'a> SecurityVisitor<'a> {
                 ),
                 span,
             );
+            false
+        }
+    }
+
+    fn validate_widget_named_import(
+        &mut self,
+        imported: &str,
+        local: &str,
+        is_type: bool,
+        span: Span,
+    ) {
+        if is_type {
+            if !WIDGET_TYPE_EXPORTS.contains(&imported) && !WIDGET_VALUE_EXPORTS.contains(&imported)
+            {
+                self.push_error(
+                    "unknown_sdk_export",
+                    format!(
+                        "'@pathiel/widget' does not export type '{imported}'; call guide(topic='widget_sdk') for v1 declarations"
+                    ),
+                    span,
+                );
+            }
+            return;
+        }
+        if WIDGET_VALUE_EXPORTS.contains(&imported) {
+            self.local_to_sdk
+                .insert(local.to_owned(), imported.to_owned());
+            return;
+        }
+        self.push_error(
+            "unknown_sdk_export",
+            format!(
+                "'@pathiel/widget' does not export '{imported}'; available exports: {}",
+                WIDGET_VALUE_EXPORTS.join(", ")
+            ),
+            span,
+        );
+    }
+
+    fn validate_react_named_import(&mut self, imported: &str, is_type: bool, span: Span) {
+        if is_type || REACT_VALUE_EXPORTS.contains(&imported) {
+            return;
+        }
+        self.push_error(
+            "unknown_react_export",
+            format!(
+                "'react' export '{imported}' is not available in runtime '{RUNTIME_V1}'; allowed exports: {}",
+                REACT_VALUE_EXPORTS.join(", ")
+            ),
+            span,
+        );
+    }
+
+    fn validate_import_bindings(&mut self, specifier: &str, decl: &ImportDeclaration<'a>) {
+        let Some(specifiers) = &decl.specifiers else {
+            return;
+        };
+        for item in specifiers {
+            match item {
+                ImportDeclarationSpecifier::ImportSpecifier(spec) => {
+                    let imported = spec.imported.name().as_str();
+                    let local = spec.local.name.as_str();
+                    let is_type = decl.import_kind.is_type() || spec.import_kind.is_type();
+                    if specifier == "@pathiel/widget" {
+                        self.validate_widget_named_import(imported, local, is_type, spec.span);
+                    } else if specifier == "react" {
+                        self.validate_react_named_import(imported, is_type, spec.span);
+                    }
+                }
+                ImportDeclarationSpecifier::ImportDefaultSpecifier(spec) => {
+                    if specifier == "@pathiel/widget" {
+                        self.push_error(
+                            "unknown_sdk_export",
+                            "'@pathiel/widget' has no default export; use named imports such as `import { Panel, Slider } from \"@pathiel/widget\"`",
+                            spec.span,
+                        );
+                    }
+                }
+                ImportDeclarationSpecifier::ImportNamespaceSpecifier(spec) => {
+                    if specifier == "@pathiel/widget" {
+                        self.sdk_namespaces
+                            .insert(spec.local.name.as_str().to_owned());
+                    }
+                }
+            }
+        }
+    }
+
+    fn resolve_jsx_sdk_component(
+        &mut self,
+        name: &JSXElementName<'a>,
+    ) -> Option<&'static ComponentSpec> {
+        match name {
+            JSXElementName::IdentifierReference(ident) => {
+                let sdk_name = self.local_to_sdk.get(ident.name.as_str())?;
+                component_spec(sdk_name)
+            }
+            JSXElementName::Identifier(ident) => {
+                let sdk_name = self.local_to_sdk.get(ident.name.as_str())?;
+                component_spec(sdk_name)
+            }
+            JSXElementName::MemberExpression(mem) => {
+                let JSXMemberExpressionObject::IdentifierReference(obj) = &mem.object else {
+                    return None;
+                };
+                if !self.sdk_namespaces.contains(obj.name.as_str()) {
+                    return None;
+                }
+                let prop = mem.property.name.as_str();
+                if !WIDGET_VALUE_EXPORTS.contains(&prop) {
+                    self.push_error(
+                        "unknown_sdk_export",
+                        format!("'@pathiel/widget' does not export '{prop}'"),
+                        mem.property.span,
+                    );
+                    return None;
+                }
+                component_spec(prop)
+            }
+            _ => None,
+        }
+    }
+
+    fn validate_jsx_component(&mut self, el: &JSXOpeningElement<'a>, spec: &ComponentSpec) {
+        let mut seen = HashSet::new();
+        let mut has_spread = false;
+        for attr in &el.attributes {
+            match attr {
+                JSXAttributeItem::SpreadAttribute(_) => has_spread = true,
+                JSXAttributeItem::Attribute(a) => {
+                    let JSXAttributeName::Identifier(ident) = &a.name else {
+                        continue;
+                    };
+                    let prop = ident.name.as_str();
+                    seen.insert(prop);
+                    if prop == "key" || prop == "children" {
+                        continue;
+                    }
+                    if !spec.allowed.contains(&prop) {
+                        self.push_error(
+                            "unknown_widget_prop",
+                            format!(
+                                "<{}> does not accept prop '{prop}'; allowed props: {}",
+                                spec.name,
+                                if spec.allowed.is_empty() {
+                                    "children only".into()
+                                } else {
+                                    spec.allowed.join(", ")
+                                }
+                            ),
+                            a.span,
+                        );
+                        continue;
+                    }
+                    if let Some((_, expected)) = spec.prop_kinds.iter().find(|(k, _)| *k == prop)
+                        && let Some(actual) = classify_attr_value(a.value.as_ref())
+                        && let Some(msg) =
+                            check_prop_expectation(spec.name, prop, *expected, actual)
+                    {
+                        self.push_error("invalid_widget_prop_type", msg, a.span);
+                    }
+                }
+            }
+        }
+        if !has_spread {
+            for req in spec.required {
+                if !seen.contains(req) {
+                    self.push_error(
+                        "missing_widget_prop",
+                        format!(
+                            "<{}> is missing required prop '{req}'; required props: {}",
+                            spec.name,
+                            spec.required.join(", ")
+                        ),
+                        el.span,
+                    );
+                }
+            }
+        }
+    }
+
+    fn resolve_sdk_callee(&self, callee: &Expression<'a>) -> Option<&str> {
+        match callee {
+            Expression::Identifier(ident) => self
+                .local_to_sdk
+                .get(ident.name.as_str())
+                .map(String::as_str),
+            Expression::StaticMemberExpression(mem) => {
+                let Expression::Identifier(obj) = &mem.object else {
+                    return None;
+                };
+                if self.sdk_namespaces.contains(obj.name.as_str()) {
+                    Some(mem.property.name.as_str())
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn validate_sdk_call_arity(&mut self, expr: &CallExpression<'a>) {
+        let Some(sdk_name) = self.resolve_sdk_callee(&expr.callee).map(str::to_owned) else {
+            return;
+        };
+        let Some(spec) = fn_arity_spec(&sdk_name) else {
+            return;
+        };
+        if expr
+            .arguments
+            .iter()
+            .any(|arg| matches!(arg, Argument::SpreadElement(_)))
+        {
+            return;
+        }
+        let argc = expr.arguments.len();
+        if !(spec.min_args..=spec.max_args).contains(&argc) {
+            self.push_error(
+                "invalid_sdk_call",
+                format!(
+                    "{} expects {}..={} argument(s), got {argc}",
+                    spec.signature, spec.min_args, spec.max_args
+                ),
+                expr.span,
+            );
         }
     }
 }
 
 impl<'a> Visit<'a> for SecurityVisitor<'a> {
     fn visit_import_declaration(&mut self, decl: &ImportDeclaration<'a>) {
-        self.check_import_specifier(decl.source.value.as_str().unwrap_or(""), decl.source.span);
+        let specifier = decl.source.value.as_str().unwrap_or("");
+        if self.check_import_specifier(specifier, decl.source.span) {
+            self.validate_import_bindings(specifier, decl);
+        }
         walk::walk_import_declaration(self, decl);
     }
 
@@ -274,6 +601,15 @@ impl<'a> Visit<'a> for SecurityVisitor<'a> {
                 format!("property access '.{prop}' is not permitted in sandboxed widgets"),
                 expr.property.span,
             );
+        } else if let Expression::Identifier(obj) = &expr.object
+            && self.sdk_namespaces.contains(obj.name.as_str())
+            && !WIDGET_VALUE_EXPORTS.contains(&prop)
+        {
+            self.push_error(
+                "unknown_sdk_export",
+                format!("'@pathiel/widget' does not export '{prop}'"),
+                expr.property.span,
+            );
         }
         walk::walk_static_member_expression(self, expr);
     }
@@ -292,6 +628,13 @@ impl<'a> Visit<'a> for SecurityVisitor<'a> {
         walk::walk_computed_member_expression(self, expr);
     }
 
+    fn visit_jsx_opening_element(&mut self, el: &JSXOpeningElement<'a>) {
+        if let Some(spec) = self.resolve_jsx_sdk_component(&el.name) {
+            self.validate_jsx_component(el, spec);
+        }
+        walk::walk_jsx_opening_element(self, el);
+    }
+
     fn visit_call_expression(&mut self, expr: &CallExpression<'a>) {
         if let Expression::Identifier(ident) = &expr.callee
             && matches!(ident.name.as_str(), "eval" | "Function")
@@ -302,6 +645,7 @@ impl<'a> Visit<'a> for SecurityVisitor<'a> {
                 expr.span,
             );
         }
+        self.validate_sdk_call_arity(expr);
         walk::walk_call_expression(self, expr);
     }
 
@@ -540,19 +884,21 @@ mod tests {
     #[test]
     fn compiles_tsx_and_strips_types() {
         let source = r#"
-import { useState } from "react";
-import { Slider, Metric } from "@pathiel/widget";
+import { useState, type ReactNode } from "react";
+import { Slider, Metric, Plot2D, type PlotSeries } from "@pathiel/widget";
 
 interface Props {
   props?: { initial?: number };
 }
 
-export default function Counter({ props }: Props) {
+export default function Counter({ props }: Props): ReactNode {
   const [n, setN] = useState<number>(props?.initial ?? 2);
+  const series: PlotSeries[] = [{ id: "sq", points: [{ x: n, y: n * n }] }];
   return (
     <div>
       <Slider label="N" min={0} max={10} step={1} value={n} onChange={setN} />
-      <Metric label="Square" value={String(n * n)} />
+      <Metric label="Square" value={String(n * n)} tone="ink" />
+      <Plot2D series={series} xDomain={[-1, 10]} height={220} />
     </div>
   );
 }
@@ -598,6 +944,89 @@ export default function W() {
             panic!("expected compile error for dynamic import");
         };
         assert_eq!(diagnostics[0]["code"], "forbidden_dynamic_import");
+    }
+
+    #[test]
+    fn rejects_unknown_sdk_exports_and_default_import() {
+        let phantom = r#"
+import { WidgetFrame } from "@pathiel/widget";
+export default function W() { return <WidgetFrame />; }
+"#;
+        let Err(Error::WidgetCompile { diagnostics, .. }) = compile_widget("v1", phantom) else {
+            panic!("expected unknown_sdk_export error");
+        };
+        assert_eq!(diagnostics[0]["code"], "unknown_sdk_export");
+
+        let internal = r#"
+import { __tick } from "@pathiel/widget";
+export default function W() { __tick(); return <div />; }
+"#;
+        let Err(Error::WidgetCompile { diagnostics, .. }) = compile_widget("v1", internal) else {
+            panic!("expected internal export rejection");
+        };
+        assert_eq!(diagnostics[0]["code"], "unknown_sdk_export");
+
+        let bad_react = r#"
+import { useNonExistentHook } from "react";
+export default function W() { return <div>{String(useNonExistentHook)}</div>; }
+"#;
+        let Err(Error::WidgetCompile { diagnostics, .. }) = compile_widget("v1", bad_react) else {
+            panic!("expected unknown_react_export error");
+        };
+        assert_eq!(diagnostics[0]["code"], "unknown_react_export");
+    }
+
+    #[test]
+    fn validates_jsx_component_props_and_math_arity() {
+        let wrong_prop = r#"
+import { Plot2D } from "@pathiel/widget";
+export default function W() { return <Plot2D data={[]} />; }
+"#;
+        let Err(Error::WidgetCompile { diagnostics, .. }) = compile_widget("v1", wrong_prop) else {
+            panic!("expected prop validation errors");
+        };
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d["code"] == "unknown_widget_prop")
+        );
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d["code"] == "missing_widget_prop")
+        );
+
+        let bad_types = r#"
+import { Metric, Plot2D, Slider } from "@pathiel/widget";
+export default function W() {
+  return (
+    <div>
+      <Metric label="Loss" value={1} tone="danger" />
+      <Slider label="LR" min="0" max={1} value={0.5} onChange={() => {}} />
+      <Plot2D series={[]} xDomain={[0]} />
+    </div>
+  );
+}
+"#;
+        let Err(Error::WidgetCompile { diagnostics, .. }) = compile_widget("v1", bad_types) else {
+            panic!("expected invalid_widget_prop_type errors");
+        };
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|d| d["code"] == "invalid_widget_prop_type")
+                .count(),
+            3
+        );
+
+        let bad_arity = r#"
+import { linspace } from "@pathiel/widget";
+export default function W() { return <div>{linspace(0, 1).length}</div>; }
+"#;
+        let Err(Error::WidgetCompile { diagnostics, .. }) = compile_widget("v1", bad_arity) else {
+            panic!("expected invalid_sdk_call error");
+        };
+        assert_eq!(diagnostics[0]["code"], "invalid_sdk_call");
     }
 
     #[test]

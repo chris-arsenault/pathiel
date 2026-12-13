@@ -15,6 +15,8 @@ import {
   resetTickBudget,
   softmax,
 } from "./widgetRuntime/math";
+import * as widgetSdk from "./widgetRuntime/sdk";
+import sdkV1Dts from "./widgetRuntime/sdk-v1.d.ts?raw";
 import { WidgetFrame } from "./WidgetFrame";
 import { WidgetInspector } from "./WidgetPreview";
 import { Markdown } from "./MarkdownView";
@@ -207,6 +209,26 @@ describe("sandbox CSP, loader allowlist, protocol, and loop budget", () => {
         __tick();
       }
     }).toThrow(WidgetBudgetError);
+  });
+});
+
+describe("widget SDK contract parity", () => {
+  it("keeps sdk.ts runtime exports in exact 1-to-1 parity with sdk-v1.d.ts", () => {
+    const internal = new Set([
+      "MAX_TICKS_PER_TURN",
+      "WidgetBudgetError",
+      "__tick",
+      "resetTickBudget",
+    ]);
+    const runtimeExports = Object.keys(widgetSdk)
+      .filter((name) => !internal.has(name))
+      .sort((a, b) => a.localeCompare(b));
+    const dtsExports = sdkV1Dts
+      .split("\n")
+      .map((line) => /^export declare function (\w+)/.exec(line.trim())?.[1] ?? "")
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b));
+    expect(runtimeExports).toEqual(dtsExports);
   });
 });
 

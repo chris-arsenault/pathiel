@@ -124,7 +124,7 @@ impl Error {
                 "code": "widget_compile_error",
                 "error": summary,
                 "diagnostics": diagnostics,
-                "next_action": "Fix the reported compile diagnostics and retry check_widget or save_widget. Call guide(topic='widgets') for allowed v1 imports and examples."
+                "next_action": "Fix the reported compile diagnostics and retry check_widget or save_widget. Call guide(topic='widget_sdk') or guide(topic='widgets') for exact v1 TypeScript contracts and examples."
             }),
             Self::Invalid(_) => json!({
                 "code": "invalid_input",
