@@ -5,7 +5,11 @@ use crate::{
     error::{Error, Result},
     mcp::{self, MCP_PROTOCOL_VERSION, McpHttpReply},
 };
-use lambda_http::{Body, Request, Response, http::StatusCode};
+use flate2::{Compression, write::GzEncoder};
+use lambda_http::{
+    Body, Request, Response,
+    http::{HeaderMap, StatusCode},
+};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -29,6 +33,62 @@ fn json_response(status: StatusCode, origin: &str, body: Value) -> Response<Body
         .header("content-type", "application/json")
         .body(Body::Text(body.to_string()))
         .expect("json response")
+}
+
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get_all("accept-encoding")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|entry| {
+            let mut parts = entry.split(';').map(str::trim);
+            parts
+                .next()
+                .is_some_and(|name| name.eq_ignore_ascii_case("gzip"))
+                && parts.next().is_none_or(positive_quality)
+        })
+}
+
+fn positive_quality(parameter: &str) -> bool {
+    let Some((name, value)) = parameter.split_once('=') else {
+        return false;
+    };
+    name.trim().eq_ignore_ascii_case("q")
+        && value
+            .trim()
+            .parse::<f32>()
+            .is_ok_and(|q| q > 0.0 && q <= 1.0)
+}
+
+// ALB limits the entire Lambda response to 1 MiB, including JSON escaping or
+// base64. Compress the authoring export before lambda_http builds that envelope.
+fn package_response(
+    headers: &HeaderMap,
+    origin: &str,
+    package: Value,
+) -> std::result::Result<Response<Body>, lambda_http::Error> {
+    let builder = cors_builder(StatusCode::OK, origin)
+        .header("content-type", "application/json")
+        .header("cache-control", "private, no-store")
+        .header("vary", "Accept-Encoding");
+    if !accepts_gzip(headers) {
+        let text = package.to_string();
+        // Leave room for the status and headers around the escaped body.
+        if serde_json::to_vec(&text)?.len() > 1024 * 1024 - 4096 {
+            return Ok(builder.status(StatusCode::NOT_ACCEPTABLE).body(Body::Text(
+                json!({"error": "This package is too large for an uncompressed download.",
+                       "next_action": "Retry with Accept-Encoding: gzip."})
+                .to_string(),
+            ))?);
+        }
+        return Ok(builder.body(Body::Text(text))?);
+    }
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+    serde_json::to_writer(&mut encoder, &package)?;
+    Ok(builder
+        .header("content-encoding", "gzip")
+        .body(Body::Binary(encoder.finish()?))?)
 }
 
 fn empty_response(status: StatusCode, origin: &str) -> Response<Body> {
@@ -110,8 +170,8 @@ async fn handle_mcp(request: Request, state: &LambdaState) -> Response<Body> {
     }
 }
 
-async fn handle_api(request: Request, state: &LambdaState) -> Result<Value> {
-    let user = require_user(&request)?;
+async fn handle_api(request: &Request, state: &LambdaState) -> Result<Value> {
+    let user = require_user(request)?;
     let method = request.method().as_str();
     let path = request.uri().path();
 
@@ -158,10 +218,14 @@ pub async fn handle_request(
         return Ok(handle_mcp(request, state).await);
     }
     if path.starts_with("/api/") {
-        return Ok(match handle_api(request, state).await {
-            Ok(val) => json_response(StatusCode::OK, &state.allowed_origin, val),
-            Err(err) => error_response(err, &state.allowed_origin),
-        });
+        let val = match handle_api(&request, state).await {
+            Ok(val) => val,
+            Err(err) => return Ok(error_response(err, &state.allowed_origin)),
+        };
+        if method == "GET" && path.starts_with("/api/packages/") {
+            return package_response(request.headers(), &state.allowed_origin, val);
+        }
+        return Ok(json_response(StatusCode::OK, &state.allowed_origin, val));
     }
     Ok(json_response(
         StatusCode::NOT_FOUND,

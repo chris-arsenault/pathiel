@@ -1,4 +1,5 @@
 use base64::Engine;
+use flate2::read::GzDecoder;
 use lambda_http::{Body, http::Request, http::StatusCode};
 use pathiel::{
     application::Application,
@@ -408,4 +409,54 @@ async fn domain_native_mcp_and_http_parity_vertical_slice() {
         .await
         .expect("export");
     assert_eq!(exported.entries.len(), 9);
+}
+
+async fn export_response(state: &LambdaState, encoding: &str) -> lambda_http::Response<Body> {
+    let request = Request::builder()
+        .uri("/api/packages/library")
+        .header("authorization", make_bearer_jwt("alice"))
+        .header("accept-encoding", encoding)
+        .body(Body::Empty)
+        .unwrap();
+    handle_request(request, state).await.unwrap()
+}
+
+#[tokio::test]
+async fn large_export_round_trips_within_the_alb_response_budget() {
+    let (_container, app) = setup_app().await;
+    let state = LambdaState {
+        app,
+        api_base_url: "https://api.pathiel.ahara.io".into(),
+        allowed_origin: "https://pathiel.ahara.io".into(),
+    };
+    let text = "An example with a quoted \"term\" and a line break.\n".repeat(12_000);
+    for i in 1..=2 {
+        let args = json!({
+            "kind": "lesson", "id": format!("library:lesson-{i}"),
+            "collection": "library", "title": "Example", "body": text
+        });
+        state
+            .app
+            .execute("alice", "save_knowledge", args)
+            .await
+            .unwrap();
+        if i == 1 {
+            let small = export_response(&state, "identity").await;
+            assert_eq!(small.status(), StatusCode::OK);
+            assert!(matches!(small.body(), Body::Text(_)));
+        }
+    }
+    let refused = export_response(&state, "gzip;q=0, identity").await;
+    assert_eq!(refused.status(), StatusCode::NOT_ACCEPTABLE);
+    let res = export_response(&state, "br, gzip;q=0.8").await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["content-encoding"], "gzip");
+    assert_eq!(res.headers()["vary"], "Accept-Encoding");
+    let Body::Binary(bytes) = res.body() else {
+        panic!("expected gzip bytes");
+    };
+    assert!(base64::encoded_len(bytes.len(), true).unwrap() + 4096 < 1024 * 1024);
+    let actual: Value = serde_json::from_reader(GzDecoder::new(bytes.as_slice())).unwrap();
+    let expected = state.app.store.export("library").await.unwrap();
+    assert_eq!(actual, serde_json::to_value(expected).unwrap());
 }
