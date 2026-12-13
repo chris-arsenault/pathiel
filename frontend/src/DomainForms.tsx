@@ -36,6 +36,7 @@ const KNOWLEDGE_KINDS = [
 ] as const;
 type KnowledgeKind = (typeof KNOWLEDGE_KINDS)[number]["value"];
 const TOPIC_KINDS = ["topic"];
+const ASSESSMENT_KINDS = ["assessment"];
 const READING_KINDS = ["topic", "lesson", "concept", "term", "article", "worked_example"];
 
 function LinkPickers({
@@ -73,17 +74,65 @@ function LinkPickers({
   );
 }
 
-function initialKnowledge(doc: Document | undefined, initialKind?: string) {
+function resolveKnowledgeKind(doc: Document | undefined, initialKind?: string): KnowledgeKind {
   const start = doc?.data.type ?? initialKind ?? "concept";
-  const kind = KNOWLEDGE_KINDS.find((k) => k.value === start)?.value ?? "concept";
+  return KNOWLEDGE_KINDS.find((k) => k.value === start)?.value ?? "concept";
+}
+
+function knowledgeTypeExtras(doc: Document | undefined) {
+  if (!doc) {
+    return { aliases: "", assessments: [] as string[] };
+  }
+  const aliases = doc.data.type === "term" ? doc.data.aliases.join(", ") : "";
+  const assessments = doc.data.type === "lesson" ? (doc.data.assessments ?? []) : [];
+  return { aliases, assessments };
+}
+
+function initialKnowledge(doc: Document | undefined, initialKind?: string) {
   return {
     ...baseFields(doc),
-    kind: kind as KnowledgeKind,
-    aliases: doc?.data.type === "term" ? doc.data.aliases.join(", ") : "",
+    kind: resolveKnowledgeKind(doc, initialKind),
+    ...knowledgeTypeExtras(doc),
     prereqs: linkTargets(doc?.links, "prerequisite"),
     related: linkTargets(doc?.links, "related"),
     rationale: "",
   };
+}
+
+function KnowledgeKindExtras({
+  kind,
+  aliases,
+  assessments,
+  options,
+  onAliases,
+  onAssessments,
+}: {
+  kind: KnowledgeKind;
+  aliases: string;
+  assessments: string[];
+  options: StudioIndex["options"];
+  onAliases: (value: string) => void;
+  onAssessments: (ids: string[]) => void;
+}) {
+  if (kind === "term") {
+    return (
+      <TextField label="Also called" value={aliases} onChange={onAliases} hint="Comma-separated." />
+    );
+  }
+  if (kind === "lesson") {
+    return (
+      <ContentPicker
+        label="Attached checks (assessments)"
+        options={options}
+        kinds={ASSESSMENT_KINDS}
+        value={assessments}
+        onChange={onAssessments}
+        multiple
+        placeholder="Optional assessments to launch before or after reading"
+      />
+    );
+  }
+  return null;
 }
 
 export function KnowledgeForm({
@@ -107,6 +156,7 @@ export function KnowledgeForm({
       body: d.body,
       tags: splitList(d.tags),
       aliases: d.kind === "term" ? splitList(d.aliases) : [],
+      ...(d.kind === "lesson" ? { assessments: d.assessments } : {}),
       links: [
         ...keepLinks(doc?.links, ["prerequisite", "related"]),
         ...d.prereqs.map((target_id) => ({ target_id, relation: "prerequisite" })),
@@ -127,21 +177,21 @@ export function KnowledgeForm({
         onChange={field("summary")}
         hint="One sentence shown in lists and search."
       />
-      {d.kind === "term" && (
-        <TextField
-          label="Also called"
-          value={d.aliases}
-          onChange={field("aliases")}
-          hint="Comma-separated."
-        />
-      )}
       <TextAreaField
         label="Text"
         rows={18}
         code
         value={d.body}
         onChange={field("body")}
-        hint="Markdown with $math$, ```mermaid diagrams and [links](pathiel:id) to other items."
+        hint="Markdown with $math$, ```mermaid, ```widget, ```check, :::reveal Title ... ::: and [links](pathiel:id)."
+      />
+      <KnowledgeKindExtras
+        kind={d.kind}
+        aliases={d.aliases}
+        assessments={d.assessments}
+        options={others}
+        onAliases={field("aliases")}
+        onAssessments={field("assessments")}
       />
       <LinkPickers
         options={others}

@@ -35,6 +35,11 @@ pub enum Error {
         item_id: String,
         missing_ids: Vec<String>,
     },
+    #[error("widget compilation failed: {summary}")]
+    WidgetCompile {
+        summary: String,
+        diagnostics: Vec<Value>,
+    },
     #[error("{0}")]
     Forbidden(String),
     #[error("{0}")]
@@ -51,7 +56,9 @@ impl Error {
     pub fn status_and_message(&self) -> (StatusCode, String) {
         match self {
             Self::Invalid(s) => (StatusCode::BAD_REQUEST, s.clone()),
-            Self::UnknownReferences { .. } => (StatusCode::BAD_REQUEST, self.to_string()),
+            Self::UnknownReferences { .. } | Self::WidgetCompile { .. } => {
+                (StatusCode::BAD_REQUEST, self.to_string())
+            }
             Self::Missing(s) => (StatusCode::NOT_FOUND, s.clone()),
             Self::Conflict(s) => (StatusCode::CONFLICT, s.clone()),
             Self::InsufficientQuestions { .. }
@@ -109,6 +116,15 @@ impl Error {
                 "item_id": item_id,
                 "missing_ids": missing_ids,
                 "next_action": "Create referenced items first (or together via batch_save), or call search() to discover existing IDs."
+            }),
+            Self::WidgetCompile {
+                summary,
+                diagnostics,
+            } => json!({
+                "code": "widget_compile_error",
+                "error": summary,
+                "diagnostics": diagnostics,
+                "next_action": "Fix the reported compile diagnostics and retry check_widget or save_widget. Call guide(topic='widgets') for allowed v1 imports and examples."
             }),
             Self::Invalid(_) => json!({
                 "code": "invalid_input",

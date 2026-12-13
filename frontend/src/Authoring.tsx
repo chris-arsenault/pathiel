@@ -12,6 +12,7 @@ import { KnowledgeForm, PathForm, ResourceForm, type EditorProps } from "./Domai
 import { TopicForm } from "./TopicForm";
 import { QuestionForm } from "./QuestionForm";
 import { AssessmentForm, BranchForm } from "./AssessmentForms";
+import { WidgetForm } from "./WidgetForm";
 import { BulkTransferTab } from "./BulkTransferTab";
 import { useSession } from "./sessionContext";
 import type { Saved } from "./formState";
@@ -19,6 +20,7 @@ import type { ContentKind } from "./types";
 
 const NEW_ITEMS: { kind: string; label: string }[] = [
   { kind: "concept", label: "Concept, lesson or article" },
+  { kind: "widget", label: "Interactive widget" },
   { kind: "topic", label: "Topic" },
   { kind: "resource", label: "Source" },
   { kind: "question", label: "Question" },
@@ -39,6 +41,7 @@ function Editor({ kind, ...props }: EditorProps & { kind: string; pathId?: strin
     question: (p) => <QuestionForm {...p} />,
     assessment: (p) => <AssessmentForm {...p} />,
     path: (p) => <PathForm {...p} />,
+    widget: (p) => <WidgetForm {...p} />,
   };
   const form = forms[kind];
   return form ? form(props) : <KnowledgeForm {...props} initialKind={kind} />;
@@ -75,10 +78,12 @@ function ItemIndex({
   const kinds = [
     { value: "", label: "Everything" },
     { value: "knowledge", label: "Reading" },
-    ...(["topic", "resource", "question", "assessment", "path"] as ContentKind[]).map((k) => ({
-      value: k,
-      label: KIND_LABEL[k] + "s",
-    })),
+    ...(["widget", "topic", "resource", "question", "assessment", "path"] as ContentKind[]).map(
+      (k) => ({
+        value: k,
+        label: KIND_LABEL[k] + "s",
+      })
+    ),
   ];
   return (
     <nav className="studio-index" aria-label="Authored items">

@@ -23,6 +23,7 @@ base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 flate2 = "1"
 lambda_http = "0.14"
+oxc = { version = "0.162.0", features = ["semantic", "transformer", "codegen", "ast_visit"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

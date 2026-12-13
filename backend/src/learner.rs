@@ -551,6 +551,7 @@ impl Store {
                     "summary": target_doc.summary,
                     "kind": target_doc.data.kind(),
                     "revision": revision,
+                    "tags": target_doc.tags,
                     "relation": link.relation
                 }));
             }

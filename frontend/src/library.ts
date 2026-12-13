@@ -61,6 +61,7 @@ export const KIND_LABEL: Record<ContentKind, string> = {
   resource: "Source",
   question: "Question",
   assessment: "Assessment",
+  widget: "Widget",
 };
 
 export const KIND_PLURAL: Record<ContentKind, string> = {
@@ -74,6 +75,7 @@ export const KIND_PLURAL: Record<ContentKind, string> = {
   resource: "Sources",
   question: "Questions",
   assessment: "Assessments",
+  widget: "Widgets",
 };
 
 export function kindLabel(kind: string): string {

@@ -23,12 +23,12 @@ fn validate_items(items: &[DeleteItem]) -> Result<Vec<&str>> {
     }
     let mut seen = HashSet::new();
     for item in items {
-        if !matches!(item.kind.as_str(), "question" | "assessment")
+        if !matches!(item.kind.as_str(), "question" | "assessment" | "widget")
             || !valid_id(&item.id)
             || item.expected_revision.is_some_and(|rev| rev < 1)
         {
             return Err(Error::Invalid(
-                "each deletion requires a question or assessment, a valid ID and, if supplied, a positive expected_revision".into(),
+                "each deletion requires a question, assessment, or widget, a valid ID and, if supplied, a positive expected_revision".into(),
             ));
         }
         if !seen.insert(&item.id) {
@@ -113,31 +113,41 @@ async fn withdraw(
     Ok(())
 }
 
-// Only the structured assessment lists on topics in this collection belong
-// to the bank. Prose, explicit links and other collections remain blockers.
+// Only the structured assessment lists on topics and lessons in this collection
+// belong to the bank. Prose, explicit links and other collections remain blockers.
 async fn unlink_assessments(
     tx: &mut Transaction<'_, Postgres>,
     collection: &str,
     quizzes: &HashSet<&str>,
     provenance: &RevisionProvenance,
-) -> Result<usize> {
+) -> Result<(usize, usize)> {
     if quizzes.is_empty() {
-        return Ok(0);
+        return Ok((0, 0));
     }
-    let topics: Vec<(i32, sqlx::types::Json<Document>)> = sqlx::query_as(
-        "SELECT revision, document FROM published_content WHERE package_id=$1 AND kind='topic'",
+    let containers: Vec<(i32, sqlx::types::Json<Document>)> = sqlx::query_as(
+        "SELECT revision, document FROM published_content \
+         WHERE package_id=$1 AND kind IN ('topic', 'lesson')",
     )
     .bind(collection)
     .fetch_all(&mut **tx)
     .await?;
     let mut edits = Vec::new();
-    for (revision, sqlx::types::Json(mut document)) in topics {
-        let Content::Topic { assessments, .. } = &mut document.data else {
-            continue;
+    let mut topics_updated = 0;
+    let mut lessons_updated = 0;
+    for (revision, sqlx::types::Json(mut document)) in containers {
+        let (is_topic, assessments) = match &mut document.data {
+            Content::Topic { assessments, .. } => (true, assessments),
+            Content::Lesson { assessments } => (false, assessments),
+            _ => continue,
         };
         let before = assessments.len();
         assessments.retain(|id| !quizzes.contains(id.as_str()));
         if assessments.len() != before {
+            if is_topic {
+                topics_updated += 1;
+            } else {
+                lessons_updated += 1;
+            }
             edits.push(UpsertItem {
                 document,
                 collection: Some(collection.to_owned()),
@@ -148,7 +158,7 @@ async fn unlink_assessments(
     if !edits.is_empty() {
         publish_items_in_tx(tx, &edits, provenance, true).await?;
     }
-    Ok(edits.len())
+    Ok((topics_updated, lessons_updated))
 }
 
 impl Store {
@@ -182,13 +192,21 @@ impl Store {
             .filter(|(_, k)| k == "assessment")
             .map(|(id, _)| id.as_str())
             .collect::<HashSet<_>>();
-        let updated = unlink_assessments(&mut tx, collection, &quizzes, provenance).await?;
+        let (topics_updated, lessons_updated) =
+            unlink_assessments(&mut tx, collection, &quizzes, provenance).await?;
         withdraw(&mut tx, &ids, provenance).await?;
         tx.commit().await?;
-        Ok(
-            json!({"collection":collection,"changed":ids.len(),"questions":ids.len()-quizzes.len(),
-                  "assessments":quizzes.len(),"topics_updated":updated}),
-        )
+        let mut reply = json!({
+            "collection": collection,
+            "changed": ids.len(),
+            "questions": ids.len() - quizzes.len(),
+            "assessments": quizzes.len(),
+            "topics_updated": topics_updated
+        });
+        if lessons_updated > 0 {
+            reply["lessons_updated"] = json!(lessons_updated);
+        }
+        Ok(reply)
     }
 
     pub(crate) async fn delete_items(

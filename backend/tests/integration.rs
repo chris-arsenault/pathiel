@@ -1786,3 +1786,246 @@ async fn authors_can_read_questions_blind_then_compare_keys_without_a_learner_at
         json!([])
     );
 }
+
+#[tokio::test]
+async fn widgets_compile_persist_survive_failed_edits_and_enforce_references_over_mcp_and_http() {
+    let (_container, state) = seeded_state().await;
+
+    let widget_guide = mcp_result(&state, "guide", json!({"topic":"widgets"})).await;
+    assert_eq!(widget_guide["topic"], "widgets");
+    assert!(widget_guide["runtime_v1"]["allowed_imports"]["@pathiel/widget"].is_string());
+
+    let valid_source = r#"
+import { useState } from "react";
+import { Slider, Metric, Plot2D, linspace } from "@pathiel/widget";
+
+interface LabProps {
+  props?: { curvature?: number; lr?: number };
+}
+
+export default function QuadLab({ props }: LabProps) {
+  const [lr, setLr] = useState<number>(props?.lr ?? 0.5);
+  const curvature = props?.curvature ?? 2.0;
+  let steps = 0;
+  for (let i = 0; i < 10; i++) {
+    steps += 1;
+  }
+  const xs = linspace(-2, 2, 21);
+  const series = [{ id: "f", points: xs.map((x) => ({ x, y: 0.5 * curvature * x * x })) }];
+  return (
+    <div>
+      <Slider label="LR" min={0.05} max={1.2} step={0.05} value={lr} onChange={setLr} />
+      <Metric label="Steps" value={steps} />
+      <Plot2D series={series} />
+    </div>
+  );
+}
+"#;
+
+    let check_ok = mcp_result(&state, "check_widget", json!({"source": valid_source})).await;
+    assert_eq!(check_ok["ok"], true);
+    assert_eq!(check_ok["runtime"], "v1");
+    assert!(check_ok["build_hash"].is_string());
+    assert!(check_ok["byte_size"].as_u64().unwrap() > 0);
+
+    let check_bad_import = mcp_result(
+        &state,
+        "check_widget",
+        json!({"source":"import x from 'evil-pkg'; export default function W() { return <div>{x}</div>; }"}),
+    )
+    .await;
+    assert_eq!(check_bad_import["ok"], false);
+    assert_eq!(
+        check_bad_import["diagnostics"][0]["code"],
+        "disallowed_import"
+    );
+
+    let check_bad_api = mcp_result(
+        &state,
+        "check_widget",
+        json!({"source":"export default function W() { fetch('https://x.test'); return <div />; }"}),
+    )
+    .await;
+    assert_eq!(check_bad_api["ok"], false);
+    assert_eq!(check_bad_api["diagnostics"][0]["code"], "forbidden_api");
+
+    let denied = mcp_call_json(
+        &state,
+        "bob",
+        "check_widget",
+        json!({"source": valid_source}),
+    )
+    .await;
+    assert_eq!(denied["result"]["structuredContent"]["code"], "forbidden");
+
+    // Publish the reusable widget through MCP.
+    let saved_widget = mcp_result(
+        &state,
+        "save_widget",
+        json!({
+            "id": "dl:quad-lab",
+            "title": "Quadratic optimizer lab",
+            "summary": "Reusable parameter explorer for quadratic updates",
+            "source": valid_source,
+            "default_props": { "curvature": 2.0, "lr": 0.5 },
+            "props_schema": { "type": "object" },
+            "fallback": "Update multiplier m = 1 - eta * lambda determines convergence.",
+            "tags": ["interactive", "optimization"]
+        }),
+    )
+    .await;
+    assert_eq!(saved_widget["saved"][0]["revision"], 1);
+    let rev1_hash = saved_widget["saved"][0]["build_hash"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Learner & anonymous public API can load the compiled ESM build with loop guards injected.
+    let build = mcp_result(&state, "get_widget_build", json!({"id": "dl:quad-lab"})).await;
+    assert_eq!(build["revision"], 1);
+    assert_eq!(build["build_hash"], rev1_hash);
+    let bundle = build["bundle_js"].as_str().unwrap();
+    assert!(!bundle.contains("interface LabProps"));
+    assert!(bundle.contains("__pathielTick()"));
+    assert!(bundle.contains("react/jsx-runtime"));
+
+    let (pub_status, pub_build) = http_json(
+        &state,
+        "POST",
+        "/api/public/operations/get_widget_build",
+        None,
+        Some(json!({"id": "dl:quad-lab"})),
+    )
+    .await;
+    assert_eq!(pub_status, StatusCode::OK);
+    assert_eq!(pub_build["build_hash"], rev1_hash);
+
+    // Failed edit must return structured diagnostics and leave live revision 1 intact.
+    let failed_edit = author_op(
+        &state,
+        "save_widget",
+        json!({
+            "id": "dl:quad-lab",
+            "source": "import bad from 'axios'; export default function Broken() { return <div />; }"
+        }),
+    )
+    .await;
+    assert_eq!(failed_edit.0, StatusCode::BAD_REQUEST);
+    assert_eq!(failed_edit.1["code"], "widget_compile_error");
+    assert_eq!(failed_edit.1["diagnostics"][0]["code"], "disallowed_import");
+
+    let still_live = mcp_result(&state, "get_widget_build", json!({"id": "dl:quad-lab"})).await;
+    assert_eq!(still_live["revision"], 1);
+    assert_eq!(still_live["build_hash"], rev1_hash);
+
+    // Reuse the same widget across two distinct interactive lessons with different embed props,
+    // advisory progressive disclosure, attached lesson assessment, and tags.
+    let batch = mcp_result(
+        &state,
+        "batch_save",
+        json!({
+            "items": [
+                {
+                    "id": "dl:oscillation-lesson",
+                    "kind": "lesson",
+                    "title": "Oscillatory convergence",
+                    "summary": "Explore sign changes vs contraction",
+                    "tags": ["interactive", "microlearning"],
+                    "assessments": ["dl:opt-quiz"],
+                    "body": "Predict first.\n\n```widget\n{\"id\":\"dl:quad-lab\",\"props\":{\"lr\":0.9,\"curvature\":2.0},\"height\":360}\n```\n\n:::reveal Multiplier\n$m = 1 - \\eta\\lambda$\n:::\n"
+                },
+                {
+                    "id": "dl:conditioning-lesson",
+                    "kind": "lesson",
+                    "title": "Curvature and step limits",
+                    "summary": "Same widget with steeper curvature",
+                    "tags": ["interactive"],
+                    "body": "```widget\n{\"id\":\"dl:quad-lab\",\"props\":{\"lr\":0.3,\"curvature\":6.0}}\n```"
+                },
+                {
+                    "id": "dl:opt",
+                    "materials": ["dl:oscillation-lesson", "dl:conditioning-lesson"]
+                }
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(batch["changed"], 3);
+
+    // Topic read includes tags on related materials for tag-based display separation.
+    let topic_read = mcp_result(
+        &state,
+        "read",
+        json!({"id": "dl:opt", "include_personal": true}),
+    )
+    .await;
+    let osc_rel = topic_read["related"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "dl:oscillation-lesson")
+        .expect("lesson in topic related");
+    assert_eq!(osc_rel["tags"], json!(["interactive", "microlearning"]));
+
+    // Widget backlinks track both embedding lessons with relation='embeds'.
+    let widget_read = mcp_result(&state, "read", json!({"id": "dl:quad-lab"})).await;
+    let backlinks = widget_read["content"]["backlinks"].as_array().unwrap();
+    assert_eq!(backlinks.len(), 2);
+    assert!(backlinks.iter().all(|b| b["relation"] == "embeds"));
+
+    // Deleting a referenced widget is blocked with content_in_use.
+    let blocked = author_op(&state, "delete_widget", json!({"id": "dl:quad-lab"})).await;
+    assert_eq!(blocked.0, StatusCode::CONFLICT);
+    assert_eq!(blocked.1["code"], "content_in_use");
+
+    // Activity on an interactive lesson creates no evaluated mastery evidence.
+    mcp_call_json(
+        &state,
+        "bob",
+        "record_activity",
+        json!({"id": "dl:oscillation-lesson", "event": "completed"}),
+    )
+    .await;
+    let bob_profile = mcp_call_json(&state, "bob", "get_learner_profile", json!({})).await;
+    let profile_res = &bob_profile["result"]["structuredContent"]["result"];
+    assert_eq!(profile_res["understanding"], json!([]));
+    assert_eq!(profile_res["evidence"], json!([]));
+
+    // delete_question_bank unlinks assessments from both topics AND lessons cleanly.
+    let bank_removed = mcp_result(
+        &state,
+        "delete_question_bank",
+        json!({"collection": "deep-learning"}),
+    )
+    .await;
+    assert_eq!(bank_removed["topics_updated"], 1);
+    assert_eq!(bank_removed["lessons_updated"], 1);
+    let (_, lesson_after) = state
+        .app
+        .store
+        .get_doc("dl:oscillation-lesson")
+        .await
+        .unwrap();
+    let pathiel::domain::Content::Lesson { assessments } = lesson_after.data else {
+        panic!("expected lesson");
+    };
+    assert!(assessments.is_empty());
+
+    // Unlink widget embeds, then delete_widget succeeds cleanly while preserving revision history.
+    mcp_result(
+        &state,
+        "batch_save",
+        json!({
+            "items": [
+                {"id": "dl:oscillation-lesson", "body": "Text only"},
+                {"id": "dl:conditioning-lesson", "body": "Text only"}
+            ]
+        }),
+    )
+    .await;
+    let deleted_widget = mcp_result(&state, "delete_widget", json!({"id": "dl:quad-lab"})).await;
+    assert_eq!(deleted_widget["changed"], 1);
+    assert_eq!(deleted_widget["deleted"], json!(["dl:quad-lab"]));
+    let missing_build = author_op(&state, "get_widget_build", json!({"id": "dl:quad-lab"})).await;
+    assert_eq!(missing_build.0, StatusCode::NOT_FOUND);
+}

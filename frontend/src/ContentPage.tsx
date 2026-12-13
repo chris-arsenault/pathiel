@@ -10,7 +10,8 @@ import { Markdown, ResourcePlayer } from "./MarkdownView";
 import { ContentAside } from "./ContentAside";
 import { ContentHeader, type StudyMark } from "./ContentHeader";
 import { Sources } from "./ContentResources";
-import { Checks, Materials, Objectives, PathPosition } from "./ContentSections";
+import { Checks, LessonCheckBar, Materials, Objectives, PathPosition } from "./ContentSections";
+import { WidgetInspector } from "./WidgetPreview";
 import { startLocalAssessment } from "./localPractice";
 import { useSession } from "./sessionContext";
 import type {
@@ -75,6 +76,9 @@ function KindExtras({ ctx }: { ctx: Context }) {
   if (doc.data.type === "assessment") {
     return <StartAssessment id={doc.id} mode={doc.data.mode} />;
   }
+  if (doc.data.type === "widget") {
+    return <WidgetInspector doc={doc} data={doc.data} />;
+  }
   return null;
 }
 
@@ -106,7 +110,7 @@ function ReadingBody({ document, topic }: { document: Document; topic: TopicData
   if (document.body) {
     return <Markdown>{document.body}</Markdown>;
   }
-  if (topic) {
+  if (topic || document.data.type === "widget") {
     return null;
   }
   return <Empty>This {kindLabel(document.data.type).toLowerCase()} has no text yet.</Empty>;
@@ -115,16 +119,22 @@ function ReadingBody({ document, topic }: { document: Document; topic: TopicData
 function Reading({ ctx, path }: { ctx: Context; path: PathDetail | null }) {
   const document = ctx.content.document;
   const topic = document.data.type === "topic" ? document.data : null;
+  const lessonAssessments =
+    document.data.type === "lesson" ? (document.data.assessments ?? []) : [];
   return (
     <article className="reading">
       {topic && <Objectives ctx={ctx} topic={topic} />}
+      {lessonAssessments.length > 0 && (
+        <LessonCheckBar ctx={ctx} assessmentIds={lessonAssessments} />
+      )}
       <ReadingBody document={document} topic={topic} />
       <KindExtras ctx={ctx} />
+      {lessonAssessments.length > 0 && <Checks ctx={ctx} assessmentIds={lessonAssessments} />}
       {topic && (
         <>
           <Materials ctx={ctx} topic={topic} />
           <Sources ctx={ctx} topic={topic} />
-          <Checks ctx={ctx} topic={topic} />
+          <Checks ctx={ctx} assessmentIds={topic.assessments} />
         </>
       )}
       {path && <PathPosition path={path} topicId={document.id} />}

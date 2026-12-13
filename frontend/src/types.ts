@@ -8,9 +8,17 @@ export type ContentKind =
   | "worked_example"
   | "resource"
   | "question"
-  | "assessment";
+  | "assessment"
+  | "widget";
 export type Relation =
-  "prerequisite" | "related" | "extension" | "reference" | "contains" | "progression" | "assesses";
+  | "prerequisite"
+  | "related"
+  | "extension"
+  | "reference"
+  | "contains"
+  | "progression"
+  | "assesses"
+  | "embeds";
 export type LinkRef = { target_id: string; relation: Relation };
 export type Objective = { id: string; text: string };
 export type Branch = {
@@ -91,13 +99,56 @@ export type AssessmentData = {
   draws?: Draw[];
   shuffle?: boolean;
 };
+export type LessonData = {
+  type: "lesson";
+  assessments?: string[];
+};
+export type WidgetData = {
+  type: "widget";
+  runtime: string;
+  source: string;
+  props_schema?: Record<string, unknown> | null;
+  default_props?: Record<string, unknown> | null;
+  fallback?: string;
+};
+export type WidgetDiagnostic = {
+  severity: string;
+  code: string;
+  message: string;
+  line?: number;
+  column?: number;
+};
+export type WidgetCheckResult = {
+  ok: boolean;
+  runtime: string;
+  error?: string;
+  build_hash?: string;
+  byte_size?: number;
+  imports?: string[];
+  diagnostics: WidgetDiagnostic[];
+};
+export type WidgetBuild = {
+  id: string;
+  revision: number;
+  title: string;
+  summary: string;
+  runtime: string;
+  build_hash: string;
+  bundle_js: string;
+  byte_size: number;
+  props_schema?: Record<string, unknown> | null;
+  default_props?: Record<string, unknown> | null;
+  fallback: string;
+};
 export type ContentData =
   | PathData
   | TopicData
+  | LessonData
   | ResourceData
   | QuestionData
   | AssessmentData
-  | { type: "lesson" | "concept" | "article" | "worked_example" }
+  | WidgetData
+  | { type: "concept" | "article" | "worked_example" }
   | { type: "term"; aliases: string[] };
 export type Document = {
   id: string;

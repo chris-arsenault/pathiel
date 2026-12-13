@@ -16,6 +16,7 @@ const KIND_ORDER: ContentKind[] = [
   "worked_example",
   "article",
   "term",
+  "widget",
   "resource",
   "assessment",
   "path",

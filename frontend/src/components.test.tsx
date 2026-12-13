@@ -217,6 +217,7 @@ describe("authoring and reading controls", () => {
     );
     expect(screen.getByRole("button", { name: "Import & export" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /New/ }));
+    expect(screen.getByRole("menuitem", { name: "Interactive widget" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Learning path" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Branch on a path" })).toBeTruthy();
     expect(screen.queryByText(/Private draft/i)).toBeNull();

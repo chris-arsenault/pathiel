@@ -28,7 +28,11 @@ const TOPICS: &[(&str, &str)] = &[
     ),
     (
         "links_and_markdown",
-        "Markdown formatting, KaTeX math, Mermaid diagrams, pathiel:<id> links, and typed relations",
+        "Markdown formatting, KaTeX math, Mermaid diagrams, widget/check embeds, progressive reveals, pathiel:<id> links, and typed relations",
+    ),
+    (
+        "widgets",
+        "Author, compile-check, and embed reusable sandboxed React/TypeScript widgets on the pinned v1 SDK",
     ),
 ];
 
@@ -40,7 +44,7 @@ fn overview_guide() -> Value {
         "workflow": [
             "1. For blind question review, follow guide(topic='blind_review') instead of the learner workflow. Otherwise call orient() to see active learning paths, recent sessions, review gaps, pending rubric evaluations, and open questions/gotchas.",
             "2. Use search(), read(id) and get_path(id). Add include_personal=true to read for notes and understanding.",
-            "3. Write directly in domain units with save_knowledge, save_resource, save_topic, save_path, save_branch, save_question, save_assessment, or transactional batch_save. There are no draft or approval queues.",
+            "3. Write directly in domain units with save_knowledge, save_widget, save_resource, save_topic, save_path, save_branch, save_question, save_assessment, or transactional batch_save. Use check_widget to test widget builds before saving. There are no draft or approval queues.",
             "4. Run assessments with start_assessment / start_review, record_answer, submit_assessment, and evaluate_answer.",
             "5. Persist study outcomes with record_activity, record_session, save_note, and correct_evidence."
         ]
@@ -59,11 +63,14 @@ fn authoring_guide() -> Value {
         "questions": "Authors can search(kind='question', collection=..., tag=..., difficulty=...) for IDs, titles, tags, difficulty, targets, kind and revisions. Advance offset by 200 for another page. Use read_questions for prompts and choices. Only include_answers=true reveals keys and explanations. For blind review, follow guide(topic='blind_review') before reading questions.",
         "deletion": "No prior reads required. Use delete_question_bank for an entire collection or batch_delete for selected items. Outside references block the transaction. Historical attempts remain intact and withdrawn IDs stay reserved.",
         "writers": {
-            "delete_question_bank": "Pass only collection. Removes all published questions and assessments in that collection, unlinking its topics' assessment lists. Markdown and other references must be edited separately.",
+            "delete_question_bank": "Pass only collection. Removes all published questions and assessments in that collection, unlinking its topics' and lessons' assessment lists. Markdown and other references must be edited separately.",
             "delete_assessment": "Remove a quiz by id. Its questions stay published.",
             "delete_question": "Remove an unused question by id.",
-            "batch_delete": "Remove selected questions and assessments together. Each item takes id, kind and optional expected_revision.",
-            "save_knowledge": "kind in ['lesson', 'concept', 'term', 'article', 'worked_example']; optional aliases for term.",
+            "delete_widget": "Withdraw an unused widget by id. Published embeds and links block deletion.",
+            "batch_delete": "Remove selected questions, assessments, and widgets together. Each item takes id, kind and optional expected_revision.",
+            "save_knowledge": "kind in ['lesson', 'concept', 'term', 'article', 'worked_example']; optional aliases for term, optional assessments for lesson.",
+            "save_widget": "Reusable interactive TSX widget (id, title, source; optional runtime='v1', props_schema, default_props, fallback). Compiles before commit; call guide(topic='widgets') for SDK imports.",
+            "check_widget": "Stateless compile check for widget source/runtime returning diagnostics without saving.",
             "save_resource": "External paper/lecture/book/video/course/repo with HTTP(S) url, resource_type, authors, publication.",
             "save_topic": "Reusable unit of study with objectives [{id, text}], materials, resources [{resource_id, purpose, core, locator, start_seconds, end_seconds}], assessments, prerequisites, depth.",
             "save_path": "Ordered primary topic IDs, goal, and canonical branches.",
@@ -158,11 +165,14 @@ fn evidence_guide() -> Value {
 fn markdown_guide() -> Value {
     json!({
         "topic": "links_and_markdown",
-        "summary": "Rich instructional formatting and typed knowledge links.",
+        "summary": "Rich instructional formatting, embedded widgets/checks, advisory progressive disclosure, and typed knowledge links.",
         "markdown": [
             "Use standard GitHub-flavored Markdown (headings, tables, lists, fenced code blocks). Raw HTML is sanitized.",
             "Inline math uses $...$ and display equations use $$...$$ (KaTeX).",
             "Diagrams use fenced ```mermaid blocks; quote labels containing parentheses or brackets.",
+            "Embed reusable interactive widgets with fenced ```widget blocks containing either a widget ID or JSON {\"id\":\"ns:widget\",\"props\":{...},\"caption\":\"...\",\"height\":360}. Embedded widget IDs are validated and projected as 'embeds' links.",
+            "Embed inline assessment launchers with fenced ```check blocks containing either an assessment ID or JSON {\"id\":\"ns:check\",\"title\":\"...\"}. Lessons can also attach assessments structurally via save_knowledge(..., assessments=[...]).",
+            "Use advisory progressive disclosure blocks (:::reveal Title ... :::) for predictions, hints, or step-by-step formalizations. Learners can expand any block or toggle 'Show all' freely.",
             "Internal links use [display text](pathiel:<item-id>); they are automatically projected into relational backlinks and validated on save."
         ],
         "relations": [
@@ -170,8 +180,35 @@ fn markdown_guide() -> Value {
             "related (conceptual connection)",
             "extension (deeper or specialized follow-on)",
             "reference (cites or draws upon target)",
-            "progression (recommended sequence)"
+            "progression (recommended sequence)",
+            "embeds (projected automatically from fenced ```widget blocks)"
         ]
+    })
+}
+
+fn widgets_guide() -> Value {
+    json!({
+        "topic": "widgets",
+        "summary": "Author first-class reusable React/TypeScript interactive widgets compiled in-process and rendered in an isolated sandbox.",
+        "workflow": [
+            "1. Test TSX source with check_widget({source, runtime:'v1'}) to inspect compile diagnostics, allowed imports, and bundle byte size.",
+            "2. Publish or update directly with save_widget({id, title, source, default_props?, props_schema?, fallback?, tags?, links?}) or inside batch_save alongside lessons and assessments. Failed compiles never overwrite a live published revision.",
+            "3. Embed the widget in any lesson, concept, worked_example, or article Markdown using a fenced ```widget block with optional per-embed props so one reusable laboratory can serve many lessons.",
+            "4. Inspect rendered behavior and custom props on the web widget preview page (/knowledge/<id>)."
+        ],
+        "runtime_v1": {
+            "entry": "Export a default React component: export default function Widget({ props, resetKey }: WidgetProps) { ... } (or accept props directly: ({ props })).",
+            "allowed_imports": {
+                "react": "useState, useMemo, useEffect, useRef, useCallback, Fragment",
+                "@pathiel/widget": "WidgetFrame/Panel, Slider, NumberInput, Select, Toggle, Button, Metric, Callout, MathText (KaTeX), Plot2D (SVG function/series/scatter plot), clamp, linspace, formatNumber, useWidgetState"
+            },
+            "constraints": [
+                "No arbitrary npm packages, dynamic import(), eval(), new Function(), network requests (connect-src 'none'), cookies, storage, or host DOM access.",
+                "Widgets run in an opaque-origin sandbox='allow-scripts' iframe with injected loop-iteration guards, a host heartbeat watchdog, ErrorBoundary, Reset button, and Markdown fallback.",
+                "Never put assessment answer keys inside widgets; widget interactions stay activity/exposure only, separate from evaluated understanding evidence."
+            ]
+        },
+        "example_source": "import { useState } from 'react';\nimport { Slider, Metric, MathText, Plot2D, linspace } from '@pathiel/widget';\n\nexport default function QuadraticStep({ props }: { props?: { curvature?: number; lr?: number } }) {\n  const [lr, setLr] = useState(props?.lr ?? 0.6);\n  const curvature = props?.curvature ?? 2.0;\n  const multiplier = 1 - lr * curvature;\n  const xs = linspace(-3, 3, 61);\n  const series = [{ id: 'loss', label: 'f(x)', points: xs.map((x) => ({ x, y: 0.5 * curvature * x * x })) }];\n  return (\n    <div>\n      <Slider label='Learning rate' min={0.05} max={1.25} step={0.05} value={lr} onChange={setLr} />\n      <Metric label='Multiplier m = 1 - lr*lambda' value={multiplier.toFixed(2)} />\n      <MathText display math='x_{t+1} = (1 - \\eta\\lambda) x_t' />\n      <Plot2D series={series} xLabel='x' yLabel='f(x)' height={220} />\n    </div>\n  );\n}\n"
     })
 }
 
@@ -184,8 +221,9 @@ pub fn guide(topic: Option<&str>) -> Result<Value> {
         Some("blind_review") => Ok(json!({"topic":"blind_review","steps":BLIND_REVIEW})),
         Some("evidence") => Ok(evidence_guide()),
         Some("links_and_markdown") => Ok(markdown_guide()),
+        Some("widgets") => Ok(widgets_guide()),
         Some(other) => Err(Error::Invalid(format!(
-            "unknown guide topic '{other}'; valid topics: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown"
+            "unknown guide topic '{other}'; valid topics: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown, widgets"
         ))),
     }
 }

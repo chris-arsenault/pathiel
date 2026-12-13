@@ -33,6 +33,7 @@ pub enum Relation {
     Contains,
     Progression,
     Assesses,
+    Embeds,
 }
 
 impl Relation {
@@ -45,6 +46,7 @@ impl Relation {
             Self::Contains => "contains",
             Self::Progression => "progression",
             Self::Assesses => "assesses",
+            Self::Embeds => "embeds",
         }
     }
 }
@@ -224,6 +226,10 @@ impl Draw {
     }
 }
 
+fn default_widget_runtime() -> String {
+    crate::widget_compiler::RUNTIME_V1.to_owned()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Content {
@@ -245,7 +251,10 @@ pub enum Content {
         #[serde(default)]
         depth: String,
     },
-    Lesson,
+    Lesson {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        assessments: Vec<String>,
+    },
     Concept,
     Term {
         #[serde(default)]
@@ -279,6 +288,17 @@ pub enum Content {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         shuffle: bool,
     },
+    Widget {
+        #[serde(default = "default_widget_runtime")]
+        runtime: String,
+        source: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        props_schema: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default_props: Option<Value>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        fallback: String,
+    },
 }
 
 impl Content {
@@ -286,7 +306,7 @@ impl Content {
         match self {
             Self::Path { .. } => "path",
             Self::Topic { .. } => "topic",
-            Self::Lesson => "lesson",
+            Self::Lesson { .. } => "lesson",
             Self::Concept => "concept",
             Self::Term { .. } => "term",
             Self::Article => "article",
@@ -294,6 +314,7 @@ impl Content {
             Self::Resource { .. } => "resource",
             Self::Question { .. } => "question",
             Self::Assessment { .. } => "assessment",
+            Self::Widget { .. } => "widget",
         }
     }
 }
@@ -609,6 +630,160 @@ fn validate_question(
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EmbedKind {
+    Widget,
+    Check,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EmbedRef {
+    kind: EmbedKind,
+    id: String,
+}
+
+fn validate_widget_content(
+    runtime: &str,
+    source: &str,
+    props_schema: Option<&Value>,
+    default_props: Option<&Value>,
+) -> Result<(), String> {
+    if !crate::widget_compiler::supported_runtime(runtime) {
+        return Err(format!(
+            "unsupported widget runtime '{runtime}'; expected '{}'",
+            crate::widget_compiler::RUNTIME_V1
+        ));
+    }
+    if source.trim().is_empty() || source.len() > crate::widget_compiler::MAX_SOURCE_BYTES {
+        return Err(format!(
+            "widget source must be non-empty and at most {} bytes",
+            crate::widget_compiler::MAX_SOURCE_BYTES
+        ));
+    }
+    if props_schema.is_some_and(|v| !v.is_object()) {
+        return Err("widget props_schema must be a JSON object".into());
+    }
+    if default_props.is_some_and(|v| !v.is_object()) {
+        return Err("widget default_props must be a JSON object".into());
+    }
+    Ok(())
+}
+
+fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
+    let trimmed = line.trim_start();
+    let ch = trimmed.chars().next()?;
+    if ch != '`' && ch != '~' {
+        return None;
+    }
+    let count = trimmed.bytes().take_while(|&b| b == ch as u8).count();
+    if count < 3 {
+        return None;
+    }
+    Some((ch, count, trimmed[count..].trim()))
+}
+
+fn validate_widget_embed_object(obj: &serde_json::Map<String, Value>) -> Result<(), String> {
+    if obj
+        .get("props")
+        .is_some_and(|v| !v.is_null() && !v.is_object())
+    {
+        return Err("widget embed 'props' must be a JSON object".into());
+    }
+    if obj
+        .get("caption")
+        .is_some_and(|v| !v.is_null() && !v.is_string())
+    {
+        return Err("widget embed 'caption' must be a string".into());
+    }
+    if obj
+        .get("height")
+        .is_some_and(|v| !v.is_null() && v.as_u64().is_none_or(|h| !(120..=2400).contains(&h)))
+    {
+        return Err("widget embed 'height' must be an integer between 120 and 2400".into());
+    }
+    Ok(())
+}
+
+fn parse_embed_block(kind: EmbedKind, raw: &str) -> Result<EmbedRef, String> {
+    let trimmed = raw.trim();
+    let label = match kind {
+        EmbedKind::Widget => "widget",
+        EmbedKind::Check => "check",
+    };
+    if trimmed.is_empty() {
+        return Err(format!("{label} embed block must not be empty"));
+    }
+    if !trimmed.starts_with('{') {
+        if valid_id(trimmed) {
+            return Ok(EmbedRef {
+                kind,
+                id: trimmed.to_owned(),
+            });
+        }
+        return Err(format!(
+            "invalid {label} embed '{trimmed}'; supply a valid ID or JSON object with \"id\""
+        ));
+    }
+    let parsed: Value = serde_json::from_str(trimmed)
+        .map_err(|e| format!("invalid JSON in {label} embed block: {e}"))?;
+    let obj = parsed
+        .as_object()
+        .ok_or_else(|| format!("{label} embed block must be a JSON object"))?;
+    let id = obj
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| valid_id(s))
+        .ok_or_else(|| format!("{label} embed block requires a valid 'id'"))?;
+    match kind {
+        EmbedKind::Widget => validate_widget_embed_object(obj)?,
+        EmbedKind::Check => {
+            if obj
+                .get("title")
+                .is_some_and(|v| !v.is_null() && !v.is_string())
+            {
+                return Err("check embed 'title' must be a string".into());
+            }
+        }
+    }
+    Ok(EmbedRef {
+        kind,
+        id: id.to_owned(),
+    })
+}
+
+fn embed_kind_from_info(info: &str) -> Option<EmbedKind> {
+    match info.split_whitespace().next() {
+        Some("widget") => Some(EmbedKind::Widget),
+        Some("check") => Some(EmbedKind::Check),
+        _ => None,
+    }
+}
+
+fn extract_markdown_embeds(body: &str) -> Result<Vec<EmbedRef>, String> {
+    let mut embeds = Vec::new();
+    let mut open: Option<(char, usize, Option<EmbedKind>, String)> = None;
+    for line in body.lines() {
+        if let Some((ch, count, kind, mut buf)) = open.take() {
+            let trimmed = line.trim();
+            let is_close = trimmed.len() >= count && trimmed.bytes().all(|b| b == ch as u8);
+            if is_close {
+                if let Some(embed_kind) = kind {
+                    embeds.push(parse_embed_block(embed_kind, &buf)?);
+                }
+            } else {
+                if kind.is_some() {
+                    buf.push_str(line);
+                    buf.push('\n');
+                }
+                open = Some((ch, count, kind, buf));
+            }
+        } else if let Some((ch, count, info)) = fence_marker(line) {
+            open = Some((ch, count, embed_kind_from_info(info), String::new()));
+        }
+    }
+    Ok(embeds)
+}
+
 fn extract_markdown_links(body: &str, links: &mut BTreeSet<Link>) {
     for (index, prefix) in body.match_indices("pathiel:") {
         let rest = &body[index + prefix.len()..];
@@ -715,6 +890,162 @@ pub fn validate_rubric_evaluation(
     Ok(())
 }
 
+fn append_embed_references(data: &Content, body: &str, links: &mut BTreeSet<Link>) {
+    if matches!(data, Content::Widget { .. }) {
+        return;
+    }
+    for embed in extract_markdown_embeds(body).unwrap_or_default() {
+        let relation = match embed.kind {
+            EmbedKind::Widget => Relation::Embeds,
+            EmbedKind::Check => Relation::Contains,
+        };
+        links.insert(Link {
+            target_id: embed.id,
+            relation,
+        });
+    }
+}
+
+fn append_embed_typed_references(
+    data: &Content,
+    body: &str,
+    result: &mut Vec<(String, &'static [&'static str])>,
+) {
+    if matches!(data, Content::Widget { .. }) {
+        return;
+    }
+    for embed in extract_markdown_embeds(body).unwrap_or_default() {
+        let expected: &'static [&'static str] = match embed.kind {
+            EmbedKind::Widget => &["widget"],
+            EmbedKind::Check => &["assessment"],
+        };
+        result.push((embed.id, expected));
+    }
+}
+
+fn append_data_references(data: &Content, links: &mut BTreeSet<Link>) {
+    let mut add = |id: &str, relation: Relation| {
+        links.insert(Link {
+            target_id: id.to_owned(),
+            relation,
+        });
+    };
+    match data {
+        Content::Path {
+            primary, branches, ..
+        } => {
+            for id in primary.iter().chain(branches.iter().flat_map(|b| {
+                b.from_topic
+                    .iter()
+                    .chain(b.topics.iter())
+                    .chain(b.rejoin_topic.iter())
+            })) {
+                add(id, Relation::Contains);
+            }
+        }
+        Content::Topic {
+            materials,
+            resources,
+            assessments,
+            ..
+        } => {
+            for id in materials.iter().chain(assessments) {
+                add(id, Relation::Contains);
+            }
+            for resource in resources {
+                add(&resource.resource_id, Relation::Reference);
+            }
+        }
+        Content::Lesson { assessments } => {
+            for id in assessments {
+                add(id, Relation::Contains);
+            }
+        }
+        Content::Question { targets, .. } => {
+            for target in targets {
+                add(&target.item_id, Relation::Assesses);
+            }
+        }
+        Content::Assessment {
+            questions, draws, ..
+        } => {
+            for id in questions
+                .iter()
+                .chain(draws.iter().flat_map(|draw| &draw.question_ids))
+            {
+                add(id, Relation::Contains);
+            }
+            for target in draws.iter().filter_map(|draw| draw.target_id.as_ref()) {
+                add(target, Relation::Assesses);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn append_data_typed_references(
+    data: &Content,
+    result: &mut Vec<(String, &'static [&'static str])>,
+) {
+    match data {
+        Content::Path {
+            primary, branches, ..
+        } => {
+            for id in primary.iter().chain(branches.iter().flat_map(|b| {
+                b.from_topic
+                    .iter()
+                    .chain(b.topics.iter())
+                    .chain(b.rejoin_topic.iter())
+            })) {
+                result.push((id.clone(), &["topic"][..]));
+            }
+        }
+        Content::Topic {
+            materials,
+            resources,
+            assessments,
+            ..
+        } => {
+            for id in materials {
+                result.push((
+                    id.clone(),
+                    &["lesson", "concept", "term", "article", "worked_example"][..],
+                ));
+            }
+            for resource in resources {
+                result.push((resource.resource_id.clone(), &["resource"][..]));
+            }
+            for id in assessments {
+                result.push((id.clone(), &["assessment"][..]));
+            }
+        }
+        Content::Lesson { assessments } => {
+            for id in assessments {
+                result.push((id.clone(), &["assessment"][..]));
+            }
+        }
+        Content::Assessment {
+            questions, draws, ..
+        } => {
+            for id in questions
+                .iter()
+                .chain(draws.iter().flat_map(|draw| &draw.question_ids))
+            {
+                result.push((id.clone(), &["question"][..]));
+            }
+            for target in draws.iter().filter_map(|draw| draw.target_id.as_deref()) {
+                result.push((target.to_owned(), &["topic", "concept", "term"][..]));
+            }
+        }
+        Content::Question { targets, .. } => {
+            for target in targets {
+                result.push((target.item_id.clone(), &["topic", "concept", "term"][..]));
+            }
+        }
+        _ => {}
+    }
+}
+
 impl Document {
     pub fn validate(&self) -> Result<(), String> {
         if !valid_id(&self.id) || self.title.trim().is_empty() {
@@ -729,6 +1060,11 @@ impl Document {
                 resources,
                 ..
             } => validate_topic(objectives, resources)?,
+            Content::Lesson { assessments } => {
+                if !unique(assessments.clone()) {
+                    return Err("lesson assessments must be distinct".into());
+                }
+            }
             Content::Resource { url, .. } => validate_resource(url)?,
             Content::Question {
                 question_kind,
@@ -747,7 +1083,25 @@ impl Document {
                     draw.validate()?;
                 }
             }
+            Content::Widget {
+                runtime,
+                source,
+                props_schema,
+                default_props,
+                ..
+            } => validate_widget_content(
+                runtime,
+                source,
+                props_schema.as_ref(),
+                default_props.as_ref(),
+            )?,
             _ => {}
+        }
+        if !matches!(self.data, Content::Widget { .. }) {
+            let embeds = extract_markdown_embeds(&self.body)?;
+            if embeds.iter().any(|e| e.id == self.id) {
+                return Err("self embeds are not allowed".into());
+            }
         }
         if self.links.iter().any(|l| l.target_id == self.id) {
             return Err("self links are not allowed".into());
@@ -757,116 +1111,16 @@ impl Document {
 
     pub fn references(&self) -> BTreeSet<Link> {
         let mut links: BTreeSet<Link> = self.links.iter().cloned().collect();
-        let mut add = |id: &str, relation: Relation| {
-            links.insert(Link {
-                target_id: id.to_owned(),
-                relation,
-            });
-        };
-        match &self.data {
-            Content::Path {
-                primary, branches, ..
-            } => {
-                for id in primary.iter().chain(branches.iter().flat_map(|b| {
-                    b.from_topic
-                        .iter()
-                        .chain(b.topics.iter())
-                        .chain(b.rejoin_topic.iter())
-                })) {
-                    add(id, Relation::Contains);
-                }
-            }
-            Content::Topic {
-                materials,
-                resources,
-                assessments,
-                ..
-            } => {
-                for id in materials.iter().chain(assessments) {
-                    add(id, Relation::Contains);
-                }
-                for resource in resources {
-                    add(&resource.resource_id, Relation::Reference);
-                }
-            }
-            Content::Question { targets, .. } => {
-                for target in targets {
-                    add(&target.item_id, Relation::Assesses);
-                }
-            }
-            Content::Assessment {
-                questions, draws, ..
-            } => {
-                for id in questions
-                    .iter()
-                    .chain(draws.iter().flat_map(|draw| &draw.question_ids))
-                {
-                    add(id, Relation::Contains);
-                }
-                for target in draws.iter().filter_map(|draw| draw.target_id.as_ref()) {
-                    add(target, Relation::Assesses);
-                }
-            }
-            _ => {}
-        }
+        append_data_references(&self.data, &mut links);
+        append_embed_references(&self.data, &self.body, &mut links);
         extract_markdown_links(&self.body, &mut links);
         links
     }
 
-    pub fn typed_references(&self) -> Vec<(&str, &[&str])> {
+    pub fn typed_references(&self) -> Vec<(String, &'static [&'static str])> {
         let mut result = Vec::new();
-        match &self.data {
-            Content::Path {
-                primary, branches, ..
-            } => {
-                for id in primary.iter().chain(branches.iter().flat_map(|b| {
-                    b.from_topic
-                        .iter()
-                        .chain(b.topics.iter())
-                        .chain(b.rejoin_topic.iter())
-                })) {
-                    result.push((id.as_str(), &["topic"][..]));
-                }
-            }
-            Content::Topic {
-                materials,
-                resources,
-                assessments,
-                ..
-            } => {
-                for id in materials {
-                    result.push((
-                        id.as_str(),
-                        &["lesson", "concept", "term", "article", "worked_example"][..],
-                    ));
-                }
-                for resource in resources {
-                    result.push((resource.resource_id.as_str(), &["resource"][..]));
-                }
-                for id in assessments {
-                    result.push((id.as_str(), &["assessment"][..]));
-                }
-            }
-            Content::Assessment {
-                questions, draws, ..
-            } => {
-                for id in questions
-                    .iter()
-                    .chain(draws.iter().flat_map(|draw| &draw.question_ids))
-                {
-                    result.push((id.as_str(), &["question"][..]));
-                }
-                for target in draws.iter().filter_map(|draw| draw.target_id.as_deref()) {
-                    result.push((target, &["topic", "concept", "term"][..]));
-                }
-            }
-            Content::Question { targets, .. } => {
-                for target in targets {
-                    result.push((target.item_id.as_str(), &["topic", "concept", "term"][..]));
-                }
-            }
-            _ => {}
-        }
+        append_data_typed_references(&self.data, &mut result);
+        append_embed_typed_references(&self.data, &self.body, &mut result);
         result
     }
 
@@ -882,8 +1136,9 @@ impl Document {
     }
 
     pub fn search_text(&self) -> String {
-        let aliases = match &self.data {
+        let extra = match &self.data {
             Content::Term { aliases } => aliases.join(" "),
+            Content::Widget { fallback, .. } => fallback.clone(),
             _ => String::new(),
         };
         format!(
@@ -892,7 +1147,7 @@ impl Document {
             self.summary,
             self.body,
             self.tags.join(" "),
-            aliases
+            extra
         )
     }
 }
@@ -1134,5 +1389,111 @@ mod tests {
             model_answer: "Answer".into(),
         };
         assert_eq!(deterministic_grade(&rubric, &json!("My answer")), None);
+    }
+
+    #[test]
+    fn lesson_deserializes_legacy_form_and_extracts_widget_and_check_embeds() {
+        let legacy: Document = serde_json::from_value(json!({
+            "id": "dl:legacy-lesson",
+            "title": "Legacy",
+            "body": "Plain text",
+            "data": { "type": "lesson" }
+        }))
+        .unwrap();
+        assert!(legacy.validate().is_ok());
+        assert_eq!(
+            serde_json::to_value(&legacy.data).unwrap(),
+            json!({"type": "lesson"})
+        );
+
+        let interactive = Document {
+            id: "dl:oscillation".into(),
+            title: "Can a stable optimizer oscillate?".into(),
+            summary: "Explore sign vs magnitude".into(),
+            body: concat!(
+                "Predict before revealing.\n\n",
+                ":::reveal Multiplier formula\n",
+                "```widget\n",
+                "{\"id\":\"dl:opt-lab\",\"props\":{\"lr\":0.9,\"curvature\":2.0},\"height\":380}\n",
+                "```\n",
+                ":::\n\n",
+                "```check\n",
+                "dl:oscillation-check\n",
+                "```\n"
+            )
+            .into(),
+            tags: vec!["interactive".into(), "microlearning".into()],
+            links: vec![],
+            data: Content::Lesson {
+                assessments: vec!["dl:oscillation-quiz".into()],
+            },
+        };
+        assert!(interactive.validate().is_ok());
+        let refs = interactive.references();
+        assert!(refs.contains(&Link {
+            target_id: "dl:opt-lab".into(),
+            relation: Relation::Embeds
+        }));
+        assert!(refs.contains(&Link {
+            target_id: "dl:oscillation-check".into(),
+            relation: Relation::Contains
+        }));
+        assert!(refs.contains(&Link {
+            target_id: "dl:oscillation-quiz".into(),
+            relation: Relation::Contains
+        }));
+        let typed = interactive.typed_references();
+        assert!(
+            typed
+                .iter()
+                .any(|(id, k)| id == "dl:opt-lab" && *k == ["widget"])
+        );
+        assert!(
+            typed
+                .iter()
+                .any(|(id, k)| id == "dl:oscillation-check" && *k == ["assessment"])
+        );
+        assert!(
+            typed
+                .iter()
+                .any(|(id, k)| id == "dl:oscillation-quiz" && *k == ["assessment"])
+        );
+    }
+
+    #[test]
+    fn widget_validation_and_embed_error_checks() {
+        let bad_embed = Document {
+            id: "dl:bad-lesson".into(),
+            title: "Bad".into(),
+            summary: String::new(),
+            body: "```widget\n{\"id\":\"dl:w\",\"props\":\"not-an-object\"}\n```".into(),
+            tags: vec![],
+            links: vec![],
+            data: Content::Lesson {
+                assessments: vec![],
+            },
+        };
+        assert!(bad_embed.validate().is_err());
+
+        let widget = Document {
+            id: "dl:opt-lab".into(),
+            title: "Optimizer lab".into(),
+            summary: "Explore quadratic steps".into(),
+            body: "Usage:\n```widget\n{\"id\":\"dl:opt-lab\"}\n```".into(),
+            tags: vec!["interactive".into()],
+            links: vec![],
+            data: Content::Widget {
+                runtime: "v1".into(),
+                source: "export default function W() { return null; }".into(),
+                props_schema: Some(json!({"type": "object"})),
+                default_props: Some(json!({"lr": 0.5})),
+                fallback: "Use the update multiplier m = 1 - eta * lambda.".into(),
+            },
+        };
+        // Widget usage docs may contain example widget fences without self-embedding.
+        assert!(widget.validate().is_ok());
+        assert!(widget.references().is_empty());
+        assert!(widget.search_text().contains("multiplier"));
+        assert!(!widget.search_text().contains("export default"));
     }
 }

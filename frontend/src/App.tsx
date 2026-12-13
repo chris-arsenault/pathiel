@@ -22,6 +22,7 @@ import {
   NotebookPen,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { PathsPage, PathPage } from "./Curriculum";
@@ -98,6 +99,7 @@ const PROFILES = [
 
 const AUTHOR_NAV = [
   { kind: "", label: "All content", icon: LibraryBig },
+  { kind: "widget", label: "Widgets", icon: SlidersHorizontal },
   { kind: "question", label: "Questions", icon: CircleHelp },
   { kind: "assessment", label: "Assessments", icon: ClipboardCheck },
 ];
@@ -248,6 +250,7 @@ function WorkspaceRoutes() {
       <Route path="/paths/:id" element={<PathPage />} />
       <Route path="/knowledge" element={<KnowledgePage />} />
       <Route path="/knowledge/:id" element={<ContentPage />} />
+      <Route path="/widgets/:id" element={<ContentPage />} />
       <Route path="/assessments" element={<AssessmentsPage />} />
       <Route path="/assessments/attempt/:id" element={<AttemptPage />} />
       <Route path="/notebook" element={<NotebookPage />} />

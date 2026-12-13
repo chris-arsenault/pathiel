@@ -42,10 +42,13 @@ function LinkList({ title, items }: { title: string; items: LinkItem[] }) {
 
 /** Items shown elsewhere on the page are not repeated in the margin. */
 function connections(ctx: Context, topic: TopicData | null) {
+  const doc = ctx.content.document;
+  const lessonAssessments = doc.data.type === "lesson" ? (doc.data.assessments ?? []) : [];
   const onPage = new Set<string>([
-    ctx.content.document.id,
+    doc.id,
     ...(topic?.materials ?? []),
     ...(topic?.assessments ?? []),
+    ...lessonAssessments,
     ...(topic?.resources.map((r) => r.resource_id) ?? []),
   ]);
   const by = (relations: string[]) =>

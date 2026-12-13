@@ -73,15 +73,17 @@ Common fields: `id`, `title`, `summary`, `body`, `tags`, `links`, `data`.
 |---|---|
 | `path` | `goal`, `primary` (ordered topic IDs), `branches` |
 | `topic` | `objectives` (stable ID + text), `materials` (IDs), `resources` (associations), `assessments` (IDs), `depth` |
-| `lesson`, `concept`, `article`, `worked_example` | common rich content fields |
+| `lesson` | common rich content fields + optional `assessments` (IDs) |
+| `concept`, `article`, `worked_example` | common rich content fields |
 | `term` | `aliases` |
 | `resource` | `url` (HTTP/S), `resource_type`, `authors`, `publication` |
 | `question` | `question_kind`, `choices`, `answer`, `explanation`, `targets`, optional `difficulty` |
 | `assessment` | `mode`, ordered `questions`, `draws`, `shuffle` |
+| `widget` | `runtime` (`v1`), `source` (TSX), optional `props_schema`, optional `default_props`, `fallback` (Markdown) |
 
-The `body` can include headings, tables, lists, fenced code, KaTeX math (`$...$`, `$$...$$`), Mermaid diagrams and images. `pathiel:<id>` Markdown links reference stable internal identities, e.g. `[Gradient signals](pathiel:dl:gradient-signals)`. Raw HTML is not enabled. External resource links are separate reusable records. The initial renderer uses a YouTube no-cookie iframe for supported URLs, otherwise opens original sources. Asset management and source citation formatting remain extensible.
+The `body` can include headings, tables, lists, fenced code, KaTeX math (`$...$`, `$$...$$`), Mermaid diagrams, images, fenced ```` ```widget ```` embeds (`{"id":"ns:widget","props":{...},"caption":"...","height":360}` or a bare widget ID), fenced ```` ```check ```` assessment launchers (`{"id":"ns:check","title":"..."}` or a bare assessment ID), and advisory progressive-disclosure blocks (`:::reveal Title` ... `:::`). `pathiel:<id>` Markdown links reference stable internal identities, e.g. `[Gradient signals](pathiel:dl:gradient-signals)`. Raw HTML is not enabled. External resource links are separate reusable records. The initial renderer uses a YouTube no-cookie iframe for supported URLs, otherwise opens original sources. Asset management and source citation formatting remain extensible.
 
-Explicit links are `{ "target_id": "namespace:entry", "relation": "prerequisite" }`. Relations: `prerequisite` (source depends on target), `related`, `extension`, `reference`, `contains`, `progression`, `assesses`. Content references and recognized internal Markdown links are projected to relational link rows for navigation/backlinks. Path progression is represented by ordered topic sequences and branch anchors; it is not equivalent to prerequisites.
+Explicit links are `{ "target_id": "namespace:entry", "relation": "prerequisite" }`. Relations: `prerequisite` (source depends on target), `related`, `extension`, `reference`, `contains`, `progression`, `assesses`, `embeds`. Content references, embedded widgets/checks, and recognized internal Markdown links are projected to relational link rows for navigation/backlinks and deletion protection. Path progression is represented by ordered topic sequences and branch anchors; it is not equivalent to prerequisites.
 
 ### Branch example
 

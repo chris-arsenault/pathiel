@@ -129,7 +129,7 @@ fn orientation_and_reading_tools() -> Vec<Value> {
         ),
         tool(
             "guide",
-            "Read just-in-time documentation for Pathiel workflows and contracts. Omit topic for index, or pass: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown. For blind review, call this first with topic='blind_review'.",
+            "Read just-in-time documentation for Pathiel workflows and contracts. Omit topic for index, or pass: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown, widgets. For blind review, call this first with topic='blind_review'.",
             json!({ "topic": string() }),
             &[],
             true,
@@ -155,6 +155,13 @@ fn orientation_and_reading_tools() -> Vec<Value> {
             &["id"],
             true,
         ),
+        tool(
+            "get_widget_build",
+            "Read a published widget's compiled ESM build, runtime version, props defaults, and fallback Markdown.",
+            json!({ "id": string(), "revision": { "type": "integer", "minimum": 1, "maximum": i32::MAX } }),
+            &["id"],
+            true,
+        ),
     ]
 }
 
@@ -175,7 +182,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_knowledge",
-            "Create with id, kind and title. To edit existing knowledge, send id and only changed fields.",
+            "Create with id, kind and title. Lessons accept optional assessments to launch before or after reading. To edit existing knowledge, send id and only changed fields.",
             json!({
                 "id": string(),
                 "kind": { "type": "string", "enum": ["lesson", "concept", "term", "article", "worked_example"] },
@@ -184,12 +191,44 @@ fn authoring_tools() -> Vec<Value> {
                 "body": string(),
                 "tags": string_array(),
                 "aliases": string_array(),
+                "assessments": string_array(),
                 "links": links_schema(),
                 "collection": string(),
                 "expected_revision": revision
             }),
             &["id"],
             false,
+        ),
+        tool(
+            "save_widget",
+            "Create a reusable interactive React/TypeScript widget with id, title and source (runtime defaults to v1). Compiles and validates before committing so failed builds never break the published revision. To edit, send id and only changed fields.",
+            json!({
+                "id": string(),
+                "title": string(),
+                "summary": string(),
+                "body": string(),
+                "runtime": { "type": "string", "enum": ["v1"] },
+                "source": string(),
+                "props_schema": { "type": ["object", "null"] },
+                "default_props": { "type": ["object", "null"] },
+                "fallback": string(),
+                "tags": string_array(),
+                "links": links_schema(),
+                "collection": string(),
+                "expected_revision": revision
+            }),
+            &["id"],
+            false,
+        ),
+        tool(
+            "check_widget",
+            "Compile and validate widget TypeScript/React source against the pinned runtime without saving. Returns structured compile diagnostics, imports, and bundle size.",
+            json!({
+                "source": string(),
+                "runtime": { "type": "string", "enum": ["v1"] }
+            }),
+            &["source"],
+            true,
         ),
         tool(
             "save_resource",
@@ -356,6 +395,7 @@ fn authoring_tools() -> Vec<Value> {
 const DELETE_TOOLS: &[&str] = &[
     "delete_question",
     "delete_assessment",
+    "delete_widget",
     "batch_delete",
     "delete_question_bank",
 ];
@@ -368,7 +408,7 @@ fn deletion_tools() -> Vec<Value> {
     let item = schema(
         json!({
             "id": string(), "expected_revision": revision,
-            "kind": {"enum":["question","assessment"], "type":"string"}
+            "kind": {"enum":["question","assessment","widget"], "type":"string"}
         }),
         &["id", "kind"],
     );
@@ -382,21 +422,28 @@ fn deletion_tools() -> Vec<Value> {
         ),
         tool(
             "delete_assessment",
-            "Withdraw an assessment after unlinking it from topics. Its questions remain available unless separately deleted.",
+            "Withdraw an assessment after unlinking it from topics and lessons. Its questions remain available unless separately deleted.",
+            single.clone(),
+            &["id"],
+            false,
+        ),
+        tool(
+            "delete_widget",
+            "Withdraw a widget from publication while preserving revision history. Remove published embeds and links first.",
             single,
             &["id"],
             false,
         ),
         tool(
             "delete_question_bank",
-            "Withdraw ALL questions and assessments in one exact collection and remove them from its topic assessment lists. Other published references block the entire change. Keeps learner history.",
+            "Withdraw ALL questions and assessments in one exact collection and remove them from its topic and lesson assessment lists. Other published references block the entire change. Keeps learner history.",
             json!({"collection":string()}),
             &["collection"],
             false,
         ),
         tool(
             "batch_delete",
-            "Atomically withdraw specified assessments and questions. References from other published items block the batch. Historical attempts remain available.",
+            "Atomically withdraw specified assessments, questions, and widgets. References from other published items block the batch. Historical attempts remain available.",
             json!({
                 "items": {"type":"array", "minItems":1, "items":item}
             }),
@@ -620,6 +667,8 @@ fn initialize_result(params: &Value) -> Value {
 const AUTHOR_ONLY_TOOLS: &[&str] = &[
     "read_questions",
     "save_knowledge",
+    "save_widget",
+    "check_widget",
     "save_resource",
     "save_topic",
     "save_path",
@@ -799,14 +848,18 @@ mod tests {
         let author = Actor::authenticated("owner", Role::Author);
         let list = tools_for_actor(&author);
         let names: Vec<&str> = list.iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(names.len(), 32);
+        assert_eq!(names.len(), 36);
         let required = [
             "orient",
             "guide",
             "search",
             "read",
             "get_path",
+            "get_widget_build",
             "save_knowledge",
+            "save_widget",
+            "check_widget",
+            "delete_widget",
             "save_resource",
             "save_topic",
             "save_path",
@@ -835,7 +888,7 @@ mod tests {
             .iter()
             .filter_map(|t| t["name"].as_str())
             .collect();
-        assert_eq!(learner_names.len(), 20);
+        assert_eq!(learner_names.len(), 21);
         assert!(
             AUTHOR_ONLY_TOOLS
                 .iter()

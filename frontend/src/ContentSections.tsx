@@ -1,9 +1,9 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, ClipboardCheck } from "lucide-react";
 import { attemptHref, itemHref, operation } from "./api";
 import { useAction, useLoad } from "./hooks";
-import { DateText, ErrorMessage, KindIcon, StateLabel } from "./components";
+import { DateText, ErrorMessage, KindIcon, StateLabel, Tag } from "./components";
 import { kindLabel, MODE_LABEL, useLibrary, weakestState } from "./library";
 import { listLocalAttempts, startLocalAssessment } from "./localPractice";
 import { useSession } from "./sessionContext";
@@ -36,29 +36,77 @@ export function Objectives({ ctx, topic }: { ctx: Context; topic: TopicData }) {
 
 export function Materials({ ctx, topic }: { ctx: Context; topic: TopicData }) {
   const { byId } = useLibrary();
+  const [selectedTag, setSelectedTag] = useState("");
+  const entries = useMemo(
+    () =>
+      topic.materials.map((id) => {
+        const item = ctx.related.find((r) => r.id === id) ?? byId.get(id);
+        return { id, item, tags: item?.tags ?? [] };
+      }),
+    [byId, ctx.related, topic.materials]
+  );
+  const availableTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const entry of entries) {
+      for (const tag of entry.tags) {
+        set.add(tag);
+      }
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [entries]);
+
   if (topic.materials.length === 0) {
     return null;
   }
-  const info = (id: string) => ctx.related.find((r) => r.id === id) ?? byId.get(id);
+  const activeTag = availableTags.includes(selectedTag) ? selectedTag : "";
+  const visible = activeTag ? entries.filter((e) => e.tags.includes(activeTag)) : entries;
+
   return (
     <section className="doc-section" aria-labelledby="materials-heading">
       <h2 id="materials-heading">Study materials</h2>
+      {availableTags.length > 0 && (
+        <div className="tag-filter-row" role="group" aria-label="Filter materials by tag">
+          <button
+            type="button"
+            className={`tag-filter${activeTag === "" ? " active" : ""}`}
+            aria-pressed={activeTag === ""}
+            onClick={() => setSelectedTag("")}
+          >
+            All ({entries.length})
+          </button>
+          {availableTags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              className={`tag-filter${activeTag === tag ? " active" : ""}`}
+              aria-pressed={activeTag === tag}
+              onClick={() => setSelectedTag(tag)}
+            >
+              {tag}
+            </button>
+          ))}
+        </div>
+      )}
       <ol className="materials">
-        {topic.materials.map((id) => {
-          const item = info(id);
-          return (
-            <li key={id}>
-              <KindIcon kind={item?.kind ?? "lesson"} />
-              <div className="row-main">
-                <Link className="row-title" to={itemHref(id)}>
-                  {item?.title ?? id}
-                </Link>
-                {item?.summary && <span className="row-sub">{item.summary}</span>}
-              </div>
-              <span className="row-meta">{kindLabel(item?.kind ?? "")}</span>
-            </li>
-          );
-        })}
+        {visible.map(({ id, item, tags }) => (
+          <li key={id}>
+            <KindIcon kind={item?.kind ?? "lesson"} />
+            <div className="row-main">
+              <Link className="row-title" to={itemHref(id)}>
+                {item?.title ?? id}
+              </Link>
+              {item?.summary && <span className="row-sub">{item.summary}</span>}
+              {tags.length > 0 && (
+                <span className="material-tags">
+                  {tags.map((tag) => (
+                    <Tag key={tag}>{tag}</Tag>
+                  ))}
+                </span>
+              )}
+            </div>
+            <span className="row-meta">{kindLabel(item?.kind ?? "")}</span>
+          </li>
+        ))}
       </ol>
     </section>
   );
@@ -137,7 +185,7 @@ function CheckRow({
   );
 }
 
-export function Checks({ ctx, topic }: { ctx: Context; topic: TopicData }) {
+export function Checks({ ctx, assessmentIds }: { ctx: Context; assessmentIds: string[] }) {
   const session = useSession();
   const attempts = useLoad(
     () =>
@@ -147,7 +195,7 @@ export function Checks({ ctx, topic }: { ctx: Context; topic: TopicData }) {
     `attempts:${session.role}`
   );
   const taken = useMemo(() => attempts.data ?? [], [attempts.data]);
-  if (topic.assessments.length === 0) {
+  if (assessmentIds.length === 0) {
     return null;
   }
   const title = (id: string) => ctx.related.find((r) => r.id === id)?.title ?? id;
@@ -155,7 +203,7 @@ export function Checks({ ctx, topic }: { ctx: Context; topic: TopicData }) {
     <section className="doc-section" aria-labelledby="checks-heading">
       <h2 id="checks-heading">Check your understanding</h2>
       <ul className="materials">
-        {topic.assessments.map((id) => (
+        {assessmentIds.map((id) => (
           <CheckRow
             key={id}
             id={id}
@@ -166,6 +214,51 @@ export function Checks({ ctx, topic }: { ctx: Context; topic: TopicData }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Direct check bar shown above a lesson so learners can validate before or after studying. */
+export function LessonCheckBar({ ctx, assessmentIds }: { ctx: Context; assessmentIds: string[] }) {
+  const nav = useNavigate();
+  const action = useAction();
+  const session = useSession();
+  const primaryId = assessmentIds[0] ?? "";
+  const primaryTitle = ctx.related.find((r) => r.id === primaryId)?.title ?? "Check understanding";
+
+  const start = useCallback(() => {
+    if (!primaryId) {
+      return;
+    }
+    action.run(
+      () =>
+        session.isAnonymous
+          ? startLocalAssessment(primaryId)
+          : operation<AttemptDetail>("start_assessment", { id: primaryId }),
+      (d) => nav(attemptHref(d.attempt.id))
+    );
+  }, [action, nav, primaryId, session.isAnonymous]);
+
+  if (!primaryId) {
+    return null;
+  }
+  return (
+    <div className="lesson-check-banner">
+      <div className="lesson-check-info">
+        <ClipboardCheck size={15} aria-hidden="true" />
+        <span>
+          Already familiar with this? Jump straight to <strong>{primaryTitle}</strong>.
+        </span>
+      </div>
+      <button
+        type="button"
+        className="btn btn-secondary btn-sm"
+        disabled={action.pending}
+        onClick={start}
+      >
+        {session.isAnonymous ? "Practice check" : "Jump to check"} <ArrowRight size={14} />
+      </button>
+      <ErrorMessage error={action.error} />
+    </div>
   );
 }
 

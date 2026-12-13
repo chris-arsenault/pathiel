@@ -6,6 +6,7 @@ use crate::{
     domain::*,
     error::{Error, Result},
     guide,
+    widget_compiler::{RUNTIME_V1, compile_widget},
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -206,7 +207,9 @@ fn build_upsert(
 fn parse_knowledge_item(args: &Value) -> Result<UpsertItem> {
     let kind = required(args, "kind")?;
     let data = match kind {
-        "lesson" => Content::Lesson,
+        "lesson" => Content::Lesson {
+            assessments: optional_typed(args, "assessments")?,
+        },
         "concept" => Content::Concept,
         "article" => Content::Article,
         "worked_example" => Content::WorkedExample,
@@ -218,6 +221,17 @@ fn parse_knowledge_item(args: &Value) -> Result<UpsertItem> {
                 "invalid knowledge kind '{other}'; expected lesson, concept, term, article, or worked_example"
             )));
         }
+    };
+    build_upsert(args, data, None, Vec::new())
+}
+
+fn parse_widget_item(args: &Value) -> Result<UpsertItem> {
+    let data = Content::Widget {
+        runtime: optional(args, "runtime").unwrap_or(RUNTIME_V1).to_owned(),
+        source: required(args, "source")?.to_owned(),
+        props_schema: optional_typed(args, "props_schema")?,
+        default_props: optional_typed(args, "default_props")?,
+        fallback: optional(args, "fallback").unwrap_or("").to_owned(),
     };
     build_upsert(args, data, None, Vec::new())
 }
@@ -295,6 +309,7 @@ fn parse_batch_item(item: &Value, default_collection: Option<&str>) -> Result<Up
         "path" => parse_path_item(item)?,
         "question" => parse_question_item(item)?,
         "assessment" => parse_assessment_item(item)?,
+        "widget" => parse_widget_item(item)?,
         other => return Err(Error::Invalid(format!("unknown item kind '{other}'"))),
     };
     if parsed.collection.is_none() {
@@ -311,6 +326,7 @@ fn parse_deletions(operation: &str, args: &Value) -> Result<Vec<DeleteItem>> {
     let kind = match operation {
         "delete_question" => "question",
         "delete_assessment" => "assessment",
+        "delete_widget" => "widget",
         _ => return Err(Error::Invalid("unknown deletion operation".into())),
     };
     let expected_revision = expected_revision(args)?;
@@ -330,6 +346,7 @@ fn is_single_upsert(operation: &str) -> bool {
             | "save_path"
             | "save_question"
             | "save_assessment"
+            | "save_widget"
     )
 }
 
@@ -341,7 +358,33 @@ fn parse_single_upsert(operation: &str, args: &Value) -> Result<UpsertItem> {
         "save_path" => parse_path_item(args),
         "save_question" => parse_question_item(args),
         "save_assessment" => parse_assessment_item(args),
+        "save_widget" => parse_widget_item(args),
         _ => Err(Error::Missing(format!("unknown operation {operation}"))),
+    }
+}
+
+fn check_widget_source(args: &Value) -> Result<Value> {
+    let runtime = optional(args, "runtime").unwrap_or(RUNTIME_V1);
+    let source = required(args, "source")?;
+    match compile_widget(runtime, source) {
+        Ok(compiled) => Ok(json!({
+            "ok": true,
+            "runtime": compiled.runtime,
+            "build_hash": compiled.build_hash,
+            "byte_size": compiled.byte_size,
+            "imports": compiled.imports,
+            "diagnostics": compiled.diagnostics
+        })),
+        Err(Error::WidgetCompile {
+            summary,
+            diagnostics,
+        }) => Ok(json!({
+            "ok": false,
+            "runtime": runtime,
+            "error": summary,
+            "diagnostics": diagnostics
+        })),
+        Err(err) => Err(err),
     }
 }
 
@@ -395,6 +438,11 @@ impl Application {
                     .path(actor.user_id(), required(args, "id")?)
                     .await?
             }
+            "get_widget_build" => {
+                self.store
+                    .get_widget_build(required(args, "id")?, optional_i32(args, "revision"))
+                    .await?
+            }
             "preview_assessment" => self.store.preview_assessment(required(args, "id")?).await?,
             "check_practice_answer" => {
                 self.store
@@ -432,9 +480,13 @@ impl Application {
                 self.store.delete_question_bank(collection, &prov).await?,
             ));
         }
+        if operation == "check_widget" {
+            actor.require_author()?;
+            return Ok(Some(check_widget_source(args)?));
+        }
         if matches!(
             operation,
-            "delete_question" | "delete_assessment" | "batch_delete"
+            "delete_question" | "delete_assessment" | "delete_widget" | "batch_delete"
         ) {
             let user = actor.require_author()?;
             let items = parse_deletions(operation, args)?;

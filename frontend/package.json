@@ -6,7 +6,8 @@
   "packageManager": "pnpm@10.30.2",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build --config vite.widget-runtime.config.ts",
+    "build:widget-runtime": "vite build --config vite.widget-runtime.config.ts",
     "preview": "vite preview --host 127.0.0.1",
     "lint": "eslint .",
     "test": "vitest run"

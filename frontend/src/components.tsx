@@ -11,6 +11,7 @@ import {
   LoaderCircle,
   Route,
   Sigma,
+  SlidersHorizontal,
   Type,
   type LucideIcon,
 } from "lucide-react";
@@ -135,6 +136,7 @@ const KIND_ICON: Record<ContentKind, LucideIcon> = {
   resource: BookMarked,
   question: CircleHelp,
   assessment: ClipboardCheck,
+  widget: SlidersHorizontal,
 };
 
 export function KindIcon({ kind, size = 16 }: { kind: string; size?: number }) {

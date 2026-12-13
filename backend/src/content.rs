@@ -1,6 +1,7 @@
 use crate::{
     domain::*,
     error::{Error, Result},
+    widget_compiler::{CompiledWidget, compile_widget},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -158,6 +159,19 @@ async fn sync_upsert_items(
     Ok((known, item_collections))
 }
 
+fn compile_upsert_widgets(items: &[UpsertItem]) -> Result<HashMap<String, CompiledWidget>> {
+    let mut compiled = HashMap::new();
+    for item in items {
+        if let Content::Widget {
+            runtime, source, ..
+        } = &item.document.data
+        {
+            compiled.insert(item.document.id.clone(), compile_widget(runtime, source)?);
+        }
+    }
+    Ok(compiled)
+}
+
 fn validate_upsert_references(items: &[UpsertItem], known: &KnownItems) -> Result<()> {
     for item in items {
         let doc = &item.document;
@@ -175,7 +189,7 @@ fn validate_upsert_references(items: &[UpsertItem], known: &KnownItems) -> Resul
         }
         for (id, kinds) in doc.typed_references() {
             if !known
-                .get(id)
+                .get(&id)
                 .is_some_and(|(k, _, _)| kinds.contains(&k.as_str()))
             {
                 return Err(invalid(format!(
@@ -190,90 +204,153 @@ fn validate_upsert_references(items: &[UpsertItem], known: &KnownItems) -> Resul
     Ok(())
 }
 
+async fn write_widget_build(
+    tx: &mut Transaction<'_, Postgres>,
+    item_id: &str,
+    revision: i32,
+    compiled: &CompiledWidget,
+) -> Result<()> {
+    let diagnostics = serde_json::to_value(&compiled.diagnostics)?;
+    sqlx::query(
+        "INSERT INTO widget_builds \
+         (item_id, revision, runtime, build_hash, bundle_js, diagnostics, byte_size) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(item_id)
+    .bind(revision)
+    .bind(&compiled.runtime)
+    .bind(&compiled.build_hash)
+    .bind(&compiled.bundle_js)
+    .bind(diagnostics)
+    .bind(compiled.byte_size as i32)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+struct PublishContext<'a> {
+    known: &'a KnownItems,
+    collections: &'a HashMap<String, String>,
+    compiled: &'a HashMap<String, CompiledWidget>,
+    provenance: &'a Value,
+}
+
+async fn check_existing_revision(
+    tx: &mut Transaction<'_, Postgres>,
+    item: &UpsertItem,
+    rev: i32,
+    hash: &str,
+    collection: &str,
+) -> Result<Option<Value>> {
+    let doc = &item.document;
+    let old: String = sqlx::query_scalar(
+        "SELECT digest FROM content_revisions WHERE item_id = $1 AND revision = $2",
+    )
+    .bind(&doc.id)
+    .bind(rev)
+    .fetch_one(&mut **tx)
+    .await?;
+    if hash == old {
+        return Ok(Some(json!({
+            "id": doc.id, "kind": doc.data.kind(), "revision": rev,
+            "collection": collection, "status": "unchanged"
+        })));
+    }
+    if let RevisionGuard::Match(expected) = item.guard
+        && expected != Some(rev)
+    {
+        return Err(Error::RevisionConflict {
+            item_id: doc.id.clone(),
+            current_revision: rev,
+        });
+    }
+    Ok(None)
+}
+
+async fn write_single_revision(
+    tx: &mut Transaction<'_, Postgres>,
+    item: &UpsertItem,
+    ctx: &PublishContext<'_>,
+) -> Result<(Value, bool)> {
+    let doc = &item.document;
+    let value = serde_json::to_value(doc)?;
+    let hash = digest(&value)?;
+    let current = ctx.known[&doc.id].2;
+    let collection = ctx.collections[&doc.id].as_str();
+
+    if let Some(rev) = current
+        && let Some(unchanged) = check_existing_revision(tx, item, rev, &hash, collection).await?
+    {
+        return Ok((unchanged, false));
+    }
+
+    let rev = current.unwrap_or(0) + 1;
+    sqlx::query(
+        "INSERT INTO content_revisions(item_id, revision, document, digest, search_text, provenance) \
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(&doc.id)
+    .bind(rev)
+    .bind(value)
+    .bind(hash)
+    .bind(doc.search_text())
+    .bind(ctx.provenance)
+    .execute(&mut **tx)
+    .await?;
+
+    if let Some(build) = ctx.compiled.get(&doc.id) {
+        write_widget_build(tx, &doc.id, rev, build).await?;
+    }
+
+    for link in doc.references() {
+        sqlx::query(
+            "INSERT INTO content_links(source_id, source_revision, target_id, relation) \
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(&doc.id)
+        .bind(rev)
+        .bind(link.target_id)
+        .bind(link.relation.as_str())
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    sqlx::query("UPDATE content_items SET current_revision = $2 WHERE id = $1")
+        .bind(&doc.id)
+        .bind(rev)
+        .execute(&mut **tx)
+        .await?;
+
+    let mut entry = json!({
+        "id": doc.id,
+        "kind": doc.data.kind(),
+        "revision": rev,
+        "collection": collection,
+        "status": if current.is_some() { "updated" } else { "created" }
+    });
+    if let Some(build) = ctx.compiled.get(&doc.id) {
+        entry["build_hash"] = json!(build.build_hash);
+        entry["byte_size"] = json!(build.byte_size);
+    }
+    Ok((entry, true))
+}
+
 async fn write_upsert_revisions(
     tx: &mut Transaction<'_, Postgres>,
     items: &[UpsertItem],
-    known: &KnownItems,
-    collections: &HashMap<String, String>,
-    provenance: &Value,
+    ctx: &PublishContext<'_>,
 ) -> Result<(Vec<Value>, usize, usize)> {
     let mut saved = Vec::with_capacity(items.len());
     let mut changed = 0;
     let mut unchanged = 0;
-
     for item in items {
-        let doc = &item.document;
-        let value = serde_json::to_value(doc)?;
-        let hash = digest(&value)?;
-        let current = known[&doc.id].2;
-        let collection = collections[&doc.id].as_str();
-
-        if let Some(rev) = current {
-            let old: String = sqlx::query_scalar(
-                "SELECT digest FROM content_revisions WHERE item_id = $1 AND revision = $2",
-            )
-            .bind(&doc.id)
-            .bind(rev)
-            .fetch_one(&mut **tx)
-            .await?;
-            if hash == old {
-                unchanged += 1;
-                saved.push(json!({
-                    "id": doc.id, "kind": doc.data.kind(), "revision": rev,
-                    "collection": collection, "status": "unchanged"
-                }));
-                continue;
-            }
-            if let RevisionGuard::Match(expected) = item.guard
-                && expected != Some(rev)
-            {
-                return Err(Error::RevisionConflict {
-                    item_id: doc.id.clone(),
-                    current_revision: rev,
-                });
-            }
+        let (entry, did_change) = write_single_revision(tx, item, ctx).await?;
+        if did_change {
+            changed += 1;
+        } else {
+            unchanged += 1;
         }
-
-        let rev = current.unwrap_or(0) + 1;
-        sqlx::query(
-            "INSERT INTO content_revisions(item_id, revision, document, digest, search_text, provenance) \
-             VALUES ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(&doc.id)
-        .bind(rev)
-        .bind(value)
-        .bind(hash)
-        .bind(doc.search_text())
-        .bind(provenance)
-        .execute(&mut **tx)
-        .await?;
-
-        for link in doc.references() {
-            sqlx::query(
-                "INSERT INTO content_links(source_id, source_revision, target_id, relation) \
-                 VALUES ($1, $2, $3, $4)",
-            )
-            .bind(&doc.id)
-            .bind(rev)
-            .bind(link.target_id)
-            .bind(link.relation.as_str())
-            .execute(&mut **tx)
-            .await?;
-        }
-
-        sqlx::query("UPDATE content_items SET current_revision = $2 WHERE id = $1")
-            .bind(&doc.id)
-            .bind(rev)
-            .execute(&mut **tx)
-            .await?;
-        changed += 1;
-        saved.push(json!({
-            "id": doc.id,
-            "kind": doc.data.kind(),
-            "revision": rev,
-            "collection": collection,
-            "status": if current.is_some() { "updated" } else { "created" }
-        }));
+        saved.push(entry);
     }
     Ok((saved, changed, unchanged))
 }
@@ -334,11 +411,18 @@ pub(crate) async fn publish_items_in_tx(
     enforce_collection_match: bool,
 ) -> Result<(Vec<Value>, usize, usize)> {
     validate_upsert_items(items)?;
+    let compiled = compile_upsert_widgets(items)?;
     lock_publication(tx).await?;
     let (known, collections) = sync_upsert_items(tx, items, enforce_collection_match).await?;
     validate_upsert_references(items, &known)?;
     let prov_json = serde_json::to_value(provenance)?;
-    let result = write_upsert_revisions(tx, items, &known, &collections, &prov_json).await?;
+    let ctx = PublishContext {
+        known: &known,
+        collections: &collections,
+        compiled: &compiled,
+        provenance: &prov_json,
+    };
+    let result = write_upsert_revisions(tx, items, &ctx).await?;
 
     let edges: Vec<(String, String)> = sqlx::query_as(
         "SELECT l.source_id, l.target_id \
@@ -501,6 +585,61 @@ async fn save_canonical_branch(
 }
 
 impl Store {
+    pub async fn get_widget_build(&self, id: &str, revision: Option<i32>) -> Result<Value> {
+        let row = match revision {
+            Some(rev) => {
+                sqlx::query(
+                    "SELECT r.revision, r.document, b.runtime, b.build_hash, b.bundle_js, b.byte_size \
+                     FROM content_items i \
+                     JOIN content_revisions r ON r.item_id = i.id AND r.revision = $2 \
+                     JOIN widget_builds b ON b.item_id = r.item_id AND b.revision = r.revision \
+                     WHERE i.id = $1 AND i.kind = 'widget' AND i.current_revision IS NOT NULL",
+                )
+                .bind(id)
+                .bind(rev)
+                .fetch_optional(&self.pool)
+                .await?
+            }
+            None => {
+                sqlx::query(
+                    "SELECT r.revision, r.document, b.runtime, b.build_hash, b.bundle_js, b.byte_size \
+                     FROM content_items i \
+                     JOIN content_revisions r ON r.item_id = i.id AND r.revision = i.current_revision \
+                     JOIN widget_builds b ON b.item_id = r.item_id AND b.revision = r.revision \
+                     WHERE i.id = $1 AND i.kind = 'widget' AND i.current_revision IS NOT NULL",
+                )
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?
+            }
+        }
+        .ok_or_else(|| Error::Missing(format!("widget {id}")))?;
+        let rev: i32 = row.try_get("revision")?;
+        let doc: Document = serde_json::from_value(row.try_get("document")?)?;
+        let Content::Widget {
+            props_schema,
+            default_props,
+            fallback,
+            ..
+        } = doc.data
+        else {
+            return Err(Error::Missing(format!("widget {id}")));
+        };
+        Ok(json!({
+            "id": doc.id,
+            "revision": rev,
+            "title": doc.title,
+            "summary": doc.summary,
+            "runtime": row.get::<String, _>("runtime"),
+            "build_hash": row.get::<String, _>("build_hash"),
+            "bundle_js": row.get::<String, _>("bundle_js"),
+            "byte_size": row.get::<i32, _>("byte_size"),
+            "props_schema": props_schema,
+            "default_props": default_props,
+            "fallback": fallback
+        }))
+    }
+
     pub async fn get_doc(&self, id: &str) -> Result<(i32, Document)> {
         let row = sqlx::query("SELECT revision, document FROM published_content WHERE id = $1")
             .bind(id)
