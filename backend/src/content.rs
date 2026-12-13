@@ -368,6 +368,19 @@ pub(crate) struct SearchPage<'a> {
     pub difficulty: Option<Difficulty>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct QuestionRead {
+    question_ids: Option<Vec<String>>,
+    collection: Option<String>,
+    target_id: Option<String>,
+    #[serde(default)]
+    offset: u32,
+    #[serde(default)]
+    include_answers: bool,
+    include_choices: Option<bool>,
+}
+
 pub struct SaveBranchRequest<'a> {
     pub user: &'a str,
     pub path_id: &'a str,
@@ -544,6 +557,58 @@ impl Store {
             "backlinks": backlinks,
             "links": outgoing
         }))
+    }
+
+    // A read-only author operation. Project only the requested fields, without
+    // learner context, publication notes or an assessment attempt.
+    pub(crate) async fn read_questions(&self, request: QuestionRead) -> Result<Value> {
+        let QuestionRead {
+            question_ids,
+            collection,
+            target_id,
+            offset,
+            include_answers,
+            include_choices,
+        } = request;
+        let valid_selection = match (&question_ids, &collection) {
+            (Some(ids), None) => {
+                (1..=100).contains(&ids.len()) && target_id.is_none() && offset == 0
+            }
+            (None, Some(id)) => valid_id(id),
+            _ => false,
+        };
+        if !valid_selection {
+            return Err(invalid(
+                "send 1 to 100 question_ids or a collection with optional target_id and offset",
+            ));
+        }
+        let questions: Vec<Value> = sqlx::query_scalar(
+            "SELECT jsonb_build_object('id', id, 'revision', revision, 'prompt', document->'body',
+                       'question_kind', document#>'{data,question_kind}')
+                || CASE WHEN $5 THEN jsonb_build_object('choices', document#>'{data,choices}') ELSE '{}'::jsonb END
+                || CASE WHEN $6 THEN jsonb_build_object('answer', document#>'{data,answer}',
+                       'explanation', document#>'{data,explanation}', 'targets', document#>'{data,targets}')
+                   ELSE '{}'::jsonb END
+             FROM published_content WHERE kind='question'
+               AND (id=ANY($1::text[]) OR package_id=$2)
+               AND ($3::text IS NULL OR document#>'{data,targets}' @>
+                    jsonb_build_array(jsonb_build_object('item_id',$3::text)))
+             ORDER BY array_position($1,id), id LIMIT 100 OFFSET $4"
+        )
+        .bind(&question_ids)
+        .bind(collection)
+        .bind(target_id)
+        .bind(i64::from(offset))
+        .bind(include_choices.unwrap_or(true))
+        .bind(include_answers)
+        .fetch_all(&self.pool)
+        .await?;
+        if question_ids.is_some_and(|ids| ids.len() != questions.len()) {
+            return Err(invalid(
+                "question_ids must name distinct published questions",
+            ));
+        }
+        Ok(Value::Array(questions))
     }
 
     pub async fn search(&self, q: &str, kind: Option<&str>, tag: Option<&str>) -> Result<Value> {

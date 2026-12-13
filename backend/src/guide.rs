@@ -19,10 +19,6 @@ const TOPICS: &[(&str, &str)] = &[
         "7 question kinds, 5 assessment modes, deterministic vs. rubric keys, redaction, and grading",
     ),
     (
-        "blind_study",
-        "Independent question verification, staged disclosure and author findings",
-    ),
-    (
         "evidence",
         "Conservative understanding states, 6 proficiency dimensions, sessions, notes, and corrections",
     ),
@@ -37,7 +33,6 @@ fn overview_guide() -> Value {
         "topic": "overview",
         "summary": "Pathiel is a shared personal learning environment operating at parity between the web UI and MCP.",
         "available_topics": TOPICS.iter().map(|(k, v)| json!({ "topic": k, "summary": v })).collect::<Vec<_>>(),
-        "workspaces":"Default MCP supports both roles with redacted reads. Limit a connection to /mcp?mode=learner for learning or /mcp?mode=author for shared content. For independent review see guide(topic='blind_study').",
         "workflow": [
             "1. Call orient() at session start to see active learning paths, recent sessions, review gaps, pending rubric evaluations, and open questions/gotchas.",
             "2. Use search(), read(id) and get_path(id). Add include_personal=true to read for notes and understanding.",
@@ -57,7 +52,7 @@ fn authoring_guide() -> Value {
         "saving": "To edit, send id and changed fields only, including in batch_save. Omitted fields and hidden answer keys are preserved. Supplied lists and answer objects replace the entire field. Clear optional text with an empty string or a list with []. Topic prerequisites are independent from other links. Use expected_revision to reject concurrent edits or null for a new ID. Attribution and history are automatic.",
         "creating": "New documents need a title. Supply kind for save_knowledge and new batch items. Resources need url and resource_type, paths need goal and primary, assessments need mode and at least one fixed question or draw. Questions need prompt, question_kind, answer and targets. See guide(topic='assessments') for choices and grading.",
         "collection_rules": "Existing items keep their collection. New items use collection, an existing ID namespace, or library.",
-        "questions": "Authors can search(kind='question', collection=..., tag=..., difficulty=...) for IDs, titles, tags, difficulty, targets, kind and revisions. Advance offset by 200 for another page. No answer keys are returned. Only use read_for_authoring(id) when deliberately inspecting the full key and feedback. For independent validation see guide(topic='blind_study').",
+        "questions": "Authors can search(kind='question', collection=..., tag=..., difficulty=...) for IDs, titles, tags, difficulty, targets, kind and revisions. Advance offset by 200 for another page. Use read_questions for prompts and choices. Only include_answers=true reveals keys and explanations. See guide(topic='assessments') for blind review.",
         "deletion": "No prior reads required. Use delete_question_bank for an entire collection or batch_delete for selected items. Outside references block the transaction. Historical attempts remain intact and withdrawn IDs stay reserved.",
         "writers": {
             "delete_question_bank": "Pass only collection. Removes all published questions and assessments in that collection, unlinking its topics' assessment lists. Markdown and other references must be edited separately.",
@@ -94,6 +89,7 @@ fn assessments_guide() -> Value {
     json!({
         "topic": "assessments",
         "summary": "Revision-pinned assessments with strict answer-key redaction before submission/reveal.",
+        "blind_review":"Authors use read_questions with question_ids in order or collection, optional target_id and offset (100 per page). First set include_choices=false and solve independently. Then read choices and record every defensible option, assumptions, verification and findings outside learner history. Only then request include_answers=true for keys, explanations and targets. Match IDs and revisions before comparing. Investigate disagreements, assess coverage and record accept, revise or reject with reasons. Never use a learner attempt for validation.",
         "composition": {
             "order":"Fixed questions come first, then draws in order. shuffle=true mixes the whole result. Each attempt freezes its own selection, order and revisions.",
             "pool":"Each draw takes a positive count from published questions in this assessment's collection. Supply question_ids to use a handpicked pool instead. Fixed and drawn questions cannot repeat.",
@@ -122,19 +118,6 @@ fn assessments_guide() -> Value {
             "review": "Targeted gap practice (launch directly with start_review using gaps, target_ids, or question_ids)."
         },
         "grading": "Deterministic questions grade automatically. Grade a submitted rubric answer with evaluation {score, feedback}. Optional criterion_results contain {criterion_id, score}. MCP assumes tutor grading. Set source.kind=self_assessment for learner ratings."
-    })
-}
-
-fn blind_study_guide() -> Value {
-    json!({
-        "topic":"blind_study",
-        "purpose":"Validate content independently. This never creates attempts, grades, learner evidence or changes to published questions.",
-        "setup":"An author calls start_blind_study with collection and optional target_id, distinct question_ids, or assessment_id for one resolved form without learner history. Use list_blind_studies to resume. Start a fresh conversation with only /mcp?mode=blind&study_id=<uuid> under the same author identity. Never pass earlier discussion, keys or author context.",
-        "loop":"Call get_blind_study(study_id) for the next page, then commit_blind_review(study_id, stage, items) for one or more unfinished numbers. Writes are atomic and permanent. Skip already populated fields. All items advance together. Offset is zero-based, number is one-based. Limit defaults to 10, maximum 50.",
-        "solve":"Supply number, answer (text), reasoning (concise derivation or supporting evidence), assumptions (explicitly state if none). Solve the prompt before seeing choices. Document missing information instead of guessing.",
-        "inspect":"Supply number, positions (all defensible one-based choices, [] for none or free response), verification (independent method and concrete result), findings and capability (specific skill). Check every option, alternate interpretations, uniqueness, cues, distractor plausibility, depth and difficulty. Reproduce calculations, seek counterexamples or cite a proof. Examples alone cannot establish a universal claim.",
-        "reconcile":"Only now inspect document.data.answer, explanation and targets. matches_key compares positions or exact text, null means manual rubric comparison. Investigate disagreements. Supply number, disposition (accept, revise, reject), rationale with evidence, feedback quality, alignment and suggested correction. Agreement alone does not validate the question.",
-        "bank":"After inspection, read offset=0 for coverage across the whole bank grouped by exact capability and targets. Compare against objectives and supporting material. Report gaps, duplicated reasoning, disagreements and actions. Use a separate author workspace to verify references and apply agreed fixes with expected_revision. Never infer learner proficiency or population difficulty from a review."
     })
 }
 
@@ -183,11 +166,10 @@ pub fn guide(topic: Option<&str>) -> Result<Value> {
         Some("authoring") => Ok(authoring_guide()),
         Some("curriculum") => Ok(curriculum_guide()),
         Some("assessments") => Ok(assessments_guide()),
-        Some("blind_study") => Ok(blind_study_guide()),
         Some("evidence") => Ok(evidence_guide()),
         Some("links_and_markdown") => Ok(markdown_guide()),
         Some(other) => Err(Error::Invalid(format!(
-            "unknown guide topic '{other}'; valid topics: overview, authoring, curriculum, assessments, blind_study, evidence, links_and_markdown"
+            "unknown guide topic '{other}'; valid topics: overview, authoring, curriculum, assessments, evidence, links_and_markdown"
         ))),
     }
 }

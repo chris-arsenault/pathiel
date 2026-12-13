@@ -73,13 +73,13 @@ impl Actor {
     pub fn require_author(&self) -> Result<&str> {
         match self {
             Self::Anonymous => Err(Error::Unauthorized(
-                "sign in with an author account for this authoring operation".into(),
+                "sign in with an author account to modify the shared library".into(),
             )),
             Self::Authenticated {
                 role: Role::Learner,
                 ..
             } => Err(Error::Forbidden(
-                "author role required for this authoring operation".into(),
+                "author role required to modify the shared library".into(),
             )),
             Self::Authenticated {
                 sub,

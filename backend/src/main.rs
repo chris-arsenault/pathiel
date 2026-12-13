@@ -111,13 +111,12 @@ async fn mcp_head() -> (StatusCode, HeaderMap) {
 async fn mcp_http(
     State(state): State<LocalState>,
     headers: HeaderMap,
-    uri: axum::http::Uri,
     Json(req): Json<Value>,
 ) -> Response {
     if let Err(err) = local_request(&headers) {
         return err.into_response();
     }
-    match mcp::handle_request(&state.app, &state.actor, req, uri.query()).await {
+    match mcp::handle_request(&state.app, &state.actor, req).await {
         McpHttpReply::Accepted => StatusCode::ACCEPTED.into_response(),
         McpHttpReply::Json(val) => Json(val).into_response(),
     }

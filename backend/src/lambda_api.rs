@@ -161,7 +161,7 @@ async fn handle_mcp(request: Request, state: &LambdaState) -> Response<Body> {
                 Ok(v) => v,
                 Err(err) => return error_response(err, &state.allowed_origin),
             };
-            match mcp::handle_request(&state.app, &actor, payload, request.uri().query()).await {
+            match mcp::handle_request(&state.app, &actor, payload).await {
                 McpHttpReply::Accepted => {
                     empty_response(StatusCode::ACCEPTED, &state.allowed_origin)
                 }

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Check, Search } from "lucide-react";
 import { itemHref, pathHref } from "./api";
 import { Empty, ErrorMessage, KindIcon, Loading, PageHeader, Segmented } from "./components";
+import { useParamSetter } from "./hooks";
 import { useCrumbs } from "./crumbs";
 import { KIND_LABEL, kindLabel } from "./library";
 import { Menu } from "./Menu";
@@ -53,7 +54,9 @@ function ItemIndex({
   onSelect: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [kind, setKind] = useState("");
+  const [params] = useSearchParams();
+  const kind = params.get("kind") ?? "";
+  const setKind = useParamSetter("kind");
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return index.entries
@@ -131,7 +134,8 @@ function EditorHead({ entry, kind }: { entry: IndexEntry | null; kind: string })
     <div className="editor-head">
       <h2 className="editor-title">{doc.title}</h2>
       <span className="muted">
-        {kindLabel(doc.data.type)} · revision {entry.revision ?? 1} · <Link to={href}>View</Link>
+        {kindLabel(doc.data.type)} · revision {entry.revision ?? 1} ·{" "}
+        <Link to={href}>View as learner</Link>
       </span>
     </div>
   );
@@ -144,7 +148,7 @@ function SavedBanner({ saved, index }: { saved: Saved; index: StudioIndex }) {
     <div className="banner banner-ok" role="status">
       <Check size={15} /> Saved {entry?.document.title ?? saved.id}
       {saved.revision > 0 && ` as revision ${saved.revision}`}.{" "}
-      <Link to={isPath ? pathHref(saved.id) : itemHref(saved.id)}>View it</Link>
+      <Link to={isPath ? pathHref(saved.id) : itemHref(saved.id)}>View as learner</Link>
     </div>
   );
 }
@@ -264,7 +268,11 @@ function AuthoringWorkspace() {
     },
     [setParams]
   );
-  const select = useCallback((id: string) => go({ edit: id }), [go]);
+  const filter = params.get("kind");
+  const select = useCallback(
+    (id: string) => go(filter ? { edit: id, kind: filter } : { edit: id }),
+    [go, filter]
+  );
 
   return (
     <div className="page page-full">

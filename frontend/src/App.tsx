@@ -6,13 +6,13 @@ import {
   Route,
   Routes,
   useLocation,
+  useMatch,
   useNavigate,
 } from "react-router-dom";
 import {
   ChevronRight,
   ClipboardCheck,
-  FileJson,
-  ScanSearch,
+  CircleHelp,
   GitBranch,
   LayoutDashboard,
   LibraryBig,
@@ -32,9 +32,8 @@ import { AttemptPage } from "./AssessmentAttempt";
 import { OverviewPage } from "./Overview";
 import { NotebookPage } from "./Notebook";
 import { ReviewPage } from "./ReviewPage";
-import { BlindStudies } from "./BlindStudies";
 import { AuthoringPage } from "./Authoring";
-import { Empty, ErrorMessage, Loading } from "./components";
+import { Empty, ErrorMessage, Loading, Segmented } from "./components";
 import { CrumbProvider } from "./CrumbProvider";
 import { useCrumbTrail } from "./crumbs";
 import { SessionProvider } from "./SessionProvider";
@@ -92,40 +91,86 @@ function RailFooter() {
   );
 }
 
+const PROFILES = [
+  { value: "learner", label: "Learner" },
+  { value: "author", label: "Author" },
+] as const;
+
+const AUTHOR_NAV = [
+  { kind: "", label: "All content", icon: LibraryBig },
+  { kind: "question", label: "Questions", icon: CircleHelp },
+  { kind: "assessment", label: "Assessments", icon: ClipboardCheck },
+];
+
+function AuthorNav({ onClose }: { onClose: () => void }) {
+  const kind = new URLSearchParams(useLocation().search).get("kind") ?? "";
+  return (
+    <nav className="nav-group" aria-label="Authoring">
+      {AUTHOR_NAV.map((item) => (
+        <Link
+          key={item.kind}
+          className={navLinkClass({ isActive: kind === item.kind })}
+          aria-current={kind === item.kind ? "page" : undefined}
+          to={item.kind ? "/authoring?kind=" + item.kind : "/authoring"}
+          onClick={onClose}
+        >
+          <item.icon size={17} />
+          {item.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 function Rail({ open, onClose }: { open: boolean; onClose: () => void }) {
   const session = useSession();
   const navItems = session.isAuthenticated ? [...PUBLIC_NAV, ...PERSONAL_NAV] : PUBLIC_NAV;
+  const location = useLocation();
+  const navigate = useNavigate();
+  // Each profile already has its own routes. Keep the last page in each one
+  // without changing the signed-in actor or storing a second session.
+  const profile = useMatch("/authoring") ? "author" : "learner";
+  const pages = useRef({ learner: "/", author: "/authoring" });
+  useEffect(() => {
+    pages.current[profile] = location.pathname + location.search + location.hash;
+  }, [location, profile]);
+  const switchProfile = useCallback(
+    (next: "author" | "learner") => {
+      if (next !== profile) navigate(pages.current[next]);
+      onClose();
+    },
+    [profile, navigate, onClose]
+  );
   return (
     <aside className={`rail ${open ? "open" : ""}`}>
       <Link className="brand" to="/" onClick={onClose}>
         Pathiel
       </Link>
-      <nav className="nav-group" aria-label="Workspace">
-        <div className="nav-label">Workspace</div>
-        {navItems.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to === "/"}
-            onClick={onClose}
-            className={navLinkClass}
-          >
-            <item.icon size={17} />
-            {item.label}
-          </NavLink>
-        ))}
-      </nav>
       {session.canAuthor && (
-        <nav className="nav-group" aria-label="Content">
-          <div className="nav-label">Content</div>
-          <NavLink to="/authoring" className={navLinkClass} onClick={onClose}>
-            <FileJson size={17} />
-            Authoring
-          </NavLink>
-          <NavLink to="/studies" className={navLinkClass} onClick={onClose}>
-            <ScanSearch size={17} />
-            Blind studies
-          </NavLink>
+        <Segmented
+          label="Switch profile"
+          options={PROFILES}
+          value={profile}
+          onChange={switchProfile}
+        />
+      )}
+      {session.canAuthor && profile === "author" ? (
+        <AuthorNav onClose={onClose} />
+      ) : (
+        <nav className="nav-group" aria-label="Workspace">
+          <div className="nav-label">Workspace</div>
+          {navItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === "/"}
+              onClick={onClose}
+              className={navLinkClass}
+            >
+              <item.icon size={17} />
+              {item.label}
+            </NavLink>
+          ))}
         </nav>
       )}
       <RailFooter />
@@ -207,7 +252,6 @@ function WorkspaceRoutes() {
       <Route path="/assessments/attempt/:id" element={<AttemptPage />} />
       <Route path="/notebook" element={<NotebookPage />} />
       <Route path="/review" element={<ReviewPage />} />
-      <Route path="/studies/:studyId?" element={<BlindStudies />} />
       <Route path="/authoring" element={<AuthoringPage />} />
       <Route path="*" element={<NotFound />} />
     </Routes>

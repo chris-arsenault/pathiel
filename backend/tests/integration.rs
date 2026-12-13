@@ -1688,305 +1688,51 @@ async fn invalid_attributes_and_draw_filters_reject_the_batch_without_changing_q
     assert_eq!(state.app.store.get_doc("dl:q-choice").await.unwrap().0, 1);
 }
 
-async fn workspace_call(state: &LambdaState, path: &str, name: &str, args: Value) -> Value {
-    let (_, reply) = http_json(
-        state,
-        "POST",
-        path,
-        Some("alice"),
-        Some(json!({
-            "jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}
-        })),
-    )
-    .await;
-    assert!(reply["result"]["structuredContent"].is_object(), "{reply}");
-    reply["result"]["structuredContent"].clone()
-}
-
 #[tokio::test]
-async fn author_identity_has_independent_learner_author_and_restricted_review_connections() {
+async fn authors_can_read_questions_blind_then_compare_keys_without_a_learner_attempt() {
     let (_container, state) = seeded_state().await;
-    let author = "/mcp?mode=author";
-    let learner = "/mcp?mode=learner";
-    let q = json!({"id":"dl:q-choice"});
-    let key = workspace_call(&state, author, "read_for_authoring", q.clone()).await;
+    let bank = json!({"collection":"deep-learning","target_id":"dl:opt","include_choices":false});
+    let prompts = mcp_result(&state, "read_questions", bank).await;
+    assert_eq!(prompts.as_array().unwrap().len(), 2);
+    assert_eq!(prompts[0]["id"], "dl:q-choice");
+    assert!(prompts[0]["prompt"].is_string());
+    assert!(prompts[0].get("choices").is_none());
+    let mut args = json!({"question_ids":["dl:q-rubric","dl:q-choice"]});
+    let blind = mcp_result(&state, "read_questions", args.clone()).await;
+    assert_eq!(blind[0]["id"], "dl:q-rubric");
+    assert_eq!(blind[1]["choices"].as_array().unwrap().len(), 2);
+    for question in blind.as_array().unwrap() {
+        assert!(question.get("answer").is_none());
+        assert!(question.get("explanation").is_none());
+        assert!(question.get("targets").is_none());
+    }
+    args["include_answers"] = json!(true);
+    let full = mcp_result(&state, "read_questions", args.clone()).await;
+    assert_eq!(full[1]["revision"], blind[1]["revision"]);
+    assert_eq!(full[1]["answer"]["ids"], json!(["a"]));
+    assert!(full[0]["answer"]["model_answer"].is_string());
+    assert!(full[0]["explanation"].is_string());
     assert_eq!(
-        key["result"]["document"]["data"]["answer"]["ids"],
-        json!(["a"])
+        author_op(&state, "read_questions", args.clone()).await.1,
+        full
     );
-    let study = workspace_call(
-        &state,
-        author,
-        "start_blind_study",
-        json!({"assessment_id":"dl:opt-quiz"}),
-    )
-    .await;
-    let id = study["result"]["study_id"].as_str().unwrap();
-    let blind = study["result"]["review_path"].as_str().unwrap().to_owned();
-    assert_eq!(blind, format!("/mcp?mode=blind&study_id={id}"));
-    let orientation = workspace_call(&state, author, "orient", json!({})).await;
-    assert_eq!(orientation["result"]["mode"], "author");
-    assert!(orientation["result"].get("recent_sessions").is_none());
-    let (_, list) = http_json(
+    let denied = mcp_call_json(&state, "bob", "read_questions", args.clone()).await;
+    assert_eq!(denied["result"]["structuredContent"]["code"], "forbidden");
+    let public = http_json(
         &state,
         "POST",
-        &blind,
+        "/api/public/operations/read_questions",
         Some("alice"),
-        Some(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})),
+        Some(args.clone()),
     )
     .await;
-    let names: Vec<_> = list["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v["name"].as_str().unwrap())
-        .collect();
+    assert_eq!(public.0, StatusCode::UNAUTHORIZED);
+    args["include_answers"] = json!(false);
+    assert_eq!(mcp_result(&state, "read_questions", args).await, blind);
+    let read = mcp_result(&state, "read", json!({"id":"dl:q-choice"})).await;
+    assert!(read["content"]["document"]["data"].get("answer").is_none());
     assert_eq!(
-        names,
-        ["orient", "guide", "get_blind_study", "commit_blind_review"]
-    );
-    for (path, name, args) in [
-        (author, "start_assessment", json!({"id":"dl:opt-quiz"})),
-        (author, "save_branch", json!({"scope":"personal"})),
-        (learner, "read_for_authoring", q.clone()),
-        (learner, "search", json!({"kind":"question"})),
-        (
-            learner,
-            "save_branch",
-            json!({"scope":"canonical","path_id":"dl:path"}),
-        ),
-        (&blind, "read", q.clone()),
-        (&blind, "read_for_authoring", q.clone()),
-        (
-            &blind,
-            "get_blind_study",
-            json!({"study_id":uuid::Uuid::new_v4()}),
-        ),
-        (&blind, "list_attempts", json!({})),
-        (&blind, "record_session", json!({"title":"wrong workspace"})),
-    ] {
-        assert_eq!(
-            workspace_call(&state, path, name, args).await["code"],
-            "forbidden",
-            "{path} {name}"
-        );
-    }
-    let ordinary = mcp_result(&state, "read", q).await;
-    assert!(
-        ordinary["content"]["document"]["data"]
-            .get("answer")
-            .is_none()
-    );
-    assert!(
-        workspace_call(&state, &blind, "orient", json!({})).await["result"]
-            .get("recent_sessions")
-            .is_none()
-    );
-    let study_page =
-        workspace_call(&state, &blind, "get_blind_study", json!({"study_id":id})).await;
-    assert_eq!(study_page["result"]["total"], 2);
-    let attempt = workspace_call(
-        &state,
-        learner,
-        "start_assessment",
-        json!({"id":"dl:opt-quiz"}),
-    )
-    .await;
-    assert_eq!(attempt["result"]["questions"].as_array().unwrap().len(), 2);
-    assert!(!attempt.to_string().contains("model_answer"));
-    assert_eq!(
-        mcp_result(&state, "list_attempts", json!({}))
-            .await
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
-}
-
-fn solution(n: i32) -> Value {
-    json!({"number":n,"answer":"secret","assumptions":"none","reasoning":"independent derivation"})
-}
-fn inspection(n: i32, positions: Value) -> Value {
-    json!({"number":n,"positions":positions,"verification":"reconstructed both updates",
-        "findings":"checked for alternate readings","capability":"compare updates"})
-}
-
-#[tokio::test]
-async fn blind_bank_locks_evidence_before_disclosure_and_survives_edits_and_withdrawal() {
-    let (_container, state) = seeded_state().await;
-    mcp_result(
-        &state,
-        "batch_save",
-        json!({"collection":"deep-learning","items":[bank_question("dl:q-text","advanced")]}),
-    )
-    .await;
-    let study = mcp_result(
-        &state,
-        "start_blind_study",
-        json!({"collection":"deep-learning","target_id":"dl:opt"}),
-    )
-    .await;
-    let id = &study["study_id"];
-    let get = json!({"study_id":id,"offset":0});
-    let page = mcp_result(&state, "get_blind_study", get.clone()).await;
-    assert_eq!(page["total"], 3);
-    assert_eq!(page["items"][0].as_object().unwrap().len(), 3);
-    assert!(page["items"][0]["prompt"].is_string());
-    assert!(!page.to_string().contains("dl:"));
-    assert!(!page.to_string().contains("choices"));
-    let commit = |stage: &str, items: Value| json!({"study_id":id,"stage":stage,"items":items});
-    mcp_result(
-        &state,
-        "commit_blind_review",
-        commit("solve", json!([solution(1)])),
-    )
-    .await;
-    let retry = author_op(
-        &state,
-        "commit_blind_review",
-        commit("solve", json!([solution(2), solution(1)])),
-    )
-    .await;
-    assert_eq!(retry.1["code"], "study_conflict");
-    let partial = mcp_result(&state, "get_blind_study", json!({"study_id":id,"limit":1})).await;
-    assert_eq!(partial["items"][0]["number"], 2);
-    assert_eq!(partial["solved"], 1);
-    assert_eq!(partial["stage"], "solve");
-    assert_eq!(
-        author_op(
-            &state,
-            "commit_blind_review",
-            commit("inspect", json!([inspection(1, json!([1]))]))
-        )
-        .await
-        .0,
-        StatusCode::CONFLICT
-    );
-    mcp_result(
-        &state,
-        "commit_blind_review",
-        commit("solve", json!([solution(3), solution(2)])),
-    )
-    .await;
-    let page = mcp_result(&state, "get_blind_study", get.clone()).await;
-    assert_eq!(page["stage"], "inspect");
-    assert_eq!(page["items"][0]["choices"].as_array().unwrap().len(), 2);
-    assert!(!page.to_string().contains("explanation"));
-    assert!(!page.to_string().contains("model_answer"));
-    assert_eq!(
-        author_op(
-            &state,
-            "commit_blind_review",
-            commit("inspect", json!([inspection(1, json!([3]))]))
-        )
-        .await
-        .0,
-        StatusCode::BAD_REQUEST
-    );
-    mcp_result(
-        &state,
-        "commit_blind_review",
-        commit(
-            "inspect",
-            json!([inspection(1, json!([1, 2])), inspection(2, json!([]))]),
-        ),
-    )
-    .await;
-    let partial = mcp_result(&state, "get_blind_study", get.clone()).await;
-    assert!(partial["items"][0].get("document").is_none());
-    mcp_result(
-        &state,
-        "save_question",
-        json!({"id":"dl:q-text","answer":{"type":"exact","accepted":["changed"]}}),
-    )
-    .await;
-    mcp_result(
-        &state,
-        "delete_question_bank",
-        json!({"collection":"deep-learning"}),
-    )
-    .await;
-    mcp_result(
-        &state,
-        "commit_blind_review",
-        commit("inspect", json!([inspection(3, json!([]))])),
-    )
-    .await;
-    let page = mcp_result(&state, "get_blind_study", get.clone()).await;
-    assert_eq!(page["stage"], "reconcile");
-    assert_eq!(page["coverage"][0]["capability"], "compare updates");
-    assert_eq!(page["coverage"][0]["numbers"], json!([1, 3]));
-    assert_eq!(
-        page["coverage"][0]["targets"][0]["dimension"],
-        "application"
-    );
-    assert_eq!(page["coverage"][1]["numbers"], json!([2]));
-    assert_eq!(page["coverage"][1]["targets"][0]["dimension"], "derivation");
-    let rows = &page["items"];
-    assert_eq!(rows[0]["matches_key"], false);
-    assert_eq!(rows[1]["matches_key"], Value::Null);
-    assert!(rows[1]["document"]["data"]["answer"]["model_answer"].is_string());
-    assert_eq!(rows[2]["matches_key"], true);
-    assert_eq!(rows[2]["revision"], 1);
-    let decisions:Vec<_>=["revise","reject","accept"].iter().enumerate()
-        .map(|(i,d)|json!({"number":i+1,"disposition":d,"rationale":"reviewed explanation and targets"})).collect();
-    let done = mcp_result(
-        &state,
-        "commit_blind_review",
-        commit("reconcile", json!(decisions)),
-    )
-    .await;
-    assert_eq!(done["stage"], "complete");
-    let saved = mcp_result(&state, "get_blind_study", get).await;
-    assert_eq!(saved["items"][0]["decision"], decisions[0]);
-    let changes:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM assessment_attempts)+(SELECT count(*) FROM learning_evidence)+(SELECT count(*) FROM learning_activity)+(SELECT count(*) FROM learning_sessions)").fetch_one(&state.app.store.pool).await.unwrap();
-    assert_eq!(changes, 0);
-}
-
-#[tokio::test]
-async fn blind_studies_are_author_private_and_allow_exactly_one_concurrent_commit() {
-    let (_container, state) = seeded_state().await;
-    for op in [
-        "start_blind_study",
-        "list_blind_studies",
-        "get_blind_study",
-        "commit_blind_review",
-        "read_for_authoring",
-    ] {
-        assert_eq!(
-            mcp_call_json(&state, "bob", op, json!({})).await["result"]["structuredContent"]["code"],
-            "forbidden"
-        );
-        let public = http_json(
-            &state,
-            "POST",
-            &format!("/api/public/operations/{op}"),
-            Some("alice"),
-            Some(json!({})),
-        )
-        .await;
-        assert_eq!(public.0, StatusCode::UNAUTHORIZED);
-    }
-    let start = mcp_result(
-        &state,
-        "start_blind_study",
-        json!({"question_ids":["dl:q-choice"]}),
-    )
-    .await;
-    let id = &start["study_id"];
-    state.app.store.grant_author("bob", None).await.unwrap();
-    let other = mcp_call_json(&state, "bob", "get_blind_study", json!({"study_id":id})).await;
-    assert_eq!(other["result"]["structuredContent"]["code"], "not_found");
-    let args = json!({"study_id":id,"stage":"solve","items":[solution(1)]});
-    let (a, b) = tokio::join!(
-        author_op(&state, "commit_blind_review", args.clone()),
-        author_op(&state, "commit_blind_review", args)
-    );
-    assert!([a.0, b.0].contains(&StatusCode::CONFLICT));
-    assert!([a.0, b.0].contains(&StatusCode::OK));
-    assert_eq!(
-        mcp_result(&state, "list_blind_studies", json!({})).await[0]["stage"],
-        "inspect"
+        mcp_result(&state, "list_attempts", json!({})).await,
+        json!([])
     );
 }
