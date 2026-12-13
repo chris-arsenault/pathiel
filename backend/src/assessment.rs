@@ -638,7 +638,7 @@ impl Store {
                     "SELECT r.revision, r.document \
                      FROM content_revisions r \
                      JOIN content_items i ON i.id = r.item_id \
-                     WHERE r.item_id = $1 AND r.revision = $2 AND i.kind = 'question'",
+                     WHERE r.item_id = $1 AND r.revision = $2 AND i.kind = 'question' AND i.current_revision IS NOT NULL",
                 )
                 .bind(question_id)
                 .bind(rev)

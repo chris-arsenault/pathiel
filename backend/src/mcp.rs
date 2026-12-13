@@ -47,7 +47,7 @@ fn tool(
         "inputSchema": schema(properties, required),
         "annotations": {
             "readOnlyHint": read_only,
-            "destructiveHint": false,
+            "destructiveHint": DELETE_TOOLS.contains(&name),
             "openWorldHint": false
         }
     })
@@ -348,6 +348,49 @@ fn authoring_tools() -> Vec<Value> {
     ]
 }
 
+const DELETE_TOOLS: &[&str] = &["delete_question", "delete_assessment", "batch_delete"];
+
+fn deletion_tools() -> Vec<Value> {
+    let revision = json!({"type":"integer", "minimum":1, "maximum":i32::MAX});
+    let single = json!({
+        "id": string(), "expected_revision": revision,
+        "provider": string(), "rationale": string(), "citations": string_array()
+    });
+    let item = schema(
+        json!({
+            "id": string(), "expected_revision": revision,
+            "kind": {"enum":["question","assessment"], "type":"string"}
+        }),
+        &["id", "kind", "expected_revision"],
+    );
+    vec![
+        tool(
+            "delete_question",
+            "Withdraw a question from publication and review, preserving pinned attempts. Remove published references first.",
+            single.clone(),
+            &["id", "expected_revision"],
+            false,
+        ),
+        tool(
+            "delete_assessment",
+            "Withdraw an assessment after unlinking it from topics. Its questions remain available unless separately deleted.",
+            single,
+            &["id", "expected_revision"],
+            false,
+        ),
+        tool(
+            "batch_delete",
+            "Atomically withdraw specified assessments and questions. References from other published items block the batch. Historical attempts remain available.",
+            json!({
+                "items": {"type":"array", "minItems":1, "items":item},
+                "provider": string(), "rationale": string(), "citations": string_array()
+            }),
+            &["items"],
+            false,
+        ),
+    ]
+}
+
 fn assessment_tools() -> Vec<Value> {
     vec![
         tool(
@@ -528,6 +571,7 @@ fn learner_memory_tools() -> Vec<Value> {
 pub fn tools() -> Vec<Value> {
     let mut all = orientation_and_reading_tools();
     all.extend(authoring_tools());
+    all.extend(deletion_tools());
     all.extend(assessment_tools());
     all.extend(learner_memory_tools());
     all
@@ -575,9 +619,9 @@ fn tools_for_actor(actor: &Actor) -> Vec<Value> {
     tools()
         .into_iter()
         .filter(|t| {
-            t["name"]
-                .as_str()
-                .is_none_or(|name| !AUTHOR_ONLY_TOOLS.contains(&name))
+            t["name"].as_str().is_none_or(|name| {
+                !AUTHOR_ONLY_TOOLS.contains(&name) && !DELETE_TOOLS.contains(&name)
+            })
         })
         .collect()
 }
@@ -645,11 +689,21 @@ mod tests {
     use crate::auth::Role;
 
     #[test]
+    fn deletion_tools_are_marked_destructive() {
+        let list = tools_for_actor(&Actor::authenticated("owner", Role::Author));
+        for name in DELETE_TOOLS {
+            let entry = list.iter().find(|t| t["name"] == *name).unwrap();
+            assert_eq!(entry["annotations"]["destructiveHint"], true);
+            assert_eq!(entry["annotations"]["readOnlyHint"], false);
+        }
+    }
+
+    #[test]
     fn tool_surface_is_domain_native_and_draft_free() {
         let author = Actor::authenticated("owner", Role::Author);
         let list = tools_for_actor(&author);
         let names: Vec<&str> = list.iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(names.len(), 27);
+        assert_eq!(names.len(), 30);
         let required = [
             "orient",
             "guide",
@@ -689,6 +743,7 @@ mod tests {
         assert!(
             AUTHOR_ONLY_TOOLS
                 .iter()
+                .chain(DELETE_TOOLS)
                 .all(|name| !learner_names.contains(name))
         );
         assert!(learner_names.contains(&"save_note"));

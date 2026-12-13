@@ -13,6 +13,10 @@ pub enum Error {
     Missing(String),
     #[error("{0}")]
     Conflict(String),
+    #[error("published content still refers to the requested items")]
+    ContentInUse(Vec<(String, String)>),
+    #[error("deleted ID {0} is reserved for historical attempts")]
+    DeletedId(String),
     #[error("{item_id} requires expected_revision {current_revision}")]
     RevisionConflict {
         item_id: String,
@@ -42,7 +46,9 @@ impl Error {
             Self::UnknownReferences { .. } => (StatusCode::BAD_REQUEST, self.to_string()),
             Self::Missing(s) => (StatusCode::NOT_FOUND, s.clone()),
             Self::Conflict(s) => (StatusCode::CONFLICT, s.clone()),
-            Self::RevisionConflict { .. } => (StatusCode::CONFLICT, self.to_string()),
+            Self::ContentInUse(_) | Self::DeletedId(_) | Self::RevisionConflict { .. } => {
+                (StatusCode::CONFLICT, self.to_string())
+            }
             Self::Forbidden(s) => (StatusCode::FORBIDDEN, s.clone()),
             Self::Unauthorized(s) => (StatusCode::UNAUTHORIZED, s.clone()),
             Self::Database(_) | Self::Json(_) => {
@@ -55,6 +61,18 @@ impl Error {
     pub fn recovery_payload(&self) -> Value {
         let (_, message) = self.status_and_message();
         match self {
+            Self::ContentInUse(links) => json!({
+                "code": "content_in_use",
+                "error": message,
+                "references": links.iter().map(|(target,source)| json!({"target_id":target,"source_id":source})).collect::<Vec<_>>(),
+                "next_action": "Remove the listed references first, or include dependent assessments in the same batch_delete. Up to 25 references are shown."
+            }),
+            Self::DeletedId(id) => json!({
+                "code": "deleted_id",
+                "item_id": id,
+                "error": message,
+                "next_action": "Choose a new ID for replacement content and update its references."
+            }),
             Self::RevisionConflict {
                 item_id,
                 current_revision,

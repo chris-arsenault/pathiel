@@ -2,6 +2,7 @@ use crate::{
     assessment::{EvaluationInput, ReviewAttemptInput},
     auth::{Actor, Role},
     content::{SaveBranchRequest, Store},
+    deletion::DeleteItem,
     domain::*,
     error::{Error, Result},
     guide,
@@ -207,6 +208,25 @@ fn parse_batch_item(item: &Value, default_collection: Option<&str>) -> Result<Up
     Ok(parsed)
 }
 
+fn parse_deletions(operation: &str, args: &Value) -> Result<Vec<DeleteItem>> {
+    if operation == "batch_delete" {
+        return serde_json::from_value(required_field(args, "items")?)
+            .map_err(|e| Error::Invalid(format!("invalid deletion items: {e}")));
+    }
+    let kind = match operation {
+        "delete_question" => "question",
+        "delete_assessment" => "assessment",
+        _ => return Err(Error::Invalid("unknown deletion operation".into())),
+    };
+    let expected_revision = serde_json::from_value(required_field(args, "expected_revision")?)
+        .map_err(|_| Error::Invalid("expected_revision must be an integer".into()))?;
+    Ok(vec![DeleteItem {
+        kind: kind.into(),
+        id: required(args, "id")?.to_owned(),
+        expected_revision,
+    }])
+}
+
 fn is_single_upsert(operation: &str) -> bool {
     matches!(
         operation,
@@ -287,6 +307,15 @@ impl Application {
     ) -> Result<Option<Value>> {
         if operation == "save_branch" {
             return Ok(Some(self.exec_save_branch(actor, args).await?));
+        }
+        if matches!(
+            operation,
+            "delete_question" | "delete_assessment" | "batch_delete"
+        ) {
+            let user = actor.require_author()?;
+            let items = parse_deletions(operation, args)?;
+            let prov = build_provenance(user, args, operation)?;
+            return Ok(Some(self.store.delete_items(items, &prov).await?));
         }
         if operation == "batch_save" {
             let user = actor.require_author()?;

@@ -510,6 +510,9 @@ async fn assert_learner_restrictions(state: &LambdaState) {
             json!({ "path_id": "dl:path", "scope": "canonical", "branch_id": "b1", "title": "No", "topics": ["dl:opt"] }),
         ),
         ("batch_save", json!({ "items": [] })),
+        ("batch_delete", json!({"items":[]})),
+        ("delete_question", json!({})),
+        ("delete_assessment", json!({})),
     ] {
         let (status, _) = http_json(
             state,
@@ -747,4 +750,263 @@ async fn multi_user_roles_and_anonymous_local_practice() {
     )
     .await;
     assert_eq!(revoked_status, StatusCode::FORBIDDEN);
+}
+
+async fn author_op(state: &LambdaState, op: &str, args: Value) -> (StatusCode, Value) {
+    http_json(
+        state,
+        "POST",
+        &format!("/api/operations/{op}"),
+        Some("alice"),
+        Some(args),
+    )
+    .await
+}
+
+async fn unlink_quiz(state: &LambdaState) {
+    let mut topic = state.app.store.get_doc("dl:opt").await.unwrap().1;
+    let pathiel::domain::Content::Topic { assessments, .. } = &mut topic.data else {
+        panic!()
+    };
+    assessments.clear();
+    let mut pkg = state.app.store.export("deep-learning").await.unwrap();
+    pkg.entries.retain(|entry| entry.document.id == topic.id);
+    pkg.entries[0].document = topic;
+    state.app.store.import(pkg).await.unwrap();
+}
+
+#[tokio::test]
+async fn deletion_rejects_unauthorized_stale_or_referenced_content_atomically() {
+    let (_container, app) = setup_app().await;
+    let state = LambdaState {
+        app,
+        api_base_url: "https://api.pathiel.ahara.io".into(),
+        allowed_origin: "https://pathiel.ahara.io".into(),
+    };
+    author_initial_module_via_batch_and_single(&state).await;
+    let item = json!({"id":"dl:q-choice","expected_revision":1});
+    let quiz = json!({"id":"dl:opt-quiz","expected_revision":1});
+    let anon = http_json(
+        &state,
+        "POST",
+        "/api/public/operations/delete_question",
+        Some("alice"),
+        Some(item.clone()),
+    )
+    .await;
+    assert_eq!(anon.0, StatusCode::UNAUTHORIZED);
+    let denied = mcp_call_json(&state, "bob", "delete_question", item.clone()).await;
+    assert_eq!(denied["result"]["structuredContent"]["code"], "forbidden");
+    for payload in [
+        json!({"id":"dl:q-choice"}),
+        json!({"id":"dl:q-choice","expected_revision":0}),
+        json!({"id":"dl:q-choice","expected_revision":4294967297_i64}),
+        quiz.clone(),
+    ] {
+        assert_eq!(
+            author_op(&state, "delete_question", payload).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let blocked = author_op(&state, "delete_question", item.clone()).await;
+    assert_eq!(blocked.0, StatusCode::CONFLICT);
+    assert_eq!(blocked.1["code"], "content_in_use");
+    assert_eq!(blocked.1["references"][0]["source_id"], "dl:opt-quiz");
+    let blocked = author_op(&state, "delete_assessment", quiz.clone()).await;
+    assert_eq!(blocked.1["references"][0]["source_id"], "dl:opt");
+    unlink_quiz(&state).await;
+    let a = json!({"kind":"assessment","id":"dl:opt-quiz","expected_revision":1});
+    for items in [
+        json!([]),
+        json!([a, a]),
+        json!([a,{"kind":"topic","id":"dl:moe","expected_revision":1}]),
+    ] {
+        assert_eq!(
+            author_op(&state, "batch_delete", json!({"items":items}))
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let conflict = mcp_call_json(
+        &state,
+        "alice",
+        "batch_delete",
+        json!({"items":[a,{"kind":"question","id":"dl:q-choice","expected_revision":2}]}),
+    )
+    .await;
+    assert_eq!(
+        conflict["result"]["structuredContent"]["code"],
+        "revision_conflict"
+    );
+    assert_eq!(
+        conflict["result"]["structuredContent"]["current_revision"],
+        1
+    );
+    assert_eq!(
+        author_op(
+            &state,
+            "batch_delete",
+            json!({"items":[a,{"kind":"question","id":"dl:missing","expected_revision":1}]})
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM content_deletions")
+            .fetch_one(&state.app.store.pool)
+            .await
+            .unwrap(),
+        0
+    );
+    let removed = mcp_call_json(&state, "alice", "delete_assessment", quiz).await;
+    assert_eq!(
+        removed["result"]["structuredContent"]["result"]["deleted"],
+        json!(["dl:opt-quiz"])
+    );
+    assert!(state.app.store.get_doc("dl:q-choice").await.is_ok());
+    assert_eq!(
+        author_op(&state, "delete_question", item.clone()).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        author_op(&state, "delete_question", item).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn batch_deletion_preserves_attempts_and_prevents_republication() {
+    let (_container, app) = setup_app().await;
+    let state = LambdaState {
+        app,
+        api_base_url: "https://api.pathiel.ahara.io".into(),
+        allowed_origin: "https://pathiel.ahara.io".into(),
+    };
+    author_initial_module_via_batch_and_single(&state).await;
+    let store = &state.app.store;
+    let before = store.export("deep-learning").await.unwrap();
+    let attempt = store.start_attempt("bob", "dl:opt-quiz").await.unwrap();
+    let attempt_id = serde_json::from_value(attempt["attempt"]["id"].clone()).unwrap();
+    unlink_quiz(&state).await;
+    let removed = mcp_call_json(
+        &state,
+        "alice",
+        "batch_delete",
+        json!({
+            "rationale":"Replace bank","provider":"test","items":[
+            {"kind":"question","id":"dl:q-choice","expected_revision":1},
+            {"kind":"assessment","id":"dl:opt-quiz","expected_revision":1},
+            {"kind":"question","id":"dl:q-rubric","expected_revision":1}
+        ]}),
+    )
+    .await;
+    assert_eq!(
+        removed["result"]["structuredContent"]["result"]["changed"],
+        3
+    );
+    assert!(!removed.to_string().contains("answer"));
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM content_deletions
+         WHERE revision = 1 AND provenance->>'actor' = 'alice'
+           AND provenance->>'rationale' = 'Replace bank'
+           AND provenance->>'kind' = 'batch_delete'",
+    )
+    .fetch_one(&store.pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 3);
+    for (op, args) in [
+        ("read", json!({"id":"dl:q-choice"})),
+        ("start_assessment", json!({"id":"dl:opt-quiz"})),
+        ("preview_assessment", json!({"id":"dl:opt-quiz"})),
+        ("start_review", json!({"target_ids":["dl:opt"]})),
+        ("start_review", json!({"question_ids":["dl:q-choice"]})),
+        (
+            "check_practice_answer",
+            json!({"question_id":"dl:q-choice","question_revision":1,"answer":"a"}),
+        ),
+    ] {
+        assert_eq!(
+            author_op(&state, op, args).await.0,
+            StatusCode::NOT_FOUND,
+            "{op}"
+        );
+    }
+    assert_eq!(
+        store.search("", Some("assessment"), None).await.unwrap(),
+        json!([])
+    );
+    assert_eq!(
+        store.export("deep-learning").await.unwrap().entries.len(),
+        before.entries.len() - 3
+    );
+    assert_eq!(
+        store.packages().await.unwrap()[0]["item_count"],
+        before.entries.len() - 3
+    );
+    let relink = author_op(
+        &state,
+        "save_assessment",
+        json!({"id":"dl:other","title":"Other","mode":"quiz","questions":["dl:q-choice"]}),
+    )
+    .await;
+    assert_eq!(relink.1["code"], "unknown_reference");
+    assert_eq!(
+        store.import(before).await.unwrap_err().recovery_payload()["code"],
+        "deleted_id"
+    );
+    let pending = store
+        .answer("bob", attempt_id, "dl:q-choice", json!("a"))
+        .await
+        .unwrap();
+    assert!(pending["questions"][0].get("answer_key").is_none());
+    store
+        .answer("bob", attempt_id, "dl:q-rubric", json!("Example"))
+        .await
+        .unwrap();
+    let finished = store.submit("bob", attempt_id).await.unwrap();
+    assert_eq!(finished["questions"][0]["evaluation"]["score"], 1.0);
+    assert_eq!(finished["questions"][0]["revision"], 1);
+    assert_eq!(finished["attempt"]["assessment_revision"], 1);
+    assert!(finished["questions"][0].get("answer_key").is_some());
+}
+
+#[tokio::test]
+async fn concurrent_link_and_deletion_cannot_leave_a_dangling_reference() {
+    let (_container, app) = setup_app().await;
+    let state = LambdaState {
+        app,
+        api_base_url: "https://api.pathiel.ahara.io".into(),
+        allowed_origin: "https://pathiel.ahara.io".into(),
+    };
+    author_initial_module_via_batch_and_single(&state).await;
+    unlink_quiz(&state).await;
+    let (link, delete) = tokio::join!(
+        author_op(
+            &state,
+            "save_knowledge",
+            json!({
+                "kind":"article","id":"other:reading","collection":"other","title":"Reading",
+                "body":"See [the quiz](pathiel:dl:opt-quiz)."
+            })
+        ),
+        author_op(
+            &state,
+            "delete_assessment",
+            json!({"id":"dl:opt-quiz","expected_revision":1})
+        ),
+    );
+    let quiz_present = state.app.store.get_doc("dl:opt-quiz").await.is_ok();
+    if link.0 == StatusCode::OK {
+        assert!(quiz_present);
+        assert_eq!(delete.1["code"], "content_in_use");
+        assert_eq!(delete.1["references"][0]["source_id"], "other:reading");
+    } else {
+        assert_eq!(delete.0, StatusCode::OK);
+        assert!(!quiz_present);
+        assert_eq!(link.1["code"], "unknown_reference");
+        assert!(state.app.store.get_doc("other:reading").await.is_err());
+    }
 }

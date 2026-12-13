@@ -3,6 +3,7 @@ pub mod assessment;
 pub mod auth;
 pub mod content;
 pub mod db;
+mod deletion;
 pub mod domain;
 pub mod error;
 pub mod guide;

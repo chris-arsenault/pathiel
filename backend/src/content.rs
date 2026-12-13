@@ -115,6 +115,14 @@ async fn sync_upsert_items(
             )
         })
         .collect();
+    // Existing IDs with no published revision are reserved for history.
+    // New items in this transaction are added to the reference map below.
+    for item in items {
+        if let Some((_, _, None)) = known.get(&item.document.id) {
+            return Err(Error::DeletedId(item.document.id.clone()));
+        }
+    }
+    known.retain(|_, (_, _, revision)| revision.is_some());
     let mut item_collections = HashMap::with_capacity(items.len());
 
     for item in items {
@@ -302,6 +310,13 @@ async fn validate_objective_references(tx: &mut Transaction<'_, Postgres>) -> Re
     Ok(())
 }
 
+pub(crate) async fn lock_publication(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(6185432)")
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 async fn publish_items_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     items: &[UpsertItem],
@@ -309,9 +324,7 @@ async fn publish_items_in_tx(
     enforce_collection_match: bool,
 ) -> Result<(Vec<Value>, usize, usize)> {
     validate_upsert_items(items)?;
-    sqlx::query("SELECT pg_advisory_xact_lock(6185432)")
-        .execute(&mut **tx)
-        .await?;
+    lock_publication(tx).await?;
     let (known, collections) = sync_upsert_items(tx, items, enforce_collection_match).await?;
     validate_upsert_references(items, &known)?;
     let prov_json = serde_json::to_value(provenance)?;
@@ -654,7 +667,7 @@ impl Store {
         let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
             "SELECT p.id, p.title, p.version, count(i.id) AS item_count \
              FROM content_packages p \
-             LEFT JOIN content_items i ON i.package_id = p.id \
+             LEFT JOIN content_items i ON i.package_id = p.id AND i.current_revision IS NOT NULL \
              GROUP BY p.id, p.title, p.version \
              ORDER BY p.title",
         )

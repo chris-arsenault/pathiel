@@ -8,7 +8,7 @@ const TOPICS: &[(&str, &str)] = &[
     ),
     (
         "authoring",
-        "Direct domain writers (save_* and batch_save), IDs, collections, revisions, and provenance",
+        "Direct authoring, assessment and question deletion, IDs, collections, revisions, and provenance",
     ),
     (
         "curriculum",
@@ -47,7 +47,7 @@ fn authoring_guide() -> Value {
     json!({
         "topic": "authoring",
         "summary": "Author and revise canonical educational material directly with single-item precision or transactional batch_save. Canonical library writes require the Author role; regular learners keep full personal notes, progress, assessments, and personal branches.",
-        "permissions": "Canonical writers (save_knowledge, save_resource, save_topic, save_path, save_question, save_assessment, batch_save, save_branch with scope='canonical') require the Author role. Inspect orient().actor.can_author before attempting canonical writes.",
+        "permissions": "Canonical saves and deletions require the Author role. Inspect orient().actor.can_author before attempting canonical writes.",
         "id_rules": "Lowercase ASCII letters, digits, and - _ . : / (max 200 chars). Use stable namespaced IDs like 'dl:moe-routing', never title-derived slugs.",
         "revision_rules": [
             "Creating a new item: omit expected_revision (or pass null). Creates revision 1.",
@@ -56,7 +56,11 @@ fn authoring_guide() -> Value {
         ],
         "collection_rules": "The 'collection' field is optional. Existing items keep their collection; new items inherit the collection of matching namespace prefixes (e.g. 'dl:*' -> 'deep-learning') or default to 'library'.",
         "provenance": "Pass rationale, citations, and provider when creating or revising material so every revision records why it changed.",
+        "deletion": "Read each ID for its current revision. Unlink assessments from topics and Markdown first. Delete assessments before their questions or include both in one batch. Published references outside the batch stop the entire operation. Deletion reserves the ID and preserves historical attempts. Supply rationale, citations and provider for the deletion record.",
         "writers": {
+            "delete_assessment": "Withdraw an assessment by id and expected_revision. Its questions remain published.",
+            "delete_question": "Withdraw an unreferenced question by id and expected_revision, including from automatic review.",
+            "batch_delete": "Atomically withdraw items with id, kind (question or assessment) and expected_revision on every entry.",
             "save_knowledge": "kind in ['lesson', 'concept', 'term', 'article', 'worked_example']; optional aliases for term.",
             "save_resource": "External paper/lecture/book/video/course/repo with HTTP(S) url, resource_type, authors, publication.",
             "save_topic": "Reusable unit of study with objectives [{id, text}], materials, resources [{resource_id, purpose, core, locator, start_seconds, end_seconds}], assessments, prerequisites, depth.",

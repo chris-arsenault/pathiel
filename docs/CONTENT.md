@@ -37,10 +37,30 @@ All document IDs are stable globally unique strings (lowercase letters/digits, `
 - Publication validates the item or batch, duplicate identities, document-specific constraints, reference existence, selected reference kinds, objective references, branch sequence cycles, and prerequisite cycles. All changed revisions and link projections publish in one transaction.
 - Both the web authoring workspace and authenticated MCP agents write directly to PostgreSQL through the same domain-native `Application` operations (`save_knowledge`, `save_resource`, `save_topic`, `save_path`, `save_branch`, `save_question`, `save_assessment`, and transactional `batch_save`) independently of application releases. There is no draft or approval queue.
 - Collection/package ownership (`collection`, stored in `content_packages`) is optional on domain writes: when omitted, existing items keep their collection, new items match an existing collection by namespace prefix (e.g. `dl:` → `deep-learning`), or default to `"library"`. Portable JSON package import/export (`POST /api/packages/import`, `GET /api/packages/{id}`) remains available for bulk transfer and backup.
-- An omitted document is not deleted. No content deletion is supplied in this implementation; this prevents accidental removal of referenced educational history.
+- Omitting a document from a package leaves it unchanged. Authors can explicitly withdraw questions and assessments from publication while preserving revision history.
 - Package version is descriptive authoring metadata, not the conflict-control mechanism; per-document expected revision protects concurrent edits.
 - To restore into a **new** database from an export, explicitly reset entry `expected_revision` fields to null before import. Current exports carry published revisions only, not full historical database state.
 - Personal annotations, assessments, evidence, and sessions are never exported. Authoring export intentionally includes question answer keys; ordinary content and MCP reads redact them. Do not put private notes in canonical content.
+
+## Deleting questions and assessments
+
+Authors use the same operation names and JSON arguments over MCP and `POST /api/operations/{operation}`. Use `read` to obtain the current revision. `delete_question` and `delete_assessment` each require `id` and a positive integer `expected_revision`. Deleting an assessment leaves its questions available for review.
+
+To remove a quiz and its questions together, first remove links from topics and any other published material. Then call `batch_delete` with a nonempty list of distinct IDs.
+
+```json
+{
+  "items": [
+    {"kind": "assessment", "id": "example:quiz", "expected_revision": 3},
+    {"kind": "question", "id": "example:question", "expected_revision": 2}
+  ],
+  "rationale": "Retire a superseded quiz and its unused questions."
+}
+```
+
+The operation returns the deleted IDs in `deleted` and their count in `changed`. A missing item, wrong kind, stale revision or surviving reference rejects the entire batch. A `content_in_use` conflict lists up to 25 source and target pairs. If another assessment still needs a question, leave that question published. For large banks, remove assessments first and send smaller batches of questions. Each request commits independently.
+
+Deletion clears the publication pointer, so the item disappears from the library, exports, new attempts and review selection. The database records the author, operation, time, withdrawn revision and optional `provider`, `rationale` and `citations` in `content_deletions`. Existing stored attempts still use their original revisions, including grading and feedback. Anonymous practice cannot submit a new answer against a withdrawn question. Deleted IDs remain reserved. Use fresh IDs for replacements.
 
 ## Content forms
 
