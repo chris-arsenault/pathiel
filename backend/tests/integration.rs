@@ -1289,3 +1289,182 @@ async fn simple_observations_are_attributed_without_inventing_a_skill_or_mastery
     assert_eq!(profile["evidence"][0]["source"]["kind"], "self_assessment");
     assert_eq!(profile["understanding"][0]["state"], "familiar");
 }
+
+#[tokio::test]
+async fn targeted_question_edits_preserve_hidden_fields_and_validate_the_result() {
+    let (_container, state) = seeded_state().await;
+    let store = &state.app.store;
+    let (_, mut expected) = store.get_doc("dl:q-choice").await.unwrap();
+    expected.body = "Updated wording".into();
+    let saved = mcp_result(
+        &state,
+        "save_question",
+        json!({
+            "id":"dl:q-choice","prompt":expected.body
+        }),
+    )
+    .await;
+    assert_eq!(saved["changed"], 1);
+    assert!(!saved.to_string().contains("answer"));
+    let (revision, actual) = store.get_doc("dl:q-choice").await.unwrap();
+    assert_eq!(revision, 2);
+    assert_eq!(json!(actual), json!(expected));
+    let read = mcp_result(&state, "read", json!({"id":"dl:q-choice"})).await;
+    let data = &read["content"]["document"]["data"];
+    assert!(data.get("answer").is_none() && data.get("explanation").is_none());
+    let rejected = author_op(
+        &state,
+        "batch_save",
+        json!({"items":[
+            {"id":"dl:opt","title":"Not published"},
+            {"id":"dl:q-choice","choices":[{"id":"c","text":"third"},{"id":"d","text":"fourth"}]}
+        ]}),
+    )
+    .await;
+    assert_eq!(rejected.0, StatusCode::BAD_REQUEST);
+    assert_eq!(store.get_doc("dl:opt").await.unwrap().0, 1);
+    assert_eq!(store.get_doc("dl:q-choice").await.unwrap().0, 2);
+    let mixed = mcp_result(
+        &state,
+        "batch_save",
+        json!({"items":[
+            {"id":"dl:q-choice","summary":"New summary"},
+            {"id":"dl:term","kind":"term","title":"New term"},
+            {"id":"dl:opt","materials":["dl:term"]},
+            {"id":"dl:opt-quiz","title":"New title"},
+            {"id":"dl:path","summary":"New path summary"}
+        ]}),
+    )
+    .await;
+    assert_eq!(mixed["changed"], 5);
+    expected.summary = "New summary".into();
+    assert_eq!(
+        json!(store.get_doc("dl:q-choice").await.unwrap().1),
+        json!(expected)
+    );
+    let topic = json!(store.get_doc("dl:opt").await.unwrap().1);
+    assert_eq!(topic["data"]["assessments"], json!(["dl:opt-quiz"]));
+    assert_eq!(topic["data"]["materials"], json!(["dl:term"]));
+    assert_eq!(topic["data"]["objectives"][0]["id"], "obj-wd");
+    assert_eq!(
+        author_op(
+            &state,
+            "save_question",
+            json!({"id":"dl:new","prompt":"Incomplete"})
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn disjoint_edits_compose_and_explicit_clears_only_change_supplied_fields() {
+    let (_container, state) = seeded_state().await;
+    let (title, summary) = tokio::join!(
+        author_op(
+            &state,
+            "save_knowledge",
+            json!({"id":"dl:adamw","title":"Updated"})
+        ),
+        mcp_result(
+            &state,
+            "save_knowledge",
+            json!({"id":"dl:adamw","summary":"Revised"})
+        ),
+    );
+    assert_eq!(title.0, StatusCode::OK);
+    assert_eq!(summary["changed"], 1);
+    let (revision, doc) = state.app.store.get_doc("dl:adamw").await.unwrap();
+    assert_eq!(revision, 3);
+    assert_eq!(
+        (doc.title.as_str(), doc.summary.as_str()),
+        ("Updated", "Revised")
+    );
+    assert!(!doc.body.is_empty());
+    let result = mcp_result(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:adamw","title":"Updated"}),
+    )
+    .await;
+    assert_eq!(result["unchanged"], 1);
+    let stale = author_op(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:adamw","title":"Stale","expected_revision":2}),
+    )
+    .await;
+    assert_eq!(stale.1["code"], "revision_conflict");
+    mcp_result(
+        &state,
+        "save_topic",
+        json!({"id":"dl:moe","links":[{"relation":"related","target_id":"dl:adamw"}]}),
+    )
+    .await;
+    assert_eq!(
+        state
+            .app
+            .store
+            .get_doc("dl:moe")
+            .await
+            .unwrap()
+            .1
+            .links
+            .len(),
+        2
+    );
+    mcp_result(
+        &state,
+        "save_topic",
+        json!({"id":"dl:moe","prerequisites":[],"tags":[],"summary":""}),
+    )
+    .await;
+    let doc = state.app.store.get_doc("dl:moe").await.unwrap().1;
+    assert_eq!(doc.links.len(), 1);
+    assert_eq!(doc.links[0].target_id, "dl:adamw");
+    assert!(doc.tags.is_empty() && doc.summary.is_empty());
+    assert_eq!(doc.title, "Mixture of Experts");
+}
+
+#[tokio::test]
+async fn targeted_branch_edits_keep_anchors_and_topics_in_each_scope() {
+    let (_container, state) = seeded_state().await;
+    mcp_result(
+        &state,
+        "save_topic",
+        json!({"id":"dl:side","title":"Side topic"}),
+    )
+    .await;
+    for scope in ["personal", "canonical"] {
+        mcp_result(
+            &state,
+            "save_branch",
+            json!({
+                "scope":scope,"path_id":"dl:path","branch_id":scope,"title":"Original",
+                "from_topic":"dl:opt","topics":["dl:side"]
+            }),
+        )
+        .await;
+        let edited = mcp_result(
+            &state,
+            "save_branch",
+            json!({
+                "scope":scope,"path_id":"dl:path","branch_id":scope,"title":"Edited"
+            }),
+        )
+        .await;
+        assert_eq!(edited["branch"]["topics"], json!(["dl:side"]));
+        assert_eq!(edited["branch"]["from_topic"], "dl:opt");
+        let cleared = mcp_result(
+            &state,
+            "save_branch",
+            json!({
+                "scope":scope,"path_id":"dl:path","branch_id":scope,"from_topic":null
+            }),
+        )
+        .await;
+        assert_eq!(cleared["branch"]["title"], "Edited");
+        assert!(cleared["branch"]["from_topic"].is_null());
+    }
+}

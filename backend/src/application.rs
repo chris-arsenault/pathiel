@@ -127,6 +127,53 @@ fn build_provenance(user: &str, args: &Value, kind: &str) -> Result<RevisionProv
     })
 }
 
+/// Restore omitted authoring fields from the locked, unredacted document.
+/// Lists and nested values (notably answer keys) are replaced as units.
+fn edit_fields(mut current: Value, edits: &Value) -> Result<Value> {
+    let data = current["data"].take();
+    let fields = current
+        .as_object_mut()
+        .ok_or_else(|| Error::Invalid("invalid document".into()))?;
+    fields.remove("data");
+    fields.insert("kind".into(), data["type"].clone());
+    for (key, value) in data.as_object().into_iter().flatten() {
+        if key != "type" {
+            fields.insert(key.clone(), value.clone());
+        }
+    }
+    if data["type"] == "topic" {
+        merge_topic_links(fields, edits);
+    }
+    if data["type"] == "question" && edits.get("prompt").is_some() {
+        fields.remove("body");
+    }
+    for (key, value) in edits.as_object().into_iter().flatten() {
+        fields.insert(key.clone(), value.clone());
+    }
+    Ok(current)
+}
+
+// Topic prerequisites are stored as links but independently editable.
+fn merge_topic_links(fields: &mut serde_json::Map<String, Value>, edits: &Value) {
+    let Some(links) = fields.get_mut("links").and_then(Value::as_array_mut) else {
+        return;
+    };
+    if edits.get("prerequisites").is_some() {
+        links.retain(|link| link["relation"] != "prerequisite");
+    } else if let Some(replacement) = edits.get("links").and_then(Value::as_array)
+        && !replacement
+            .iter()
+            .any(|link| link["relation"] == "prerequisite")
+    {
+        let ids: Vec<_> = links
+            .iter()
+            .filter(|link| link["relation"] == "prerequisite")
+            .map(|link| link["target_id"].clone())
+            .collect();
+        fields.insert("prerequisites".into(), Value::Array(ids));
+    }
+}
+
 fn build_upsert(
     args: &Value,
     data: Content,
@@ -388,9 +435,13 @@ impl Application {
             return Ok(None);
         }
         let user = actor.require_author()?;
-        let item = parse_single_upsert(operation, args)?;
         let prov = build_provenance(user, args, "direct_write")?;
-        Ok(Some(self.store.upsert_items(vec![item], &prov).await?))
+        Ok(Some(
+            self.save_documents(std::slice::from_ref(args), &prov, |fields| {
+                parse_single_upsert(operation, fields)
+            })
+            .await?,
+        ))
     }
 
     async fn exec_save_branch(&self, actor: &Actor, args: &Value) -> Result<Value> {
@@ -408,20 +459,13 @@ impl Application {
         let branch_id = optional(args, "branch_id")
             .or_else(|| optional(args, "id"))
             .ok_or_else(|| Error::Invalid("branch_id (or id) required".into()))?;
-        let branch = Branch {
-            id: branch_id.to_owned(),
-            title: required(args, "title")?.to_owned(),
-            description: optional(args, "description").unwrap_or("").to_owned(),
-            from_topic: optional(args, "from_topic").map(str::to_owned),
-            rejoin_topic: optional(args, "rejoin_topic").map(str::to_owned),
-            topics: serde_json::from_value(required_field(args, "topics")?)?,
-        };
         let prov = build_provenance(user, args, "direct_write")?;
         self.store
             .save_branch(SaveBranchRequest {
                 user,
                 path_id,
-                branch,
+                branch_id,
+                fields: args,
                 scope,
                 expected_revision: expected_revision(args)?,
                 provenance: &prov,
@@ -435,12 +479,35 @@ impl Application {
             .and_then(Value::as_array)
             .ok_or_else(|| Error::Invalid("items array required".into()))?;
         let default_col = optional(args, "collection");
-        let mut items = Vec::with_capacity(raw_items.len());
-        for raw in raw_items {
-            items.push(parse_batch_item(raw, default_col)?);
-        }
         let prov = build_provenance(user, args, "batch_write")?;
-        self.store.upsert_items(items, &prov).await
+        self.save_documents(raw_items, &prov, |fields| {
+            parse_batch_item(fields, default_col)
+        })
+        .await
+    }
+
+    async fn save_documents(
+        &self,
+        edits: &[Value],
+        provenance: &RevisionProvenance,
+        parse: impl Fn(&Value) -> Result<UpsertItem>,
+    ) -> Result<Value> {
+        let ids = edits
+            .iter()
+            .map(|edit| required(edit, "id"))
+            .collect::<Result<Vec<_>>>()?;
+        self.store
+            .edit_documents(&ids, provenance, |current| {
+                edits
+                    .iter()
+                    .zip(&ids)
+                    .map(|(edit, id)| match current.remove(*id) {
+                        Some(document) => parse(&edit_fields(document, edit)?),
+                        None => parse(edit),
+                    })
+                    .collect()
+            })
+            .await
     }
 
     async fn execute_assessment(

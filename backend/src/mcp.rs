@@ -146,7 +146,7 @@ fn authoring_tools() -> Vec<Value> {
     vec![
         tool(
             "save_knowledge",
-            "Create or revise a lesson, concept, term, article, or worked_example directly. Saves replace the full document. Optionally guard an edit with expected_revision.",
+            "Create with id, kind and title. To edit existing knowledge, send id and only changed fields.",
             json!({
                 "id": string(),
                 "kind": { "type": "string", "enum": ["lesson", "concept", "term", "article", "worked_example"] },
@@ -159,12 +159,12 @@ fn authoring_tools() -> Vec<Value> {
                 "collection": string(),
                 "expected_revision": revision
             }),
-            &["id", "kind", "title"],
+            &["id"],
             false,
         ),
         tool(
             "save_resource",
-            "Create or revise an external resource (paper, lecture, course, book, video, repository) directly.",
+            "Create an external resource with id, title, url and resource_type. To edit, send id and changed fields.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -179,12 +179,12 @@ fn authoring_tools() -> Vec<Value> {
                 "collection": string(),
                 "expected_revision": revision
             }),
-            &["id", "title", "url", "resource_type"],
+            &["id"],
             false,
         ),
         tool(
             "save_topic",
-            "Create or revise a reusable topic with objectives, materials, curated resources, assessments, and prerequisite topic IDs.",
+            "Create a topic with id and title. To edit, send id and changed fields. Supplied lists replace those lists.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -214,12 +214,12 @@ fn authoring_tools() -> Vec<Value> {
                 "collection": string(),
                 "expected_revision": revision
             }),
-            &["id", "title"],
+            &["id"],
             false,
         ),
         tool(
             "save_path",
-            "Create or revise a learning path with its goal, primary topic sequence, and canonical branches.",
+            "Create a path with id, title, goal and primary topic sequence. To edit, send id and changed fields.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -233,29 +233,29 @@ fn authoring_tools() -> Vec<Value> {
                 "collection": string(),
                 "expected_revision": revision
             }),
-            &["id", "title", "goal", "primary"],
+            &["id"],
             false,
         ),
         tool(
             "save_branch",
-            "Add or update a branch on a learning path. Use scope='personal' for a learner-only branch or scope='canonical' to update the shared path directly.",
+            "Edit a branch by path_id and branch_id. New branches need title and topics. Scope defaults to personal. Use canonical for a shared branch.",
             json!({
                 "path_id": string(),
                 "scope": { "type": "string", "enum": ["personal", "canonical"] },
                 "branch_id": string(),
                 "title": string(),
                 "description": string(),
-                "from_topic": string(),
-                "rejoin_topic": string(),
+                "from_topic": {"type":["string","null"]},
+                "rejoin_topic": {"type":["string","null"]},
                 "topics": string_array(),
                 "expected_revision": revision
             }),
-            &["path_id", "branch_id", "title", "topics"],
+            &["path_id", "branch_id"],
             false,
         ),
         tool(
             "save_question",
-            "Create or revise a reusable question (7 kinds, deterministic or rubric answer key, linked to target topics/objectives/dimensions).",
+            "Create with id, title, prompt, question_kind, answer and targets. To edit, send id and changed fields. Omitted keys and explanations are preserved.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -287,19 +287,12 @@ fn authoring_tools() -> Vec<Value> {
                 "collection": string(),
                 "expected_revision": revision
             }),
-            &[
-                "id",
-                "title",
-                "prompt",
-                "question_kind",
-                "answer",
-                "targets",
-            ],
+            &["id"],
             false,
         ),
         tool(
             "save_assessment",
-            "Create or revise an assessment (diagnostic, practice, quiz, test, or review) composed from published question IDs.",
+            "Create an assessment with id, title, mode and questions. To edit, send id and changed fields.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -312,12 +305,12 @@ fn authoring_tools() -> Vec<Value> {
                 "collection": string(),
                 "expected_revision": revision
             }),
-            &["id", "title", "mode", "questions"],
+            &["id"],
             false,
         ),
         tool(
             "batch_save",
-            "Atomically create or revise multiple linked domain items (lessons, concepts, terms, articles, worked_examples, resources, topics, paths, questions, assessments) in one transaction. Call guide(topic='authoring') for item field contracts.",
+            "Atomically save linked items. For edits send id and changed fields. For new items include kind and required creation fields from guide(topic='authoring').",
             json!({
                 "items": { "type": "array", "items": object() },
                 "collection": string()
@@ -588,7 +581,7 @@ fn initialize_result(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": { "name": "pathiel", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Pathiel is the learner's persistent knowledge library and understanding store. Start with orient() for live workspace context, and call guide(topic) on demand for authoring, curriculum, assessment, or evidence contracts. Save complete items directly. Revision guards are optional. Record only observed learner performance."
+        "instructions": "Pathiel is the learner's persistent knowledge library and understanding store. Start with orient() for live workspace context, and call guide(topic) on demand for authoring, curriculum, assessment, or evidence contracts. Edit by ID with only changed fields. Supplied lists replace whole lists. Revision guards are optional. Record only observed learner performance."
     })
 }
 
@@ -696,6 +689,12 @@ mod tests {
                     .unwrap()
                     .contains(&json!("expected_revision"))
             );
+        }
+        for name in AUTHOR_ONLY_TOOLS
+            .iter()
+            .filter(|name| name.starts_with("save_"))
+        {
+            assert_eq!(input(name)["required"], json!(["id"]));
         }
         assert_eq!(
             input("delete_question_bank")["required"],

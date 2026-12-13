@@ -353,10 +353,120 @@ pub struct Store {
 pub struct SaveBranchRequest<'a> {
     pub user: &'a str,
     pub path_id: &'a str,
-    pub branch: Branch,
+    pub branch_id: &'a str,
+    pub fields: &'a Value,
     pub scope: &'a str,
     pub expected_revision: Option<i32>,
     pub provenance: &'a RevisionProvenance,
+}
+
+impl SaveBranchRequest<'_> {
+    fn merge(&self, existing: Option<&Branch>) -> Result<Branch> {
+        let mut value = match existing {
+            Some(branch) => serde_json::to_value(branch)?,
+            None => json!({"id": self.branch_id}),
+        };
+        for field in [
+            "title",
+            "description",
+            "from_topic",
+            "rejoin_topic",
+            "topics",
+        ] {
+            if let Some(edit) = self.fields.get(field) {
+                value[field] = edit.clone();
+            }
+        }
+        let branch: Branch =
+            serde_json::from_value(value).map_err(|e| invalid(format!("invalid branch: {e}")))?;
+        if branch.title.is_empty() {
+            return Err(invalid("branch title required"));
+        }
+        Ok(branch)
+    }
+}
+
+async fn save_personal_branch(
+    tx: &mut Transaction<'_, Postgres>,
+    req: &SaveBranchRequest<'_>,
+    path: &mut Document,
+) -> Result<Value> {
+    let Content::Path { branches, .. } = &mut path.data else {
+        return Err(invalid("target must be a learning path"));
+    };
+    let personal: Vec<sqlx::types::Json<Branch>> = sqlx::query_scalar(
+        "SELECT branch FROM personal_path_branches WHERE learner_id=$1 AND path_id=$2",
+    )
+    .bind(req.user)
+    .bind(req.path_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let existing = personal.iter().find(|b| b.id == req.branch_id);
+    let branch = req.merge(existing.map(|b| &b.0))?;
+    branches.extend(
+        personal
+            .into_iter()
+            .map(|b| b.0)
+            .filter(|b| b.id != req.branch_id),
+    );
+    branches.push(branch.clone());
+    path.validate().map_err(invalid)?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM published_content WHERE kind='topic' AND id=ANY($1)",
+    )
+    .bind(&branch.topics)
+    .fetch_one(&mut **tx)
+    .await?;
+    if count != branch.topics.len() as i64 {
+        return Err(invalid("branch topics must be published topics"));
+    }
+    sqlx::query(
+        "INSERT INTO personal_path_branches(id,learner_id,path_id,branch)
+         VALUES ($1,$2,$3,$4)
+         ON CONFLICT (learner_id,path_id,(branch->>'id')) DO UPDATE SET branch=excluded.branch",
+    )
+    .bind(Uuid::new_v4())
+    .bind(req.user)
+    .bind(req.path_id)
+    .bind(sqlx::types::Json(&branch))
+    .execute(&mut **tx)
+    .await?;
+    Ok(json!({"saved":true,"scope":"personal","path_id":req.path_id,"branch":branch}))
+}
+
+async fn save_canonical_branch(
+    tx: &mut Transaction<'_, Postgres>,
+    req: &SaveBranchRequest<'_>,
+    revision: i32,
+    mut path: Document,
+) -> Result<Value> {
+    if req.expected_revision.is_some_and(|rev| rev != revision) {
+        return Err(Error::RevisionConflict {
+            item_id: req.path_id.to_owned(),
+            current_revision: revision,
+        });
+    }
+    let Content::Path { branches, .. } = &mut path.data else {
+        return Err(invalid("target must be a learning path"));
+    };
+    let slot = branches.iter_mut().find(|b| b.id == req.branch_id);
+    let branch = req.merge(slot.as_deref())?;
+    if let Some(slot) = slot {
+        *slot = branch.clone();
+    } else {
+        branches.push(branch.clone());
+    }
+    let item = UpsertItem {
+        collection: None,
+        guard: RevisionGuard::Match(Some(revision)),
+        document: path,
+    };
+    let (saved, changed, unchanged) =
+        publish_items_in_tx(tx, &[item], req.provenance, false).await?;
+    Ok(json!({
+        "saved": true,"scope":"canonical","path_id":req.path_id,"branch":branch,
+        "result":{"saved":saved,"changed":changed,"unchanged":unchanged}
+    }))
 }
 
 impl Store {
@@ -484,148 +594,44 @@ impl Store {
         Ok(json!(items))
     }
 
-    pub async fn upsert_items(
+    /// Fetch all bases in one query under the same lock as publication.
+    /// Disjoint edits cannot overwrite each other with a stale snapshot.
+    pub(crate) async fn edit_documents(
         &self,
-        items: Vec<UpsertItem>,
+        ids: &[&str],
         provenance: &RevisionProvenance,
+        build: impl FnOnce(&mut HashMap<String, Value>) -> Result<Vec<UpsertItem>>,
     ) -> Result<Value> {
         let mut tx = self.pool.begin().await?;
+        lock_publication(&mut tx).await?;
+        let rows: Vec<(String, Value)> =
+            sqlx::query_as("SELECT id, document FROM published_content WHERE id = ANY($1)")
+                .bind(ids)
+                .fetch_all(&mut *tx)
+                .await?;
+        let items = build(&mut rows.into_iter().collect())?;
         let (saved, changed, unchanged) =
             publish_items_in_tx(&mut tx, &items, provenance, false).await?;
         tx.commit().await?;
-        Ok(json!({
-            "saved": saved,
-            "changed": changed,
-            "unchanged": unchanged
-        }))
+        Ok(json!({"saved":saved,"changed":changed,"unchanged":unchanged}))
     }
 
     pub async fn save_branch(&self, req: SaveBranchRequest<'_>) -> Result<Value> {
-        match req.scope {
-            "personal" => {
-                self.save_personal_branch(req.user, req.path_id, req.branch)
-                    .await
-            }
-            "canonical" => {
-                self.save_canonical_branch(
-                    req.path_id,
-                    req.branch,
-                    req.expected_revision,
-                    req.provenance,
-                )
-                .await
-            }
-            _ => Err(invalid("scope must be 'personal' or 'canonical'")),
-        }
-    }
-
-    async fn validate_branch_topics(&self, topics: &[String]) -> Result<()> {
-        for topic_id in topics {
-            if !matches!(self.get_doc(topic_id).await?.1.data, Content::Topic { .. }) {
-                return Err(invalid(format!("branch topic {topic_id} is not a topic")));
-            }
-        }
-        Ok(())
-    }
-
-    async fn save_personal_branch(
-        &self,
-        user: &str,
-        path_id: &str,
-        branch: Branch,
-    ) -> Result<Value> {
         let mut tx = self.pool.begin().await?;
-        let (_, mut path) = self.get_doc(path_id).await?;
-        let Content::Path { branches, .. } = &mut path.data else {
-            return Err(invalid("target must be a learning path"));
+        lock_publication(&mut tx).await?;
+        let (revision, sqlx::types::Json(mut path)): (i32, sqlx::types::Json<Document>) =
+            sqlx::query_as("SELECT revision, document FROM published_content WHERE id=$1")
+                .bind(req.path_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or_else(|| Error::Missing(req.path_id.to_owned()))?;
+        let result = match req.scope {
+            "personal" => save_personal_branch(&mut tx, &req, &mut path).await?,
+            "canonical" => save_canonical_branch(&mut tx, &req, revision, path).await?,
+            _ => return Err(invalid("scope must be 'personal' or 'canonical'")),
         };
-        let existing: Vec<Value> = sqlx::query_scalar(
-            "SELECT branch FROM personal_path_branches \
-             WHERE learner_id = $1 AND path_id = $2 AND branch->>'id' <> $3",
-        )
-        .bind(user)
-        .bind(path_id)
-        .bind(&branch.id)
-        .fetch_all(&mut *tx)
-        .await?;
-        for b in existing {
-            branches.push(serde_json::from_value(b)?);
-        }
-        branches.push(branch.clone());
-        path.validate().map_err(invalid)?;
-        self.validate_branch_topics(&branch.topics).await?;
-
-        let branch_val = serde_json::to_value(&branch)?;
-        let updated = sqlx::query(
-            "UPDATE personal_path_branches SET branch = $4 \
-             WHERE learner_id = $1 AND path_id = $2 AND branch->>'id' = $3",
-        )
-        .bind(user)
-        .bind(path_id)
-        .bind(&branch.id)
-        .bind(&branch_val)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-
-        if updated == 0 {
-            sqlx::query(
-                "INSERT INTO personal_path_branches(id, learner_id, path_id, proposal_id, branch) \
-                 VALUES ($1, $2, $3, NULL, $4)",
-            )
-            .bind(Uuid::new_v4())
-            .bind(user)
-            .bind(path_id)
-            .bind(&branch_val)
-            .execute(&mut *tx)
-            .await?;
-        }
         tx.commit().await?;
-        Ok(json!({
-            "saved": true,
-            "scope": "personal",
-            "path_id": path_id,
-            "branch": branch
-        }))
-    }
-
-    async fn save_canonical_branch(
-        &self,
-        path_id: &str,
-        branch: Branch,
-        expected_revision: Option<i32>,
-        provenance: &RevisionProvenance,
-    ) -> Result<Value> {
-        let (rev, mut path_doc) = self.get_doc(path_id).await?;
-        if let Some(exp) = expected_revision
-            && exp != rev
-        {
-            return Err(Error::RevisionConflict {
-                item_id: path_id.to_owned(),
-                current_revision: rev,
-            });
-        }
-        let Content::Path { branches, .. } = &mut path_doc.data else {
-            return Err(invalid("target must be a learning path"));
-        };
-        if let Some(slot) = branches.iter_mut().find(|b| b.id == branch.id) {
-            *slot = branch.clone();
-        } else {
-            branches.push(branch.clone());
-        }
-        let item = UpsertItem {
-            collection: None,
-            guard: RevisionGuard::Match(Some(rev)),
-            document: path_doc,
-        };
-        let res = self.upsert_items(vec![item], provenance).await?;
-        Ok(json!({
-            "saved": true,
-            "scope": "canonical",
-            "path_id": path_id,
-            "branch": branch,
-            "result": res
-        }))
+        Ok(result)
     }
 
     pub async fn import(&self, pkg: Package) -> Result<Value> {

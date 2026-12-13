@@ -49,7 +49,8 @@ fn authoring_guide() -> Value {
         "summary": "Author and revise canonical educational material directly with single-item precision or transactional batch_save. Canonical library writes require the Author role; regular learners keep full personal notes, progress, assessments, and personal branches.",
         "permissions": "Canonical saves and deletions require the Author role. Inspect orient().actor.can_author before attempting canonical writes.",
         "id_rules": "Lowercase ASCII letters, digits, and - _ . : / (max 200 chars). Use stable namespaced IDs like 'dl:moe-routing', never title-derived slugs.",
-        "saving": "Save complete items by ID. Omit expected_revision to create or replace the current version. For edits based on a previous read, pass its revision to reject concurrent changes. Use null for a new ID. Attribution and history are automatic.",
+        "saving": "To edit, send id and changed fields only, including in batch_save. Omitted fields and hidden answer keys are preserved. Supplied lists and answer objects replace the entire field. Clear optional text with an empty string or a list with []. Topic prerequisites are independent from other links. Use expected_revision to reject concurrent edits or null for a new ID. Attribution and history are automatic.",
+        "creating": "New documents need a title. Supply kind for save_knowledge and new batch items. Resources need url and resource_type, paths need goal and primary, assessments need mode and questions. Questions need prompt, question_kind, answer and targets. See guide(topic='assessments') for choices and grading.",
         "collection_rules": "Existing items keep their collection. New items use collection, an existing ID namespace, or library.",
         "questions": "Authors can search(kind='question', collection=...) for IDs, titles and revisions. Advance offset by 200 for another page. No answer keys are returned.",
         "deletion": "No prior reads required. Use delete_question_bank for an entire collection or batch_delete for selected items. Outside references block the transaction. Historical attempts remain intact and withdrawn IDs stay reserved.",
@@ -65,7 +66,7 @@ fn authoring_guide() -> Value {
             "save_branch": "Add or update a branch on a path with scope='personal' (learner-only) or scope='canonical' (updates path revision).",
             "save_question": "Reusable question with question_kind, choices, answer key, explanation, and targets.",
             "save_assessment": "Ordered question IDs with mode in ['diagnostic', 'practice', 'quiz', 'test', 'review'].",
-            "batch_save": "Atomically saves an array of items where each item has kind ('lesson'|'concept'|'term'|'article'|'worked_example'|'resource'|'topic'|'path'|'question'|'assessment') plus that unit's fields. Cross-references among items in the same batch validate together."
+            "batch_save": "Mix new items (id, kind, title and required fields) with edits (id and changed fields). Cross-references validate together."
         }
     })
 }
