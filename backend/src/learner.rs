@@ -138,7 +138,7 @@ async fn insert_evidence(
         .bind(item.objective_id)
         .bind(session_id)
         .bind(item.outcome)
-        .bind(item.dimension.as_str())
+        .bind(item.dimension.as_ref().map_or("general", Dimension::as_str))
         .bind(item.detail)
         .bind(source)
         .execute(&mut **tx)
@@ -533,7 +533,13 @@ impl Store {
         id: &str,
         include_personal: bool,
     ) -> Result<Value> {
-        let content = self.get(id).await?;
+        let mut content = self.get(id).await?;
+        if !include_personal {
+            if let Some(fields) = content.as_object_mut() {
+                fields.remove("provenance");
+            }
+            return Ok(json!({ "content": content }));
+        }
         let (_, doc) = self.get_doc(id).await?;
         let mut related = Vec::new();
         for link in doc.references().into_iter().take(50) {
@@ -548,9 +554,6 @@ impl Store {
                     "relation": link.relation
                 }));
             }
-        }
-        if !include_personal {
-            return Ok(json!({ "content": content, "related": related }));
         }
         let Some(user) = user else {
             return Ok(json!({

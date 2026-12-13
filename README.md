@@ -36,7 +36,7 @@ pnpm run dev
 
 Open `http://127.0.0.1:5173`. Vite proxies `/api` and `/health` to `http://127.0.0.1:8080`. The local `pathiel serve` command is loopback-only and single-owner; do not expose it externally.
 
-Author content through the web authoring view, MCP draft bundles (reviewed and batch-published in the authoring view), or transfer packages via CLI:
+Author content through the web authoring view, direct MCP saves, or transfer packages via CLI:
 
 ```sh
 cd backend

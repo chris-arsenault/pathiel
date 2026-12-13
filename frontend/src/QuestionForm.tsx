@@ -36,10 +36,12 @@ const FORMATS: { value: QuestionKind; label: string }[] = [
   { value: "scenario", label: "Scenario" },
   { value: "practical", label: "Practical exercise" },
 ];
-const DIMENSIONS = Object.entries(DIMENSION_LABEL).map(([value, label]) => ({
-  value: value as Dimension,
-  label,
-}));
+const DIMENSIONS = Object.entries(DIMENSION_LABEL)
+  .filter(([value]) => value !== "general")
+  .map(([value, label]) => ({
+    value: value as Dimension,
+    label,
+  }));
 const TARGET_KINDS = ["topic", "concept", "term", "lesson", "article", "worked_example"];
 
 type Mode = "choices" | "exact" | "rubric";

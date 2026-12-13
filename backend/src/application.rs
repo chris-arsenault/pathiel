@@ -8,7 +8,7 @@ use crate::{
     guide,
 };
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 // One shared domain-native application boundary for Web HTTP, Lambda, and MCP at full parity.
@@ -37,6 +37,39 @@ impl Application {
             Role::Learner
         };
         Ok(Actor::authenticated(sub, role))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Client {
+    Web,
+    Tutor,
+}
+
+impl Client {
+    fn attribute(self, operation: &str, args: &mut Value) {
+        let (record, kind) = match operation {
+            "record_session" | "save_note" | "correct_evidence" => (
+                args.as_object_mut(),
+                match self {
+                    Self::Web => "self_report",
+                    Self::Tutor => "tutor_observation",
+                },
+            ),
+            "evaluate_answer" => (
+                args.get_mut("evaluation").and_then(Value::as_object_mut),
+                match self {
+                    Self::Web => "self_assessment",
+                    Self::Tutor => "tutor_evaluation",
+                },
+            ),
+            _ => return,
+        };
+        if let Some(fields) = record {
+            fields
+                .entry("source")
+                .or_insert_with(|| json!({"kind":kind}));
+        }
     }
 }
 
@@ -75,6 +108,14 @@ fn optional_i32(v: &Value, key: &str) -> Option<i32> {
     v.get(key).and_then(Value::as_i64).map(|n| n as i32)
 }
 
+fn expected_revision(args: &Value) -> Result<Option<i32>> {
+    let revision: Option<i32> = optional_typed(args, "expected_revision")?;
+    if revision.is_some_and(|rev| rev < 1) {
+        return Err(Error::Invalid("expected_revision must be positive".into()));
+    }
+    Ok(revision)
+}
+
 fn build_provenance(user: &str, args: &Value, kind: &str) -> Result<RevisionProvenance> {
     Ok(RevisionProvenance {
         actor: user.to_owned(),
@@ -106,7 +147,11 @@ fn build_upsert(
     };
     Ok(UpsertItem {
         collection: optional(args, "collection").map(str::to_owned),
-        expected_revision: optional_i32(args, "expected_revision"),
+        guard: if args.get("expected_revision").is_none() {
+            RevisionGuard::Current
+        } else {
+            RevisionGuard::Match(expected_revision(args)?)
+        },
         document: doc,
     })
 }
@@ -218,8 +263,7 @@ fn parse_deletions(operation: &str, args: &Value) -> Result<Vec<DeleteItem>> {
         "delete_assessment" => "assessment",
         _ => return Err(Error::Invalid("unknown deletion operation".into())),
     };
-    let expected_revision = serde_json::from_value(required_field(args, "expected_revision")?)
-        .map_err(|_| Error::Invalid("expected_revision must be an integer".into()))?;
+    let expected_revision = expected_revision(args)?;
     Ok(vec![DeleteItem {
         kind: kind.into(),
         id: required(args, "id")?.to_owned(),
@@ -262,11 +306,17 @@ impl Application {
             "orient" => self.store.orient(actor).await?,
             "guide" => guide::guide(optional(args, "topic"))?,
             "search" => {
+                let kind = optional(args, "kind");
+                if kind == Some("question") {
+                    actor.require_author()?;
+                }
                 self.store
-                    .search(
+                    .search_page(
                         optional(args, "query").unwrap_or(""),
-                        optional(args, "kind"),
+                        kind,
                         optional(args, "tag"),
+                        optional(args, "collection"),
+                        optional_typed(args, "offset")?,
                     )
                     .await?
             }
@@ -274,7 +324,7 @@ impl Application {
                 let include_personal = args
                     .get("include_personal")
                     .and_then(Value::as_bool)
-                    .unwrap_or(true);
+                    .unwrap_or(false);
                 self.store
                     .read(actor.user_id(), required(args, "id")?, include_personal)
                     .await?
@@ -307,6 +357,19 @@ impl Application {
     ) -> Result<Option<Value>> {
         if operation == "save_branch" {
             return Ok(Some(self.exec_save_branch(actor, args).await?));
+        }
+        if operation == "delete_question_bank" {
+            let user = actor.require_author()?;
+            let collection = required(args, "collection")?;
+            if !valid_id(collection) || args.as_object().is_none_or(|o| o.len() != 1) {
+                return Err(Error::Invalid(
+                    "supply only the exact collection ID to delete its entire question bank".into(),
+                ));
+            }
+            let prov = RevisionProvenance::authoring(user, operation);
+            return Ok(Some(
+                self.store.delete_question_bank(collection, &prov).await?,
+            ));
         }
         if matches!(
             operation,
@@ -360,7 +423,7 @@ impl Application {
                 path_id,
                 branch,
                 scope,
-                expected_revision: optional_i32(args, "expected_revision"),
+                expected_revision: expected_revision(args)?,
                 provenance: &prov,
             })
             .await
@@ -491,7 +554,11 @@ impl Application {
                     )
                     .await?
             }
-            "record_session" => store.session(user, serde_json::from_value(args)?).await?,
+            "record_session" => {
+                let input = serde_json::from_value(args)
+                    .map_err(|e| Error::Invalid(format!("invalid session: {e}")))?;
+                store.session(user, input).await?
+            }
             "list_sessions" => {
                 let limit = args
                     .get("limit")
@@ -517,7 +584,7 @@ impl Application {
                     .correct_evidence(
                         user,
                         required_uuid(&args, "supersedes_id")?,
-                        required(&args, "outcome")?,
+                        optional(&args, "outcome").unwrap_or("correction"),
                         required(&args, "detail")?,
                         source,
                     )
@@ -530,6 +597,17 @@ impl Application {
     }
 
     pub async fn execute(&self, actor: &Actor, operation: &str, args: Value) -> Result<Value> {
+        self.execute_from(Client::Web, actor, operation, args).await
+    }
+
+    pub(crate) async fn execute_from(
+        &self,
+        client: Client,
+        actor: &Actor,
+        operation: &str,
+        mut args: Value,
+    ) -> Result<Value> {
+        client.attribute(operation, &mut args);
         if let Some(res) = self.execute_public(actor, operation, &args).await? {
             return Ok(res);
         }

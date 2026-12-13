@@ -511,6 +511,11 @@ async fn assert_learner_restrictions(state: &LambdaState) {
         ),
         ("batch_save", json!({ "items": [] })),
         ("batch_delete", json!({"items":[]})),
+        (
+            "delete_question_bank",
+            json!({"collection":"deep-learning"}),
+        ),
+        ("search", json!({"kind":"question"})),
         ("delete_question", json!({})),
         ("delete_assessment", json!({})),
     ] {
@@ -798,7 +803,7 @@ async fn deletion_rejects_unauthorized_stale_or_referenced_content_atomically() 
     let denied = mcp_call_json(&state, "bob", "delete_question", item.clone()).await;
     assert_eq!(denied["result"]["structuredContent"]["code"], "forbidden");
     for payload in [
-        json!({"id":"dl:q-choice"}),
+        json!({"id":"dl:q-choice","expected_revision":"1"}),
         json!({"id":"dl:q-choice","expected_revision":0}),
         json!({"id":"dl:q-choice","expected_revision":4294967297_i64}),
         quiz.clone(),
@@ -808,7 +813,7 @@ async fn deletion_rejects_unauthorized_stale_or_referenced_content_atomically() 
             StatusCode::BAD_REQUEST
         );
     }
-    let blocked = author_op(&state, "delete_question", item.clone()).await;
+    let blocked = author_op(&state, "delete_question", json!({"id":"dl:q-choice"})).await;
     assert_eq!(blocked.0, StatusCode::CONFLICT);
     assert_eq!(blocked.1["code"], "content_in_use");
     assert_eq!(blocked.1["references"][0]["source_id"], "dl:opt-quiz");
@@ -860,7 +865,13 @@ async fn deletion_rejects_unauthorized_stale_or_referenced_content_atomically() 
             .unwrap(),
         0
     );
-    let removed = mcp_call_json(&state, "alice", "delete_assessment", quiz).await;
+    let removed = mcp_call_json(
+        &state,
+        "alice",
+        "delete_assessment",
+        json!({"id":"dl:opt-quiz"}),
+    )
+    .await;
     assert_eq!(
         removed["result"]["structuredContent"]["result"]["deleted"],
         json!(["dl:opt-quiz"])
@@ -1009,4 +1020,272 @@ async fn concurrent_link_and_deletion_cannot_leave_a_dangling_reference() {
         assert_eq!(link.1["code"], "unknown_reference");
         assert!(state.app.store.get_doc("other:reading").await.is_err());
     }
+}
+
+async fn seeded_state() -> (
+    testcontainers_modules::testcontainers::ContainerAsync<Postgres>,
+    LambdaState,
+) {
+    let (container, app) = setup_app().await;
+    let state = LambdaState {
+        app,
+        api_base_url: "https://api.pathiel.ahara.io".into(),
+        allowed_origin: "https://pathiel.ahara.io".into(),
+    };
+    author_initial_module_via_batch_and_single(&state).await;
+    (container, state)
+}
+
+async fn mcp_result(state: &LambdaState, operation: &str, args: Value) -> Value {
+    let response = mcp_call_json(state, "alice", operation, args).await;
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    response["result"]["structuredContent"]["result"].clone()
+}
+
+#[tokio::test]
+async fn one_collection_request_withdraws_a_large_bank_and_preserves_history() {
+    let (_container, state) = seeded_state().await;
+    let store = &state.app.store;
+    let attempt = store.start_attempt("bob", "dl:opt-quiz").await.unwrap();
+    let attempt_id = serde_json::from_value(attempt["attempt"]["id"].clone()).unwrap();
+    let mut items = Vec::new();
+    for n in 0..765 {
+        items.push(json!({
+            "kind":"question","id":format!("dl:extra-{n}"),"title":"Test question",
+            "prompt":"Test prompt","question_kind":"short_answer",
+            "answer":{"type":"exact","accepted":["secret-key"]},
+            "targets":[{"item_id":"dl:opt","dimension":"recall"}]
+        }));
+    }
+    for n in 0..83 {
+        items.push(json!({
+            "kind":"assessment","id":format!("dl:quiz-{n}"),"title":"Test quiz",
+            "mode":"quiz","questions":[format!("dl:extra-{n}")]
+        }));
+    }
+    let saved = author_op(
+        &state,
+        "batch_save",
+        json!({"collection":"deep-learning","items":items}),
+    )
+    .await;
+    assert_eq!(saved.1["changed"], 848);
+    let search = mcp_result(
+        &state,
+        "search",
+        json!({"kind":"question","collection":"deep-learning","offset":600}),
+    )
+    .await;
+    assert_eq!(search.as_array().unwrap().len(), 167);
+    assert_eq!(search[0]["revision"], 1);
+    assert!(!search.to_string().contains("secret-key"));
+    let mut topic = serde_json::to_value(store.get_doc("dl:opt").await.unwrap().1).unwrap();
+    topic["data"]["assessments"] = json!([]);
+    let args = json!({"collection":"deep-learning"});
+    let removed = mcp_result(&state, "delete_question_bank", args.clone()).await;
+    assert_eq!(
+        removed,
+        json!({"collection":"deep-learning","questions":767,"assessments":84,"changed":851,"topics_updated":1})
+    );
+    let (rev, after) = store.get_doc("dl:opt").await.unwrap();
+    assert_eq!(rev, 2);
+    assert_eq!(serde_json::to_value(after).unwrap(), topic);
+    assert_eq!(store.get_doc("dl:moe").await.unwrap().0, 1);
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM content_deletions WHERE provenance->>'actor'='alice' AND provenance->>'kind'='delete_question_bank'").fetch_one(&store.pool).await.unwrap();
+    assert_eq!(count, 851);
+    assert_eq!(
+        author_op(&state, "delete_question_bank", args).await.1["changed"],
+        0
+    );
+    assert_eq!(
+        mcp_result(&state, "search", json!({"kind":"question"})).await,
+        json!([])
+    );
+    store
+        .answer("bob", attempt_id, "dl:q-choice", json!("a"))
+        .await
+        .unwrap();
+    store
+        .answer("bob", attempt_id, "dl:q-rubric", json!("An explanation"))
+        .await
+        .unwrap();
+    let result = store.submit("bob", attempt_id).await.unwrap();
+    assert_eq!(result["questions"][0]["evaluation"]["score"], 1.0);
+}
+
+#[tokio::test]
+async fn bank_scope_is_exact_and_outside_references_roll_back_topic_edits() {
+    let (_container, state) = seeded_state().await;
+    for args in [
+        json!({}),
+        json!({"collection":""}),
+        json!({"collection":"deep-learning","tag":"subset"}),
+    ] {
+        assert_eq!(
+            author_op(&state, "delete_question_bank", args).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let args = json!({"collection":"deep-learning"});
+    assert_eq!(
+        mcp_call_json(&state, "bob", "delete_question_bank", args.clone()).await["result"]["structuredContent"]
+            ["code"],
+        "forbidden"
+    );
+    let mut article = json!({"kind":"article","collection":"other","id":"other:article","title":"Reference","body":"[check](pathiel:dl:opt-quiz)"});
+    mcp_result(&state, "save_knowledge", article.clone()).await;
+    let denied = author_op(&state, "delete_question_bank", args.clone()).await;
+    assert_eq!(denied.1["code"], "content_in_use");
+    assert_eq!(denied.1["references"][0]["source_id"], "other:article");
+    assert_eq!(state.app.store.get_doc("dl:opt").await.unwrap().0, 1);
+    assert!(state.app.store.get_doc("dl:opt-quiz").await.is_ok());
+    article["body"] = json!("Unlinked");
+    mcp_result(&state, "save_knowledge", article).await;
+    mcp_result(
+        &state,
+        "save_question",
+        json!({
+            "id":"other:q","collection":"other","title":"Other","prompt":"Test",
+            "question_kind":"short_answer","answer":{"type":"exact","accepted":["ok"]},
+            "targets":[{"item_id":"dl:opt","dimension":"recall"}]
+        }),
+    )
+    .await;
+    assert_eq!(
+        author_op(&state, "delete_question_bank", args).await.1["changed"],
+        3
+    );
+    assert!(state.app.store.get_doc("other:q").await.is_ok());
+    assert_eq!(
+        mcp_result(
+            &state,
+            "batch_delete",
+            json!({"items":[{"id":"other:q","kind":"question"}]})
+        )
+        .await["changed"],
+        1
+    );
+}
+
+#[tokio::test]
+async fn edits_use_current_revision_unless_guarded_and_imports_remain_strict() {
+    let (_container, state) = seeded_state().await;
+    let item = json!({"id":"dl:adamw","title":"Revision two","kind":"concept","body":"Edited"});
+    let edited = mcp_result(&state, "save_knowledge", item.clone()).await;
+    assert_eq!(edited["saved"][0]["revision"], 2);
+    let mut replacement = item.clone();
+    replacement["title"] = json!("Revision three");
+    for guard in [json!(1), Value::Null, json!(4294967298_i64), json!("2")] {
+        let mut guarded = replacement.clone();
+        guarded["expected_revision"] = guard.clone();
+        let expected = if guard.is_null() || guard == 1 {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::BAD_REQUEST
+        };
+        let other = json!({"kind":"concept","id":"dl:new","title":"Also rolled back"});
+        let result = author_op(&state, "batch_save", json!({"items":[other,guarded]})).await;
+        assert_eq!(result.0, expected);
+        assert!(state.app.store.get_doc("dl:new").await.is_err());
+        let result = author_op(&state, "save_knowledge", guarded).await;
+        assert_eq!(result.0, expected);
+    }
+    let mut export = state.app.store.export("deep-learning").await.unwrap();
+    assert_eq!(
+        mcp_result(&state, "batch_save", json!({"items":[replacement]})).await["saved"][0]["revision"],
+        3
+    );
+    assert!(state.app.store.import(export.clone()).await.is_err());
+    for entry in &mut export.entries {
+        entry.expected_revision = None;
+    }
+    assert!(state.app.store.import(export).await.is_err());
+    let read = mcp_result(&state, "read", json!({"id":"dl:adamw"})).await;
+    assert!(read.get("profile").is_none() && read["content"].get("provenance").is_none());
+    let context = mcp_result(
+        &state,
+        "read",
+        json!({"id":"dl:adamw","include_personal":true}),
+    )
+    .await;
+    assert_eq!(context["content"]["provenance"]["actor"], "alice");
+    assert!(context["profile"].is_object());
+}
+
+#[tokio::test]
+async fn simple_observations_are_attributed_without_inventing_a_skill_or_mastery() {
+    let (_container, state) = seeded_state().await;
+    let session = mcp_result(
+        &state,
+        "record_session",
+        json!({
+            "title":"Discussion","evidence":[{"target_id":"dl:opt","detail":"Reviewed the example"}]
+        }),
+    )
+    .await;
+    let id = &session["evidence"][0];
+    let profile = mcp_result(&state, "get_learner_profile", json!({})).await;
+    assert_eq!(profile["understanding"][0]["dimension"], "general");
+    assert_eq!(profile["understanding"][0]["state"], "familiar");
+    assert_eq!(
+        profile["evidence"][0]["source"]["kind"],
+        "tutor_observation"
+    );
+    assert_eq!(profile["evidence"][0]["source"]["recorded_by"], "alice");
+    let corrected = mcp_result(
+        &state,
+        "correct_evidence",
+        json!({"supersedes_id":id,"detail":"Reviewed only the introduction"}),
+    )
+    .await;
+    assert_eq!(corrected["dimension"], "general");
+    assert_eq!(corrected["supersedes_id"], *id);
+    let saved = author_op(&state, "record_session", json!({"title":"Study"})).await;
+    assert_eq!(saved.0, StatusCode::OK);
+    let sessions = mcp_result(&state, "list_sessions", json!({})).await;
+    assert_eq!(sessions[0]["source"]["kind"], "self_report");
+    let attempt = mcp_result(&state, "start_assessment", json!({"id":"dl:opt-quiz"})).await;
+    let attempt_id = &attempt["attempt"]["id"];
+    mcp_result(
+        &state,
+        "record_answer",
+        json!({"attempt_id":attempt_id,"question_id":"dl:q-rubric","answer":"An explanation"}),
+    )
+    .await;
+    mcp_result(
+        &state,
+        "record_answer",
+        json!({"attempt_id":attempt_id,"question_id":"dl:q-choice","answer":"a"}),
+    )
+    .await;
+    mcp_result(
+        &state,
+        "submit_assessment",
+        json!({"attempt_id":attempt_id}),
+    )
+    .await;
+    mcp_result(
+        &state,
+        "evaluate_answer",
+        json!({
+            "attempt_id":attempt_id,"question_id":"dl:q-rubric",
+            "evaluation":{"score":0.9,"feedback":"Correct"}
+        }),
+    )
+    .await;
+    let profile = mcp_result(&state, "get_learner_profile", json!({})).await;
+    assert_eq!(profile["evidence"][0]["source"]["kind"], "tutor_evaluation");
+    assert_eq!(profile["understanding"][0]["state"], "demonstrated");
+    mcp_result(
+        &state,
+        "evaluate_answer",
+        json!({
+            "attempt_id":attempt_id,"question_id":"dl:q-rubric",
+            "evaluation":{"score":0.9,"feedback":"Self-graded","source":{"kind":"self_assessment"}}
+        }),
+    )
+    .await;
+    let profile = mcp_result(&state, "get_learner_profile", json!({})).await;
+    assert_eq!(profile["evidence"][0]["source"]["kind"], "self_assessment");
+    assert_eq!(profile["understanding"][0]["state"], "familiar");
 }

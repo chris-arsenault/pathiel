@@ -31,9 +31,9 @@ All document IDs are stable globally unique strings (lowercase letters/digits, `
 
 ## Revisions, provenance, and publication
 
-- A new document is revision 1; omit `expected_revision` or use null. Existing unchanged documents do not create new revisions.
-- An edited existing document must supply its current revision as `expected_revision`. Stale edits fail atomically. Export includes the revision to use as the base for editing.
-- Every published revision records `provenance` (`actor`, `kind`, optional `provider`, `rationale`, `citations`) on `content_revisions`.
+- Direct `save_*` operations and `batch_save` publish complete documents. Omit `expected_revision` to create or replace by ID. Pathiel selects the current revision under the publication lock. A later unguarded save can replace intervening edits. Omitted content fields take their defaults. `save_branch` edits just the named branch.
+- To guard a document edit based on a read, send its positive `expected_revision`. Use explicit null to prevent overwriting a different document at a new ID. Unchanged documents are no-ops. Package imports still require the exported revision for changed documents.
+- Pathiel records the authenticated author and operation on every revision. Older requests with `provider`, `rationale` or `citations` still contribute metadata. Authors can leave all three out.
 - Publication validates the item or batch, duplicate identities, document-specific constraints, reference existence, selected reference kinds, objective references, branch sequence cycles, and prerequisite cycles. All changed revisions and link projections publish in one transaction.
 - Both the web authoring workspace and authenticated MCP agents write directly to PostgreSQL through the same domain-native `Application` operations (`save_knowledge`, `save_resource`, `save_topic`, `save_path`, `save_branch`, `save_question`, `save_assessment`, and transactional `batch_save`) independently of application releases. There is no draft or approval queue.
 - Collection/package ownership (`collection`, stored in `content_packages`) is optional on domain writes: when omitted, existing items keep their collection, new items match an existing collection by namespace prefix (e.g. `dl:` → `deep-learning`), or default to `"library"`. Portable JSON package import/export (`POST /api/packages/import`, `GET /api/packages/{id}`) remains available for bulk transfer and backup.
@@ -44,23 +44,25 @@ All document IDs are stable globally unique strings (lowercase letters/digits, `
 
 ## Deleting questions and assessments
 
-Authors use the same operation names and JSON arguments over MCP and `POST /api/operations/{operation}`. Use `read` to obtain the current revision. `delete_question` and `delete_assessment` each require `id` and a positive integer `expected_revision`. Deleting an assessment leaves its questions available for review.
+Authors use the same operations over MCP and `POST /api/operations/{operation}`.
 
-To remove a quiz and its questions together, first remove links from topics and any other published material. Then call `batch_delete` with a nonempty list of distinct IDs.
+**Entire collection.** Call `delete_question_bank` with only the exact collection ID.
 
 ```json
-{
-  "items": [
-    {"kind": "assessment", "id": "example:quiz", "expected_revision": 3},
-    {"kind": "question", "id": "example:question", "expected_revision": 2}
-  ],
-  "rationale": "Retire a superseded quiz and its unused questions."
-}
+{"collection":"example-subject"}
 ```
 
-The operation returns the deleted IDs in `deleted` and their count in `changed`. A missing item, wrong kind, stale revision or surviving reference rejects the entire batch. A `content_in_use` conflict lists up to 25 source and target pairs. If another assessment still needs a question, leave that question published. For large banks, remove assessments first and send smaller batches of questions. Each request commits independently.
+Pathiel withdraws every published question and assessment owned by that collection, including unused questions. It removes the corresponding IDs from the collection's topic assessment lists in the same transaction. It leaves prose, explicit links and other collections untouched. Any surviving published reference blocks the whole change, including topic edits. The result reports counts in `questions`, `assessments`, `changed` (the sum of those two) and `topics_updated`. Repeating the request on an empty collection returns zero counts.
 
-Deletion clears the publication pointer, so the item disappears from the library, exports, new attempts and review selection. The database records the author, operation, time, withdrawn revision and optional `provider`, `rationale` and `citations` in `content_deletions`. Existing stored attempts still use their original revisions, including grading and feedback. Anonymous practice cannot submit a new answer against a withdrawn question. Deleted IDs remain reserved. Use fresh IDs for replacements.
+**Selected items.** Call `delete_question` or `delete_assessment` with an ID, or `batch_delete` with distinct items. A single assessment withdrawal leaves its questions published. These operations require the author to remove outside links first.
+
+```json
+{"items":[{"kind":"assessment","id":"example:quiz"},{"kind":"question","id":"example:question"}]}
+```
+
+No preliminary reads are required. To guard a particular item, include its positive `expected_revision`. A missing item, wrong kind, stale revision or surviving reference rejects the transaction. A `content_in_use` conflict lists up to 25 source and target pairs. Successful selected withdrawals return `deleted` IDs and the `changed` count.
+
+Pathiel records the author, operation, time and withdrawn revision. Withdrawal removes content from the library, exports, new attempts and review selection. Existing stored attempts retain the original revisions for grading and feedback. Anonymous practice cannot submit new answers against withdrawn questions. Use fresh IDs for replacements.
 
 ## Content forms
 
@@ -131,18 +133,22 @@ Assessment modes: diagnostic, practice, quiz, test, review. Each attempt pins th
 Pathiel's MCP surface operates at full parity with the web application over the same domain units:
 
 - **Orientation & JIT guidance**: Call `orient` at session start for active paths, recent sessions, review gaps, pending rubric evaluations, and open questions/gotchas. Call `guide(topic?)` on demand for detailed authoring, curriculum, assessment, or evidence rules.
-- **Reading & discovery**: Use `search`, `read(id, include_personal?)`, and `get_path(id)` (answer keys are always redacted on ordinary reads).
-- **Direct domain authoring**: Use `save_knowledge`, `save_resource`, `save_topic`, `save_path`, `save_branch` (`scope: "personal" | "canonical"`), `save_question`, `save_assessment`, or transactional `batch_save` for multi-item updates. Every edit commits immediately with revision checking and provenance.
-- **Assessments & learner memory**: Use `start_assessment`, `start_review`, `get_attempt`, `list_attempts`, `record_answer`, `submit_assessment`, `evaluate_answer`, `record_activity`, `record_session` (with `idempotency_key`), `save_note`, `correct_evidence`, and `get_learner_profile`. Use actual conversation provenance and concrete outcomes, never invented learner performance.
+- **Reading & discovery**: Use `search`, `read(id)` and `get_path(id)`. Search supports collection filtering and pages of up to 200 items using `offset`. Only authors can explicitly search with `kind="question"` for IDs, collections, titles and revisions. Ordinary reads redact answer keys. Request `include_personal=true` for related summaries, notes, understanding and provenance.
+- **Direct domain authoring**: Use `save_knowledge`, `save_resource`, `save_topic`, `save_path`, `save_branch` (`scope: "personal" | "canonical"`), `save_question`, `save_assessment`, or transactional `batch_save` for multi-item updates. Pathiel handles publication history automatically.
+- **Assessments & learner memory**: Use `start_assessment`, `start_review`, `get_attempt`, `list_attempts`, `record_answer`, `submit_assessment`, `evaluate_answer`, `record_activity`, `record_session` (optional `idempotency_key`), `save_note`, `correct_evidence`, and `get_learner_profile`. Use actual conversation provenance and concrete outcomes, never invented learner performance.
 
-Example `record_session` payload (illustrative, not actual learner history):
+A session needs only a title. Each observation needs `target_id` and `detail`. Without further classification it records exposure (`familiar`) in the `general` category, separate from assessed skills. Add `outcome` for difficulty or success, and a dimension and objective if known. `correct_evidence` accepts the original `supersedes_id` and corrected `detail`, with optional `outcome`.
+
+MCP defaults to tutor observations and tutor grading. HTTP defaults to self-reports and self-assessments. Pass `source` when the actual source differs or to retain references. For rubric grading, supply `score` and `feedback` inside `evaluation`. Criterion scores are optional.
+
+Example `record_session` payload
+
 
 ```json
 {
   "title": "A discussion of competing objectives",
   "summary": "Distinguished gradient magnitude from direction.",
-  "source": {"kind": "tutor_observation", "provider": "ChatGPT", "reference": "conversation reference when available"},
   "gotchas": [{"target_id": "dl:multitask-interference", "title": "Gradient direction", "body": "Local gradient conflict does not prove global incompatibility."}],
-  "evidence": [{"target_id": "dl:multitask-interference", "objective_id": "obj-grad-conflict", "outcome": "difficulty", "dimension": "derivation", "detail": "Confused the sign of the first-order change; revisit the derivation."}]
+  "evidence": [{"target_id": "dl:multitask-interference", "outcome": "difficulty", "detail": "Confused the sign of the first-order change; revisit the derivation."}]
 }
 ```

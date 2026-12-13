@@ -100,6 +100,7 @@ export function weakestState(states: UnderstandingState[]): UnderstandingState {
 }
 
 export const DIMENSION_LABEL: Record<string, string> = {
+  general: "General",
   recognition: "Recognise",
   recall: "Recall",
   explanation: "Explain",
@@ -120,6 +121,7 @@ const SOURCE_LABEL: Record<string, string> = {
   self_assessment: "Self-assessed",
   deterministic: "Auto-graded",
   tutor_observation: "Tutor",
+  tutor_evaluation: "Tutor",
   tutor: "Tutor",
   import: "Import",
   authoring: "Authoring",

@@ -138,7 +138,7 @@ async fn sync_upsert_items(
             }
             item_collections.insert(doc.id.clone(), owner.clone());
         } else {
-            if item.expected_revision.is_some() {
+            if matches!(item.guard, RevisionGuard::Match(Some(_))) {
                 return Err(Error::Conflict(format!(
                     "item {} does not exist yet; omit expected_revision when creating",
                     doc.id
@@ -224,7 +224,9 @@ async fn write_upsert_revisions(
                 }));
                 continue;
             }
-            if item.expected_revision != Some(rev) {
+            if let RevisionGuard::Match(expected) = item.guard
+                && expected != Some(rev)
+            {
                 return Err(Error::RevisionConflict {
                     item_id: doc.id.clone(),
                     current_revision: rev,
@@ -317,7 +319,7 @@ pub(crate) async fn lock_publication(tx: &mut Transaction<'_, Postgres>) -> Resu
     Ok(())
 }
 
-async fn publish_items_in_tx(
+pub(crate) async fn publish_items_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     items: &[UpsertItem],
     provenance: &RevisionProvenance,
@@ -417,29 +419,56 @@ impl Store {
     }
 
     pub async fn search(&self, q: &str, kind: Option<&str>, tag: Option<&str>) -> Result<Value> {
+        if kind == Some("question") {
+            return Ok(json!([]));
+        }
+        self.search_page(q, kind, tag, None, 0).await
+    }
+
+    // Application checks author access for explicit question searches.
+    pub(crate) async fn search_page(
+        &self,
+        q: &str,
+        kind: Option<&str>,
+        tag: Option<&str>,
+        collection: Option<&str>,
+        offset: u32,
+    ) -> Result<Value> {
         let rows = sqlx::query(
             "SELECT id, package_id, kind, revision, \
                     document->>'title' AS title, \
                     document->>'summary' AS summary, \
                     coalesce(document->'tags', '[]'::jsonb) AS tags \
              FROM published_content \
-             WHERE kind <> 'question' \
+             WHERE (kind <> 'question' OR $2::text = 'question') \
+               AND ($4::text IS NULL OR package_id = $4) \
                AND ($2::text IS NULL OR kind = $2) \
                AND ($3::text IS NULL OR (document->'tags') ? $3) \
                AND ($1 = '' OR search_vector @@ websearch_to_tsquery('english', $1) \
                     OR strpos(lower(document->>'title'), lower($1)) > 0 \
                     OR strpos(lower(id), lower($1)) > 0) \
-             ORDER BY CASE WHEN $1 = '' THEN 0 ELSE ts_rank(search_vector, websearch_to_tsquery('english', $1)) END DESC, title \
-             LIMIT 200",
+             ORDER BY CASE WHEN $1 = '' THEN 0 ELSE ts_rank(search_vector, websearch_to_tsquery('english', $1)) END DESC, title, id \
+             LIMIT 200 OFFSET $5",
         )
         .bind(q)
         .bind(kind)
         .bind(tag)
+        .bind(collection)
+        .bind(i64::from(offset))
         .fetch_all(&self.pool)
         .await?;
         let items: Vec<_> = rows
             .iter()
             .map(|r| {
+                if kind == Some("question") {
+                    return json!({
+                        "id":r.get::<String,_>("id"),
+                        "kind":"question",
+                        "title":r.get::<String,_>("title"),
+                        "collection":r.get::<String,_>("package_id"),
+                        "revision":r.get::<i32,_>("revision"),
+                    });
+                }
                 json!({
                     "id": r.get::<String, _>("id"),
                     "package_id": r.get::<String, _>("package_id"),
@@ -586,7 +615,7 @@ impl Store {
         }
         let item = UpsertItem {
             collection: None,
-            expected_revision: Some(rev),
+            guard: RevisionGuard::Match(Some(rev)),
             document: path_doc,
         };
         let res = self.upsert_items(vec![item], provenance).await?;
@@ -617,7 +646,7 @@ impl Store {
             .into_iter()
             .map(|e| UpsertItem {
                 collection: Some(pkg.id.clone()),
-                expected_revision: e.expected_revision,
+                guard: RevisionGuard::Match(e.expected_revision),
                 document: e.document,
             })
             .collect();

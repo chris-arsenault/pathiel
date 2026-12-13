@@ -145,7 +145,7 @@ export type Evidence = {
   target_id: string;
   objective_id?: string;
   outcome: string;
-  dimension: Dimension;
+  dimension: Dimension | "general";
   detail: string;
   source: Source;
   created_at: string;
@@ -155,7 +155,7 @@ export type Understanding = {
   target_id: string;
   objective_id?: string;
   title: string;
-  dimension: Dimension;
+  dimension: Dimension | "general";
   state: "familiar" | "developing" | "demonstrated" | "review_needed";
   rationale?: string;
   evidence_count?: number;
@@ -203,7 +203,7 @@ export type OrientData = {
 export type PathUnderstanding = {
   target_id: string;
   objective_id?: string | null;
-  dimension: Dimension;
+  dimension: Dimension | "general";
   state: Understanding["state"];
   last_evidence: string;
 };
@@ -293,7 +293,7 @@ export type SessionSummary = {
     target_id: string;
     objective_id?: string | null;
     outcome: string;
-    dimension: Dimension;
+    dimension: Dimension | "general";
     detail: string;
   }[];
 };

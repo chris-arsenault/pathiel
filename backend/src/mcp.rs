@@ -2,7 +2,10 @@
 //! Operates at full parity with the web workspace: direct domain authoring, single-item and bulk writes,
 //! JIT orientation/guidance, and structured error recovery.
 
-use crate::{application::Application, auth::Actor};
+use crate::{
+    application::{Application, Client},
+    auth::Actor,
+};
 use serde_json::{Value, json};
 
 pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
@@ -116,14 +119,14 @@ fn orientation_and_reading_tools() -> Vec<Value> {
         ),
         tool(
             "search",
-            "Search or browse published Pathiel paths, topics, lessons, concepts, terms, worked examples, articles, resources, and assessments (never answer keys).",
-            json!({ "query": string(), "kind": string(), "tag": string() }),
+            "Browse published material. Authors can use kind='question' with optional collection and offset to list up to 200 titles, IDs and revisions without answers.",
+            json!({ "query": string(), "kind": string(), "tag": string(), "collection": string(), "offset": {"type":"integer","minimum":0} }),
             &[],
             true,
         ),
         tool(
             "read",
-            "Read any published item in full with typed links, backlinks, and (by default) personal notes and understanding evidence. Answer keys are redacted.",
+            "Read published material and links without answer keys. Set include_personal for learner context, provenance and related material.",
             json!({ "id": string(), "include_personal": { "type": "boolean" } }),
             &["id"],
             true,
@@ -139,10 +142,11 @@ fn orientation_and_reading_tools() -> Vec<Value> {
 }
 
 fn authoring_tools() -> Vec<Value> {
+    let revision = json!({"type":["integer","null"], "minimum":1, "maximum":i32::MAX});
     vec![
         tool(
             "save_knowledge",
-            "Create or revise a lesson, concept, term, article, or worked_example directly. Pass expected_revision when updating an existing item.",
+            "Create or revise a lesson, concept, term, article, or worked_example directly. Saves replace the full document. Optionally guard an edit with expected_revision.",
             json!({
                 "id": string(),
                 "kind": { "type": "string", "enum": ["lesson", "concept", "term", "article", "worked_example"] },
@@ -153,10 +157,7 @@ fn authoring_tools() -> Vec<Value> {
                 "aliases": string_array(),
                 "links": links_schema(),
                 "collection": string(),
-                "expected_revision": { "type": "integer" },
-                "provider": string(),
-                "rationale": string(),
-                "citations": string_array()
+                "expected_revision": revision
             }),
             &["id", "kind", "title"],
             false,
@@ -176,10 +177,7 @@ fn authoring_tools() -> Vec<Value> {
                 "tags": string_array(),
                 "links": links_schema(),
                 "collection": string(),
-                "expected_revision": { "type": "integer" },
-                "provider": string(),
-                "rationale": string(),
-                "citations": string_array()
+                "expected_revision": revision
             }),
             &["id", "title", "url", "resource_type"],
             false,
@@ -214,10 +212,7 @@ fn authoring_tools() -> Vec<Value> {
                 "tags": string_array(),
                 "links": links_schema(),
                 "collection": string(),
-                "expected_revision": { "type": "integer" },
-                "provider": string(),
-                "rationale": string(),
-                "citations": string_array()
+                "expected_revision": revision
             }),
             &["id", "title"],
             false,
@@ -236,10 +231,7 @@ fn authoring_tools() -> Vec<Value> {
                 "tags": string_array(),
                 "links": links_schema(),
                 "collection": string(),
-                "expected_revision": { "type": "integer" },
-                "provider": string(),
-                "rationale": string(),
-                "citations": string_array()
+                "expected_revision": revision
             }),
             &["id", "title", "goal", "primary"],
             false,
@@ -256,10 +248,7 @@ fn authoring_tools() -> Vec<Value> {
                 "from_topic": string(),
                 "rejoin_topic": string(),
                 "topics": string_array(),
-                "expected_revision": { "type": "integer" },
-                "provider": string(),
-                "rationale": string(),
-                "citations": string_array()
+                "expected_revision": revision
             }),
             &["path_id", "branch_id", "title", "topics"],
             false,
@@ -296,10 +285,7 @@ fn authoring_tools() -> Vec<Value> {
                 "tags": string_array(),
                 "links": links_schema(),
                 "collection": string(),
-                "expected_revision": { "type": "integer" },
-                "provider": string(),
-                "rationale": string(),
-                "citations": string_array()
+                "expected_revision": revision
             }),
             &[
                 "id",
@@ -324,10 +310,7 @@ fn authoring_tools() -> Vec<Value> {
                 "tags": string_array(),
                 "links": links_schema(),
                 "collection": string(),
-                "expected_revision": { "type": "integer" },
-                "provider": string(),
-                "rationale": string(),
-                "citations": string_array()
+                "expected_revision": revision
             }),
             &["id", "title", "mode", "questions"],
             false,
@@ -337,10 +320,7 @@ fn authoring_tools() -> Vec<Value> {
             "Atomically create or revise multiple linked domain items (lessons, concepts, terms, articles, worked_examples, resources, topics, paths, questions, assessments) in one transaction. Call guide(topic='authoring') for item field contracts.",
             json!({
                 "items": { "type": "array", "items": object() },
-                "collection": string(),
-                "provider": string(),
-                "rationale": string(),
-                "citations": string_array()
+                "collection": string()
             }),
             &["items"],
             false,
@@ -348,42 +328,52 @@ fn authoring_tools() -> Vec<Value> {
     ]
 }
 
-const DELETE_TOOLS: &[&str] = &["delete_question", "delete_assessment", "batch_delete"];
+const DELETE_TOOLS: &[&str] = &[
+    "delete_question",
+    "delete_assessment",
+    "batch_delete",
+    "delete_question_bank",
+];
 
 fn deletion_tools() -> Vec<Value> {
     let revision = json!({"type":"integer", "minimum":1, "maximum":i32::MAX});
     let single = json!({
-        "id": string(), "expected_revision": revision,
-        "provider": string(), "rationale": string(), "citations": string_array()
+        "id": string(), "expected_revision": revision
     });
     let item = schema(
         json!({
             "id": string(), "expected_revision": revision,
             "kind": {"enum":["question","assessment"], "type":"string"}
         }),
-        &["id", "kind", "expected_revision"],
+        &["id", "kind"],
     );
     vec![
         tool(
             "delete_question",
             "Withdraw a question from publication and review, preserving pinned attempts. Remove published references first.",
             single.clone(),
-            &["id", "expected_revision"],
+            &["id"],
             false,
         ),
         tool(
             "delete_assessment",
             "Withdraw an assessment after unlinking it from topics. Its questions remain available unless separately deleted.",
             single,
-            &["id", "expected_revision"],
+            &["id"],
+            false,
+        ),
+        tool(
+            "delete_question_bank",
+            "Withdraw ALL questions and assessments in one exact collection and remove them from its topic assessment lists. Other published references block the entire change. Keeps learner history.",
+            json!({"collection":string()}),
+            &["collection"],
             false,
         ),
         tool(
             "batch_delete",
             "Atomically withdraw specified assessments and questions. References from other published items block the batch. Historical attempts remain available.",
             json!({
-                "items": {"type":"array", "minItems":1, "items":item},
-                "provider": string(), "rationale": string(), "citations": string_array()
+                "items": {"type":"array", "minItems":1, "items":item}
             }),
             &["items"],
             false,
@@ -442,7 +432,7 @@ fn assessment_tools() -> Vec<Value> {
         ),
         tool(
             "evaluate_answer",
-            "After submission, evaluate a rubric-based answer with score 0..1, criterion_results, feedback, and source provenance.",
+            "Grade a submitted rubric answer with score 0..1 and feedback. For learner self-grading set source.kind=self_assessment.",
             json!({
                 "attempt_id": string(),
                 "question_id": string(),
@@ -453,7 +443,7 @@ fn assessment_tools() -> Vec<Value> {
                         "criterion_results": { "type": "array", "items": object() },
                         "source": source_schema()
                     }),
-                    &["score", "feedback", "source"],
+                    &["score", "feedback"],
                 )
             }),
             &["attempt_id", "question_id", "evaluation"],
@@ -477,7 +467,7 @@ fn learner_memory_tools() -> Vec<Value> {
         ),
         tool(
             "record_session",
-            "Record a study or tutoring session with notes, gotchas, open_questions, recommendations, and concrete performance evidence. Pass idempotency_key for retry safety.",
+            "Save a session by title with optional notes and observations. Each evidence entry needs only target_id and detail. Add outcome for difficulty or success.",
             json!({
                 "title": string(),
                 "summary": string(),
@@ -503,11 +493,11 @@ fn learner_memory_tools() -> Vec<Value> {
                             },
                             "detail": string()
                         }),
-                        &["target_id", "outcome", "dimension", "detail"],
+                        &["target_id", "detail"],
                     )
                 }
             }),
-            &["title", "source"],
+            &["title"],
             false,
         ),
         tool(
@@ -545,7 +535,7 @@ fn learner_memory_tools() -> Vec<Value> {
         ),
         tool(
             "correct_evidence",
-            "Supersede an earlier learning evidence record with corrected outcome and rationale while preserving history.",
+            "Correct an observation by ID and detail. Optionally supply the new outcome.",
             json!({
                 "supersedes_id": string(),
                 "outcome": {
@@ -555,7 +545,7 @@ fn learner_memory_tools() -> Vec<Value> {
                 "detail": string(),
                 "source": source_schema()
             }),
-            &["supersedes_id", "outcome", "detail", "source"],
+            &["supersedes_id", "detail"],
             false,
         ),
         tool(
@@ -598,7 +588,7 @@ fn initialize_result(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": { "name": "pathiel", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Pathiel is the learner's persistent knowledge library and understanding store. Start with orient() for live workspace context, and call guide(topic) on demand for authoring, curriculum, assessment, or evidence contracts. Writes commit directly in domain units with revision checks and provenance; never infer mastery from explanation alone."
+        "instructions": "Pathiel is the learner's persistent knowledge library and understanding store. Start with orient() for live workspace context, and call guide(topic) on demand for authoring, curriculum, assessment, or evidence contracts. Save complete items directly. Revision guards are optional. Record only observed learner performance."
     })
 }
 
@@ -640,7 +630,10 @@ async fn handle_tool_call(
         .get("arguments")
         .cloned()
         .unwrap_or_else(|| json!({}));
-    let result = match app.execute(actor, name, arguments).await {
+    let result = match app
+        .execute_from(Client::Tutor, actor, name, arguments)
+        .await
+    {
         Ok(value) => json!({
             "content": [{ "type": "text", "text": value.to_string() }],
             "structuredContent": { "result": value },
@@ -689,6 +682,52 @@ mod tests {
     use crate::auth::Role;
 
     #[test]
+    fn authoring_tools_do_not_require_manual_bookkeeping() {
+        let list = tools_for_actor(&Actor::authenticated("owner", Role::Author));
+        let input = |name: &str| &list.iter().find(|t| t["name"] == name).unwrap()["inputSchema"];
+        for name in AUTHOR_ONLY_TOOLS.iter().chain(DELETE_TOOLS) {
+            let schema = input(name);
+            for field in ["provider", "rationale", "citations"] {
+                assert!(schema["properties"].get(field).is_none());
+            }
+            assert!(
+                !schema["required"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("expected_revision"))
+            );
+        }
+        assert_eq!(
+            input("delete_question_bank")["required"],
+            json!(["collection"])
+        );
+        assert_eq!(
+            input("batch_delete")["properties"]["items"]["items"]["required"],
+            json!(["id", "kind"])
+        );
+    }
+
+    #[test]
+    fn tutor_tools_accept_minimal_observations_and_grading() {
+        let list = tools_for_actor(&Actor::authenticated("learner", Role::Learner));
+        let input = |name: &str| &list.iter().find(|t| t["name"] == name).unwrap()["inputSchema"];
+        let session = input("record_session");
+        assert_eq!(session["required"], json!(["title"]));
+        assert_eq!(
+            session["properties"]["evidence"]["items"]["required"],
+            json!(["target_id", "detail"])
+        );
+        assert_eq!(
+            input("correct_evidence")["required"],
+            json!(["supersedes_id", "detail"])
+        );
+        assert_eq!(
+            input("evaluate_answer")["properties"]["evaluation"]["required"],
+            json!(["score", "feedback"])
+        );
+    }
+
+    #[test]
     fn deletion_tools_are_marked_destructive() {
         let list = tools_for_actor(&Actor::authenticated("owner", Role::Author));
         for name in DELETE_TOOLS {
@@ -703,7 +742,7 @@ mod tests {
         let author = Actor::authenticated("owner", Role::Author);
         let list = tools_for_actor(&author);
         let names: Vec<&str> = list.iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(names.len(), 30);
+        assert_eq!(names.len(), 31);
         let required = [
             "orient",
             "guide",

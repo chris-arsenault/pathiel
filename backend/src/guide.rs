@@ -8,7 +8,7 @@ const TOPICS: &[(&str, &str)] = &[
     ),
     (
         "authoring",
-        "Direct authoring, assessment and question deletion, IDs, collections, revisions, and provenance",
+        "Save material, manage collections and remove questions or assessments",
     ),
     (
         "curriculum",
@@ -35,7 +35,7 @@ fn overview_guide() -> Value {
         "available_topics": TOPICS.iter().map(|(k, v)| json!({ "topic": k, "summary": v })).collect::<Vec<_>>(),
         "workflow": [
             "1. Call orient() at session start to see active learning paths, recent sessions, review gaps, pending rubric evaluations, and open questions/gotchas.",
-            "2. Use search(), read(id, include_personal=true), and get_path(id) to inspect material and learner context.",
+            "2. Use search(), read(id) and get_path(id). Add include_personal=true to read for notes and understanding.",
             "3. Write directly in domain units with save_knowledge, save_resource, save_topic, save_path, save_branch, save_question, save_assessment, or transactional batch_save. There are no draft or approval queues.",
             "4. Run assessments with start_assessment / start_review, record_answer, submit_assessment, and evaluate_answer.",
             "5. Persist study outcomes with record_activity, record_session, save_note, and correct_evidence."
@@ -49,18 +49,15 @@ fn authoring_guide() -> Value {
         "summary": "Author and revise canonical educational material directly with single-item precision or transactional batch_save. Canonical library writes require the Author role; regular learners keep full personal notes, progress, assessments, and personal branches.",
         "permissions": "Canonical saves and deletions require the Author role. Inspect orient().actor.can_author before attempting canonical writes.",
         "id_rules": "Lowercase ASCII letters, digits, and - _ . : / (max 200 chars). Use stable namespaced IDs like 'dl:moe-routing', never title-derived slugs.",
-        "revision_rules": [
-            "Creating a new item: omit expected_revision (or pass null). Creates revision 1.",
-            "Updating an existing item: pass expected_revision matching the current revision from read(id). Unchanged content is a no-op.",
-            "On revision_conflict, call read(id) to inspect the latest revision and retry."
-        ],
-        "collection_rules": "The 'collection' field is optional. Existing items keep their collection; new items inherit the collection of matching namespace prefixes (e.g. 'dl:*' -> 'deep-learning') or default to 'library'.",
-        "provenance": "Pass rationale, citations, and provider when creating or revising material so every revision records why it changed.",
-        "deletion": "Read each ID for its current revision. Unlink assessments from topics and Markdown first. Delete assessments before their questions or include both in one batch. Published references outside the batch stop the entire operation. Deletion reserves the ID and preserves historical attempts. Supply rationale, citations and provider for the deletion record.",
+        "saving": "Save complete items by ID. Omit expected_revision to create or replace the current version. For edits based on a previous read, pass its revision to reject concurrent changes. Use null for a new ID. Attribution and history are automatic.",
+        "collection_rules": "Existing items keep their collection. New items use collection, an existing ID namespace, or library.",
+        "questions": "Authors can search(kind='question', collection=...) for IDs, titles and revisions. Advance offset by 200 for another page. No answer keys are returned.",
+        "deletion": "No prior reads required. Use delete_question_bank for an entire collection or batch_delete for selected items. Outside references block the transaction. Historical attempts remain intact and withdrawn IDs stay reserved.",
         "writers": {
-            "delete_assessment": "Withdraw an assessment by id and expected_revision. Its questions remain published.",
-            "delete_question": "Withdraw an unreferenced question by id and expected_revision, including from automatic review.",
-            "batch_delete": "Atomically withdraw items with id, kind (question or assessment) and expected_revision on every entry.",
+            "delete_question_bank": "Pass only collection. Removes all published questions and assessments in that collection, unlinking its topics' assessment lists. Markdown and other references must be edited separately.",
+            "delete_assessment": "Remove a quiz by id. Its questions stay published.",
+            "delete_question": "Remove an unused question by id.",
+            "batch_delete": "Remove selected questions and assessments together. Each item takes id, kind and optional expected_revision.",
             "save_knowledge": "kind in ['lesson', 'concept', 'term', 'article', 'worked_example']; optional aliases for term.",
             "save_resource": "External paper/lecture/book/video/course/repo with HTTP(S) url, resource_type, authors, publication.",
             "save_topic": "Reusable unit of study with objectives [{id, text}], materials, resources [{resource_id, purpose, core, locator, start_seconds, end_seconds}], assessments, prerequisites, depth.",
@@ -105,7 +102,7 @@ fn assessments_guide() -> Value {
             "test": "Cumulative multi-topic evaluation; feedback and keys revealed on submit_assessment.",
             "review": "Targeted gap practice (launch directly with start_review using gaps, target_ids, or question_ids)."
         },
-        "grading": "Deterministic questions grade automatically. Rubric questions are evaluated post-submission via evaluate_answer(score 0..1, feedback, criterion_results:[{criterion_id, score}], source)."
+        "grading": "Deterministic questions grade automatically. Grade a submitted rubric answer with evaluation {score, feedback}. Optional criterion_results contain {criterion_id, score}. MCP assumes tutor grading. Set source.kind=self_assessment for learner ratings."
     })
 }
 
@@ -121,9 +118,9 @@ fn evidence_guide() -> Value {
         },
         "rules": [
             "Never mark a concept mastered merely because you explained it.",
-            "Use record_session(title, summary, source, idempotency_key?, notes?, gotchas?, open_questions?, recommendations?, evidence?) to capture tutoring outcomes in one call.",
+            "Use record_session with title and any summary, notes, gotchas, open_questions, recommendations or evidence. For an observation supply target_id and detail. This records exposure only. Add outcome for success or difficulty and dimension when known. MCP attributes observations to the tutor unless source is provided.",
             "Use save_note to create, edit, resolve, or dismiss an individual note, gotcha, question, or recommendation.",
-            "Use correct_evidence(supersedes_id, outcome, detail, source) to supersede inaccurate or stale evidence while preserving history."
+            "Use correct_evidence with supersedes_id and detail to replace an inaccurate observation. Supply outcome to classify the correction."
         ]
     })
 }

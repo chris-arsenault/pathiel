@@ -303,17 +303,28 @@ pub struct ArtifactInput {
 pub struct EvidenceInput {
     pub target_id: String,
     pub objective_id: Option<String>,
+    #[serde(default = "exposure")]
     pub outcome: String,
-    pub dimension: Dimension,
+    pub dimension: Option<Dimension>,
     pub detail: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+fn exposure() -> String {
+    "familiar".into()
+}
+
+/// Author operations can target the current document. Imports and edits
+/// based on a snapshot must match its revision (None means a new ID).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RevisionGuard {
+    Current,
+    Match(Option<i32>),
+}
+
+#[derive(Debug, Clone)]
 pub struct UpsertItem {
-    #[serde(default)]
     pub collection: Option<String>,
-    #[serde(default)]
-    pub expected_revision: Option<i32>,
+    pub guard: RevisionGuard,
     pub document: Document,
 }
 
