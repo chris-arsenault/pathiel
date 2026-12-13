@@ -40,12 +40,6 @@ module "api" {
       binary = "${path.module}/../../backend/target/lambda/pathiel-api/bootstrap"
       routes = [
         {
-          priority      = 477
-          paths         = ["/api/public/*"]
-          methods       = ["GET", "POST", "HEAD"]
-          authenticated = false
-        },
-        {
           priority      = 480
           paths         = ["/health"]
           methods       = ["GET", "HEAD"]
@@ -72,6 +66,13 @@ module "api" {
             { name = "ahara_apps", format = "string-array", values = ["pathiel"] },
             { name = "token_use", values = ["access"] },
           ]
+        },
+        # Appended so existing index-keyed rules (0..2) keep their priorities; ALB evaluates 477 before 478/481.
+        {
+          priority      = 477
+          paths         = ["/api/public/*"]
+          methods       = ["GET", "POST", "HEAD"]
+          authenticated = false
         },
       ]
     }
