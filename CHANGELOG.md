@@ -1,0 +1,24 @@
+# Changelog
+
+## v0.1.0 - 2026-12-13
+
+### Learning
+
+- Added branching learning paths, reusable topics and personal detours with progress tracking.
+- Connected searchable lessons, concepts and worked examples through links, backlinks and annotated resources.
+- Added interactive widgets, hints and assessment launchers to Markdown lessons.
+- Added browser-local practice for visitors and persistent attempts, notes and review recommendations for signed-in learners.
+- Let tutors record observations, correct evidence and resume learning across MCP conversations.
+
+### Assessments and authoring
+
+- Added fixed and drawn questions, optional shuffling, immediate practice feedback and rubric evaluation.
+- Preserved the questions, order and revisions seen by each learner when authors edit or withdraw material.
+- Added Learner and Author profiles under one sign-in, with direct publishing through the web workspace and MCP.
+- Added independent question review and shared findings tied to the reviewed revisions.
+- Added package import and export for moving published material between libraries.
+
+### Bug fixes
+
+- Preserved omitted fields, including hidden answer keys, when authors edit individual items or submit a batch.
+- Enabled compressed downloads for large library exports.

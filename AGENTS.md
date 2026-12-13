@@ -1,17 +1,47 @@
 # Pathiel agent guide
 
-Read `docs/PLAN.md` (approved design) and `docs/CONTENT.md` (content contract) before changing the system. Follow `ahara/INTEGRATION.md` and `ahara-standards`.
+## Critical rules
 
-## Architectural invariants
+- Read [architecture](docs/architecture.md) and the [content contract](docs/CONTENT.md) before changing the system. Follow [Ahara integration](https://github.com/chris-arsenault/ahara/blob/main/INTEGRATION.md) and [engineering standards](https://github.com/chris-arsenault/ahara-standards/blob/main/standards/README.md).
+- Keep subject knowledge in PostgreSQL. Ship schema-only migrations and use synthetic test fixtures. Keep curriculum, private records, exports and credentials out of the repository.
+- Preserve per-revision attribution, pinned attempts, answer redaction until submission or reveal, and learner evidence provenance. Restrict explicit answer reads and author reviews to authors.
+- Keep HTTP, Lambda and MCP educational operations at parity through `Application`. Preserve direct publication, transactional batch writes and revision checks. Keep `orient`, `guide`, tool schemas and structured recovery hints aligned.
+- Use the shared ALB JWT validation, Cognito and Ahara Auth CIMD for hosted access. Keep `pathiel serve` loopback-only. Use `lambda_http` in production and rustls with ring and the embedded RDS CA bundle for RDS.
+- Use pnpm for the frontend. Run both verification commands below. Deploy only with explicit authorization.
 
-- Preserve content / system / learner separation; PostgreSQL is the sole authoritative educational library (no checked-in curriculum or default seed). Keep subject knowledge out of application code.
-- Record per-revision provenance on content publication; preserve revision-pinned assessment attempts, answer-key redaction before submission/reveal, and evidence provenance.
-- Keep one shared domain-native `Application` boundary (`backend/src/application.rs`) for HTTP API, Lambda, and MCP at full parity (direct single-item and transactional bulk writes with provenance and revision checks; no draft or approval queues).
-- Follow Ahara's JIT documentation and domain-native tool standards: expose `orient` and `guide` for on-demand discovery and return structured recovery hints on domain errors.
-- Do not invent a competing identity provider. Production routes authenticate via ALB `jwt-validation` + shared Cognito / `ahara-auth` CIMD; `backend/src/main.rs` (`pathiel serve`) is loopback-only for local development.
-- Use `lambda_http` (not Axum-on-Lambda) for `pathiel-api`, `rustls` + `ring` + embedded RDS CA bundle (`backend/certs/rds-global-bundle.pem`) for RDS TLS, and `pnpm` for the frontend.
-- Do not publish personal data or credentials.
+## Read first
 
-## Verification
+Pathiel connects learning paths, a shared educational library and assessments. External tutors use MCP to work with the same learning history as the web workspace.
 
-Run `make ci` (Clippy with cognitive-complexity threshold, `rustfmt`, ESLint with `@ahara/standards`, Prettier, `tsc --noEmit`, Rust unit tests, Vitest, `terraform fmt -check`). Run `cd backend && cargo test --test integration` to execute the PostgreSQL 16 `testcontainers-rs` suite.
+| Topic | Reference |
+| --- | --- |
+| Orientation | [Quickstart](README.md) · [Documentation index](docs/README.md) |
+| Architecture patterns | [Architecture](docs/architecture.md) · [Decision records](docs/adr/README.md) |
+| Publication | [Content contract](docs/CONTENT.md) |
+| Question authoring and independent review | [Assessments](docs/assessments.md) |
+| Learner records | [Tutoring](docs/tutoring.md) |
+| Local services and hosted access | [Development](docs/development.md) |
+| Product scope | [Backlog](docs/backlog.md) · [Changelog](CHANGELOG.md) |
+
+## Code map
+
+| Path | Responsibility |
+| --- | --- |
+| `backend/src/application.rs` | Dispatch, roles, input handling and attribution |
+| `backend/src/main.rs` · `backend/src/lambda_api.rs` · `backend/src/mcp.rs` | Local CLI and HTTP, hosted HTTP and MCP adapters |
+| `backend/src/domain.rs` · `backend/src/content.rs` · `backend/src/deletion.rs` | Document contract, publication and withdrawal |
+| `backend/src/composition.rs` · `backend/src/assessment.rs` · `backend/src/question_reviews.rs` | Selection, attempts and shared author feedback |
+| `backend/src/learner.rs` · `backend/src/guide.rs` | Personal state and on-demand guidance |
+| `backend/src/widget_compiler.rs` · `frontend/src/widgetRuntime/` | Widget compilation and browser SDK |
+| `frontend/src/` | React workspace, session, reading, study and authoring views |
+| `db/migrations/` · `backend/tests/integration.rs` | PostgreSQL migrations, rollback scripts and integration tests |
+| `infrastructure/terraform/` · `platform.yml` | Ahara modules and pipeline configuration |
+
+## Commands
+
+| Command from the repository root | Purpose |
+| --- | --- |
+| `make ci` | Lint, formatting, type checks, unit tests and Terraform formatting |
+| `make test-integration` | PostgreSQL 16 integration tests with Docker |
+| `make build` | Build the Lambda and frontend |
+| `make deploy` | Run the authorized Ahara deployment |

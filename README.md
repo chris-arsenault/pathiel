@@ -1,56 +1,41 @@
 # Pathiel
 
+Pathiel is a personal learning workspace where you can follow a branching course, explore connected readings, take assessments and resume a discussion with another tutor.
+
 *From pāṭha — lesson, reading.*
 
-A personal learning environment combining branching curricula, a connected knowledge library, assessments, evidence-based learner profiles, and external AI tutoring. Pathiel owns educational context and learning state; ChatGPT, Claude, and other MCP clients are interchangeable collaborators.
+## Quickstart
 
-See [the approved plan](docs/PLAN.md) and [content contract](docs/CONTENT.md). ([docs/HANDOFF.md](docs/HANDOFF.md) is historical initial-handoff context only.)
-
-## Project layout
-
-- `backend/` — Rust library (`src/lib.rs`), local CLI/dev server (`src/main.rs`), and AWS Lambda HTTP/MCP handler (`src/bin/pathiel_api.rs` via `lambda_http`).
-- `frontend/` — React/TypeScript/Vite web workspace (`pnpm`, ESLint + `@ahara/standards`, Prettier, Vitest, Ahara Cognito managed login).
-- `db/migrations/` — PostgreSQL 16 schema and rollback scripts. Fresh databases contain schema only; PostgreSQL is the sole authoritative content library.
-- `infrastructure/terraform/` — Ahara platform deployment (`alb-api`, `edge`, `cognito-app`, `website`).
-- `docs/` — Approved plan, content contract, and historical handoff notes.
-
-## Local development
-
-Prerequisites: Rust toolchain (edition 2024), Node 24 + `pnpm`, Docker (for local PostgreSQL 16 and integration tests).
+Use Rust with edition 2024 support, Node.js 24, pnpm and Docker Compose. From the repository root, start PostgreSQL and the local API.
 
 ```sh
 make db-up
 export DATABASE_URL=postgres://pathiel:pathiel@127.0.0.1:5432/pathiel
-export PATHIEL_LOCAL_LEARNER=local-owner
-export RUST_LOG=pathiel=info
 make backend
 ```
 
-In a separate terminal:
+In a second terminal, start the web workspace.
 
 ```sh
 cd frontend
-pnpm install
+pnpm install --frozen-lockfile
+pnpm run build:widget-runtime
 pnpm run dev
 ```
 
-Open `http://127.0.0.1:5173`. Vite proxies `/api` and `/health` to `http://127.0.0.1:8080`. The local `pathiel serve` command is loopback-only and single-owner; do not expose it externally.
+Open [the local workspace](http://127.0.0.1:5173). The loopback server starts as a local author. A fresh library is empty. Switch to **Author** to add material or [import the example package](docs/development.md#move-a-collection). Switch back to **Learner** to study it.
 
-Author content through the web authoring view, direct MCP saves, or transfer packages via CLI:
+## Architecture and deployment
 
-```sh
-cd backend
-cargo run --bin pathiel -- import /path/to/package.json
-cargo run --bin pathiel -- export <package-id> > /tmp/export.json
-```
+The React workspace and MCP clients use the same Rust application services. PostgreSQL stores the published library, its revisions and each learner's records. The [shared CI workflow](.github/workflows/ci.yml) handles Ahara deployment from `main`. See [deployment and access](docs/development.md#hosted-application) for the manual entry point and infrastructure.
 
-## Validation
+## Documentation
 
-```sh
-make ci
-make test-integration
-```
-
-## Platform integration
-
-Pathiel deploys through the shared Ahara CI/CD workflow (`.github/workflows/ci.yml` + `platform.yml`) using shared ALB, RDS, VPC, Cognito, `edge`, and `ahara-auth` CIMD for remote MCP (`https://api.pathiel.ahara.io/mcp`), and Ahara API keys (app `pathiel`) on `/api/*` and `/mcp`, which the `edge` swaps for JWTs the ALB checks. The `website` module serves the frontend from S3 and its HTML from the platform OG server Lambda, which reads the title and summary of a library item (`/knowledge/:id`) or path (`/paths/:id`) from `published_content` for link previews; every other route, and learner data of any kind, gets the default preview (`frontend/public/pathiel-social.png`). Educational content is authored and published through the content service independently of application deployments.
+| I want to… | Start here |
+| --- | --- |
+| Understand the system | [Architecture](docs/architecture.md) · [Decisions](docs/adr/README.md) |
+| Publish a lesson or interactive widget | [Content contract](docs/CONTENT.md) |
+| Build an assessment or run a blind review | [Assessments and question review](docs/assessments.md) |
+| Continue a learning session over MCP | [Tutoring](docs/tutoring.md) |
+| Run checks or change code | [Development](docs/development.md) · [Agent guide](AGENTS.md) |
+| Browse the project | [Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Backlog](docs/backlog.md) |
