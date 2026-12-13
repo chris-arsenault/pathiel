@@ -79,8 +79,13 @@ data "aws_lb_target_group" "pathiel_api" {
 
 # Drop the duplicate state address left by a failed route index shift without
 # deleting the live /mcp listener rule (which remains managed at pathiel-api-2).
-removed {
+moved {
   from = module.api.aws_lb_listener_rule.this["pathiel-api-3"]
+  to   = aws_lb_listener_rule.duplicate_mcp_rule
+}
+
+removed {
+  from = aws_lb_listener_rule.duplicate_mcp_rule
 
   lifecycle {
     destroy = false
