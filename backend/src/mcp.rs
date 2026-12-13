@@ -181,6 +181,34 @@ fn authoring_tools() -> Vec<Value> {
             true,
         ),
         tool(
+            "submit_question_review",
+            "Share a completed review with future authors. Supply one finding per question at the revision reviewed, optional batch notes and an optional reviewer label. For blind reviews finish independent analysis and key comparisons first. Leaves questions and learner history unchanged.",
+            json!({
+                "reviewer":string(), "notes":string(),
+                "items":{"type":"array","minItems":1,"items":schema(json!({
+                    "question_id":string(),
+                    "revision":{"type":"integer","minimum":1,"maximum":i32::MAX},
+                    "disposition":{"type":"string","enum":["accept","revise","reject"]},
+                    "notes":{"type":"string","minLength":1}
+                }), &["question_id","revision","disposition","notes"])}
+            }),
+            &["items"],
+            false,
+        ),
+        tool(
+            "get_question_reviews",
+            "Read shared author feedback before writing or revising questions. May reveal answers. For blind review wait until independent analysis and key comparisons are complete. Filters intersect and include earlier revisions. Returns matching findings grouped by review, newest first. Advance offset by limit (default 100 findings) until a short page.",
+            json!({
+                "review_id":{"type":"string","format":"uuid"},
+                "question_ids":{"type":"array","items":string(),"minItems":1},
+                "collection":string(), "target_id":string(),
+                "limit":{"type":"integer","minimum":1,"maximum":100,"default":100},
+                "offset":{"type":"integer","minimum":0}
+            }),
+            &[],
+            true,
+        ),
+        tool(
             "save_knowledge",
             "Create with id, kind and title. Lessons accept optional assessments to launch before or after reading. To edit existing knowledge, send id and only changed fields.",
             json!({
@@ -323,7 +351,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_question",
-            "Create with id, title, prompt, question_kind, answer and targets. Patch by id with only changed fields such as tags or difficulty. Null clears difficulty. Hidden keys are preserved.",
+            "Consult get_question_reviews first. Create with id, title, prompt, question_kind, answer and targets. Patch by id with only changed fields such as tags or difficulty. Null clears difficulty. Hidden keys are preserved.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -381,7 +409,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "batch_save",
-            "Atomically save linked items. Patch with id and changed fields such as difficulty, tags, draws or shuffle. Supplied lists replace whole lists. For new items include kind and required creation fields from guide(topic='authoring').",
+            "For questions consult get_question_reviews first. Atomically save linked items. Patch with id and changed fields such as difficulty, tags, draws or shuffle. Supplied lists replace whole lists. For new items include kind and required creation fields from guide(topic='authoring').",
             json!({
                 "items": { "type": "array", "items": object() },
                 "collection": string()
@@ -660,11 +688,13 @@ fn initialize_result(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": { "name": "pathiel", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Pathiel is the learner's persistent knowledge library and understanding store. For a blind review of questions or a question bank, call guide(topic='blind_review') first and follow it instead of orient(). Otherwise start with orient() for live workspace context and call guide(topic) on demand for authoring, curriculum, assessment, or evidence contracts. Edit by ID with only changed fields. Supplied lists replace whole lists. Revision guards are optional. Record only observed learner performance."
+        "instructions": "Pathiel is the learner's persistent knowledge library and understanding store. For a blind review of questions or a question bank, call guide(topic='blind_review') first and follow it instead of orient(). Otherwise start with orient() for live workspace context and call guide(topic) on demand for authoring, curriculum, assessment, or evidence contracts. Before writing or revising questions, consult get_question_reviews for the relevant topics and question IDs. Edit by ID with only changed fields. Supplied lists replace whole lists. Revision guards are optional. Record only observed learner performance."
     })
 }
 
 const AUTHOR_ONLY_TOOLS: &[&str] = &[
+    "submit_question_review",
+    "get_question_reviews",
     "read_questions",
     "save_knowledge",
     "save_widget",
@@ -848,7 +878,7 @@ mod tests {
         let author = Actor::authenticated("owner", Role::Author);
         let list = tools_for_actor(&author);
         let names: Vec<&str> = list.iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(names.len(), 36);
+        assert_eq!(names.len(), 38);
         let required = [
             "orient",
             "guide",
@@ -856,6 +886,8 @@ mod tests {
             "read",
             "get_path",
             "get_widget_build",
+            "submit_question_review",
+            "get_question_reviews",
             "save_knowledge",
             "save_widget",
             "check_widget",

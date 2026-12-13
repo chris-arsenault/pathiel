@@ -95,6 +95,11 @@ fn required_field(v: &Value, key: &str) -> Result<Value> {
         .ok_or_else(|| Error::Invalid(format!("{key} required")))
 }
 
+fn question_request<T: DeserializeOwned>(args: &Value) -> Result<T> {
+    serde_json::from_value(args.clone())
+        .map_err(|e| Error::Invalid(format!("invalid question request: {e}")))
+}
+
 fn optional_typed<T: DeserializeOwned + Default>(v: &Value, key: &str) -> Result<T> {
     let Some(val) = v.get(key) else {
         return Ok(T::default());
@@ -418,12 +423,6 @@ impl Application {
                     })
                     .await?
             }
-            "read_questions" => {
-                actor.require_author()?;
-                let request = serde_json::from_value(args.clone())
-                    .map_err(|e| Error::Invalid(format!("invalid question request: {e}")))?;
-                self.store.read_questions(request).await?
-            }
             "read" => {
                 let include_personal = args
                     .get("include_personal")
@@ -451,6 +450,34 @@ impl Application {
                         optional_i32(args, "question_revision"),
                         required_field(args, "answer")?,
                     )
+                    .await?
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(result))
+    }
+
+    async fn execute_question_review(
+        &self,
+        actor: &Actor,
+        operation: &str,
+        args: &Value,
+    ) -> Result<Option<Value>> {
+        let result = match operation {
+            "read_questions" => {
+                actor.require_author()?;
+                self.store.read_questions(question_request(args)?).await?
+            }
+            "get_question_reviews" => {
+                actor.require_author()?;
+                self.store
+                    .get_question_reviews(question_request(args)?)
+                    .await?
+            }
+            "submit_question_review" => {
+                let user = actor.require_author()?;
+                self.store
+                    .submit_question_review(user, question_request(args)?)
                     .await?
             }
             _ => return Ok(None),
@@ -742,6 +769,12 @@ impl Application {
     ) -> Result<Value> {
         client.attribute(operation, &mut args);
         if let Some(res) = self.execute_public(actor, operation, &args).await? {
+            return Ok(res);
+        }
+        if let Some(res) = self
+            .execute_question_review(actor, operation, &args)
+            .await?
+        {
             return Ok(res);
         }
         if let Some(res) = self.execute_authoring(actor, operation, &args).await? {

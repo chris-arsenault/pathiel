@@ -1708,6 +1708,14 @@ async fn blind_review_is_discoverable_before_loading_learner_context() {
             .contains("guide(topic='blind_review')")
     );
 
+    assert!(instructions.contains("get_question_reviews"));
+    let authoring = mcp_result(&state, "guide", json!({"topic":"authoring"})).await;
+    assert!(
+        authoring["question_reviews"]
+            .as_str()
+            .unwrap()
+            .contains("get_question_reviews")
+    );
     let review = mcp_result(&state, "guide", json!({"topic":"blind_review"})).await;
     let steps = review["steps"]
         .as_array()
@@ -1730,6 +1738,8 @@ async fn blind_review_is_discoverable_before_loading_learner_context() {
         "include_answers=true",
         "Investigate disagreements",
         "majority vote",
+        "get_question_reviews",
+        "submit_question_review",
     ] {
         remaining = remaining
             .split_once(milestone)
@@ -1785,6 +1795,160 @@ async fn authors_can_read_questions_blind_then_compare_keys_without_a_learner_at
         mcp_result(&state, "list_attempts", json!({})).await,
         json!([])
     );
+}
+
+#[tokio::test]
+async fn question_reviews_preserve_batch_context_and_historical_targets_across_authors() {
+    let (_container, state) = seeded_state().await;
+    let mut outside = bank_question("other:q", "expert");
+    outside["collection"] = json!("outside");
+    mcp_result(&state, "save_question", outside).await;
+
+    let bank = json!({"question_ids":["other:q","dl:q-choice"],"include_choices":false});
+    let prompts = mcp_result(&state, "read_questions", bank.clone()).await;
+    let profile = mcp_result(&state, "get_learner_profile", json!({})).await;
+    let review = json!({
+        "reviewer":"Independent reader",
+        "notes":"Add coverage for boundary cases.",
+        "items":[
+            {"question_id":"dl:q-choice","revision":1,"disposition":"accept","notes":"Only A works."},
+            {"question_id":"other:q","revision":1,"disposition":"revise","notes":"State assumptions."}
+        ]
+    });
+    let saved = mcp_result(&state, "submit_question_review", review.clone()).await;
+    assert_eq!(saved["count"], 2);
+    assert!(saved["review_id"].is_string());
+    assert_eq!(mcp_result(&state, "read_questions", bank).await, prompts);
+    assert_eq!(
+        mcp_result(&state, "get_learner_profile", json!({})).await,
+        profile
+    );
+    for operation in ["list_attempts", "list_notes"] {
+        assert_eq!(mcp_result(&state, operation, json!({})).await, json!([]));
+    }
+    let exported = state.app.store.export("deep-learning").await.unwrap();
+    assert!(
+        !serde_json::to_string(&exported)
+            .unwrap()
+            .contains("Only A works.")
+    );
+
+    mcp_result(
+        &state,
+        "save_question",
+        json!({"id":"dl:q-choice","targets":[{"item_id":"dl:adamw","dimension":"application"}]}),
+    )
+    .await;
+    state.app.store.grant_author("bob", None).await.unwrap();
+    let filters = json!({"target_id":"dl:opt","collection":"deep-learning"});
+    let response = mcp_call_json(&state, "bob", "get_question_reviews", filters.clone()).await;
+    let history = &response["result"]["structuredContent"]["result"];
+    assert_eq!(history.as_array().unwrap().len(), 1);
+    let batch = &history[0];
+    assert_eq!(batch["review_id"], saved["review_id"]);
+    assert_eq!(batch["author_id"], "alice");
+    assert_eq!(batch["reviewer"], review["reviewer"]);
+    assert_eq!(batch["notes"], review["notes"]);
+    assert_eq!(batch["items"].as_array().unwrap().len(), 1);
+    let finding = &batch["items"][0];
+    assert_eq!(finding["question_id"], "dl:q-choice");
+    assert_eq!(finding["revision"], 1);
+    assert_eq!(finding["current_revision"], 2);
+    assert_eq!(finding["targets"][0]["item_id"], "dl:opt");
+    assert_eq!(finding["notes"], "Only A works.");
+    assert_eq!(finding["disposition"], "accept");
+    assert_eq!(
+        author_op(&state, "get_question_reviews", filters).await.1,
+        *history
+    );
+    assert_eq!(
+        mcp_result(
+            &state,
+            "get_question_reviews",
+            json!({"target_id":"dl:adamw"})
+        )
+        .await,
+        json!([])
+    );
+    let by_id = json!({"review_id":saved["review_id"]});
+    let all = mcp_result(&state, "get_question_reviews", by_id).await;
+    assert_eq!(all[0]["items"].as_array().unwrap().len(), 2);
+    let page = mcp_result(
+        &state,
+        "get_question_reviews",
+        json!({"limit":1,"offset":1}),
+    )
+    .await;
+    assert_eq!(page[0]["items"][0], all[0]["items"][1]);
+    assert_eq!(page[0]["notes"], review["notes"]);
+    let second = author_op(&state,"submit_question_review",json!({"items":[
+        {"question_id":"dl:q-choice","revision":2,"disposition":"reject","notes":"Wrong target."}
+    ]})).await;
+    assert_eq!(second.0, StatusCode::OK);
+    let versions = mcp_result(
+        &state,
+        "get_question_reviews",
+        json!({"question_ids":["dl:q-choice"]}),
+    )
+    .await;
+    assert_eq!(versions[0]["review_id"], second.1["review_id"]);
+    assert_eq!(versions[1], *batch);
+    mcp_result(&state, "delete_question", json!({"id":"other:q"})).await;
+    let withdrawn = mcp_result(
+        &state,
+        "get_question_reviews",
+        json!({"collection":"outside"}),
+    )
+    .await;
+    assert_eq!(withdrawn[0]["items"][0]["notes"], "State assumptions.");
+    assert!(withdrawn[0]["items"][0]["current_revision"].is_null());
+}
+
+#[tokio::test]
+async fn question_reviews_require_authors_and_reject_invalid_batches_atomically() {
+    let (_container, state) = seeded_state().await;
+    let valid =
+        json!({"question_id":"dl:q-choice","revision":1,"disposition":"accept","notes":"Clear."});
+    for (op, args) in [
+        ("submit_question_review", json!({"items":[valid]})),
+        ("get_question_reviews", json!({})),
+    ] {
+        let denied = mcp_call_json(&state, "bob", op, args.clone()).await;
+        assert_eq!(denied["result"]["structuredContent"]["code"], "forbidden");
+        let public = http_json(
+            &state,
+            "POST",
+            &format!("/api/public/operations/{op}"),
+            Some("alice"),
+            Some(args),
+        )
+        .await;
+        assert_eq!(public.0, StatusCode::UNAUTHORIZED);
+    }
+    for invalid in [
+        json!({"question_id":"dl:opt","revision":1,"disposition":"revise","notes":"Topic."}),
+        json!({"question_id":"dl:q-rubric","revision":99,"disposition":"revise","notes":"Missing."}),
+        json!({"question_id":"dl:q-rubric","revision":1,"disposition":"maybe","notes":"Unsure."}),
+        json!({"question_id":"dl:q-rubric","revision":1,"disposition":"reject","notes":"  "}),
+        valid.clone(),
+    ] {
+        let response = author_op(
+            &state,
+            "submit_question_review",
+            json!({"items":[valid,invalid]}),
+        )
+        .await;
+        assert_eq!(response.0, StatusCode::BAD_REQUEST, "{response:?}");
+    }
+    assert_eq!(
+        mcp_result(&state, "get_question_reviews", json!({})).await,
+        json!([])
+    );
+    let headers: i64 = sqlx::query_scalar("SELECT count(*) FROM question_reviews")
+        .fetch_one(&state.app.store.pool)
+        .await
+        .unwrap();
+    assert_eq!(headers, 0);
 }
 
 #[tokio::test]

@@ -178,7 +178,27 @@ To request an independent review, start a fresh conversation with the same autho
 
 Send up to 100 distinct published question IDs in order, or a collection with optional target ID and zero-based offset for pages of 100. Each result includes its ID and revision. Check that revisions still match before comparing. Visibility applies to this call only.
 
-Apply the cover-the-options test to every prompt before reading choices. Record each independent answer, supporting justification, assumptions and verification results. Then check every option and report whether exactly one, none or several are defensible. Commit the entire bank's findings in the review conversation or a private local file before requesting any keys. Preserve the original record and investigate disagreements with independent evidence. Never decide by majority vote. Report accept, revise or reject with reasons and summarize capability coverage. The reviewer controls disclosure. Pathiel saves no review state.
+Apply the cover-the-options test to every prompt before reading choices. Record each independent answer, supporting justification, assumptions and verification results. Then check every option and report whether exactly one, none or several are defensible. Commit the entire bank's findings in the review conversation or a private local file before requesting any keys. Preserve the original record and investigate disagreements with independent evidence. Never decide by majority vote. Report accept, revise or reject with reasons and summarize capability coverage. Keep this independent record private. Prior reviews can reveal answers. Only consult them after completing independent findings and key comparisons for the entire bank.
+
+### Shared question reviews
+
+Authors use `submit_question_review` to share final feedback with future authors. A batch can span topics and collections without an assessment. Include each question once at the exact revision inspected. Give a reason for each decision and use optional batch notes for patterns and gaps. Omit private conversation and learner details.
+
+```json
+{
+  "notes": "The scenarios test application well. Add a question that asks learners to justify their assumptions.",
+  "items": [
+    {"question_id":"example:q1","revision":3,"disposition":"accept","notes":"The prompt is self-contained and only one choice matches the independent solution."},
+    {"question_id":"example:q2","revision":1,"disposition":"revise","notes":"Two choices work under different rounding rules. Specify precision in the prompt."}
+  ]
+}
+```
+
+The server records the signed-in author and time. An optional `reviewer` label can identify the agent. The whole batch saves together and returns a `review_id` and count. Reviews leave publication, learner history and package exports unchanged.
+
+Before writing questions, call `get_question_reviews` with `target_id` or `collection`. Read the batch notes and individual findings for successful designs, recurring mistakes and coverage gaps. Before editing, also query `question_ids` alone so earlier targets are included. Check whether a problem still applies by comparing `revision` with `current_revision` (null for withdrawn questions).
+
+Filters intersect. A topic matches the targets on the reviewed revision. Results group matching findings by review with the newest reviews first. Use `review_id` alone to retrieve a full batch. Page by increasing `offset` by `limit` (1–100, default 100) until fewer findings are returned. Count individual findings across groups. Only authors can submit or retrieve reviews.
 
 ## External tutoring and agent parity
 

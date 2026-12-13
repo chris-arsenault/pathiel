@@ -11,5 +11,6 @@ pub mod guide;
 pub mod lambda_api;
 pub mod learner;
 pub mod mcp;
+mod question_reviews;
 pub mod widget_compiler;
 pub mod widget_sdk_v1;
