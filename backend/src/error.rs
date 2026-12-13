@@ -10,6 +10,8 @@ pub enum Error {
     #[error("{0}")]
     Invalid(String),
     #[error("{0}")]
+    PayloadTooLarge(String),
+    #[error("{0}")]
     Missing(String),
     #[error("{0}")]
     Conflict(String),
@@ -56,6 +58,7 @@ impl Error {
     pub fn status_and_message(&self) -> (StatusCode, String) {
         match self {
             Self::Invalid(s) => (StatusCode::BAD_REQUEST, s.clone()),
+            Self::PayloadTooLarge(s) => (StatusCode::PAYLOAD_TOO_LARGE, s.clone()),
             Self::UnknownReferences { .. } | Self::WidgetCompile { .. } => {
                 (StatusCode::BAD_REQUEST, self.to_string())
             }
@@ -130,6 +133,11 @@ impl Error {
                 "code": "invalid_input",
                 "error": message,
                 "next_action": "Call guide(topic='authoring') or guide(topic='assessments') for exact field requirements."
+            }),
+            Self::PayloadTooLarge(_) => json!({
+                "code": "payload_too_large",
+                "error": message,
+                "next_action": "Split large batch_save calls into smaller batches (for example, a few lessons or widgets per call)."
             }),
             Self::Missing(_) => json!({
                 "code": "not_found",

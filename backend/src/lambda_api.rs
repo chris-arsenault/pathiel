@@ -13,6 +13,11 @@ use lambda_http::{
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+/// Maximum accepted request body size on the Lambda boundary (768 KiB).
+/// Leaves headroom for headers and JSON escaping within ALB's 1 MiB Lambda
+/// request envelope while supporting bulk authoring and widget source payloads.
+pub const MAX_REQUEST_BODY_BYTES: usize = 768 * 1024;
+
 #[derive(Clone)]
 pub struct LambdaState {
     pub app: Application,
@@ -120,6 +125,12 @@ fn parse_body<T: DeserializeOwned>(body: &Body) -> Result<T> {
         Body::Text(text) => text.as_bytes(),
         Body::Binary(bytes) => bytes.as_slice(),
     };
+    if bytes.len() > MAX_REQUEST_BODY_BYTES {
+        return Err(Error::PayloadTooLarge(format!(
+            "request body is {} bytes; maximum allowed is {MAX_REQUEST_BODY_BYTES} bytes",
+            bytes.len()
+        )));
+    }
     serde_json::from_slice(bytes).map_err(|e| Error::Invalid(format!("invalid JSON body: {e}")))
 }
 
@@ -265,4 +276,25 @@ pub async fn handle_request(
         &state.allowed_origin,
         json!({ "error": "not found" }),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_body_enforces_request_size_limit() {
+        let ok_body = Body::Text(format!(r#"{{"text":"{}"}}"#, "a".repeat(32 * 1024)));
+        let parsed: Value = parse_body(&ok_body).expect("32 KiB payload should parse");
+        assert_eq!(parsed["text"].as_str().map(str::len), Some(32 * 1024));
+
+        let oversized = Body::Text(format!(
+            r#"{{"text":"{}"}}"#,
+            "a".repeat(MAX_REQUEST_BODY_BYTES)
+        ));
+        let err = parse_body::<Value>(&oversized).expect_err("oversized payload must fail");
+        let (status, _) = err.status_and_message();
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(err.recovery_payload()["code"], "payload_too_large");
+    }
 }
