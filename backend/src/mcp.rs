@@ -122,14 +122,14 @@ fn orientation_and_reading_tools() -> Vec<Value> {
     vec![
         tool(
             "orient",
-            "Get immediate workspace context: active learning paths and next topic, recent sessions, review gaps, pending rubric evaluations, and open notes/questions/gotchas.",
+            "Skip this tool for blind question review. Get immediate workspace context: active learning paths and next topic, recent sessions, review gaps, pending rubric evaluations, and open notes/questions/gotchas.",
             json!({}),
             &[],
             true,
         ),
         tool(
             "guide",
-            "Read just-in-time documentation for Pathiel workflows and contracts. Omit topic for index, or pass: overview, authoring, curriculum, assessments, evidence, links_and_markdown.",
+            "Read just-in-time documentation for Pathiel workflows and contracts. Omit topic for index, or pass: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown. For blind review, call this first with topic='blind_review'.",
             json!({ "topic": string() }),
             &[],
             true,
@@ -163,7 +163,7 @@ fn authoring_tools() -> Vec<Value> {
     vec![
         tool(
             "read_questions",
-            "Read published questions without creating an attempt. Pass question_ids in order, or collection with optional target_id and offset (100 per page). For blind review, answers and explanations are hidden by default. Set include_choices=false for prompts first. Only request include_answers=true when ready to inspect keys, feedback and targets.",
+            "Read published questions without creating an attempt. Pass question_ids in order, or collection with optional target_id and offset (100 per page). Set include_answers=true to inspect keys, explanations and targets. For blind review, first follow guide(topic='blind_review'). Start with include_choices=false and keep answers hidden until independent findings for the entire bank are recorded.",
             json!({
                 "question_ids":{"type":"array","items":string(),"minItems":1,"maxItems":100,"uniqueItems":true},
                 "collection":string(), "target_id":string(), "offset":{"type":"integer","minimum":0},
@@ -417,7 +417,7 @@ fn assessment_tools() -> Vec<Value> {
         ),
         tool(
             "start_review",
-            "Start a targeted revision-pinned review attempt from explicit question_ids, target_ids, or the learner's active review gaps.",
+            "Start a learner review attempt from explicit question_ids, target_ids or active review gaps. For blind question validation use guide(topic='blind_review') instead.",
             json!({
                 "title": string(),
                 "target_ids": string_array(),
@@ -613,7 +613,7 @@ fn initialize_result(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": { "name": "pathiel", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Pathiel is the learner's persistent knowledge library and understanding store. Start with orient() for live workspace context, and call guide(topic) on demand for authoring, curriculum, assessment, or evidence contracts. Edit by ID with only changed fields. Supplied lists replace whole lists. Revision guards are optional. Record only observed learner performance."
+        "instructions": "Pathiel is the learner's persistent knowledge library and understanding store. For a blind review of questions or a question bank, call guide(topic='blind_review') first and follow it instead of orient(). Otherwise start with orient() for live workspace context and call guide(topic) on demand for authoring, curriculum, assessment, or evidence contracts. Edit by ID with only changed fields. Supplied lists replace whole lists. Revision guards are optional. Record only observed learner performance."
     })
 }
 

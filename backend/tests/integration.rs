@@ -1689,6 +1689,56 @@ async fn invalid_attributes_and_draw_filters_reject_the_batch_without_changing_q
 }
 
 #[tokio::test]
+async fn blind_review_is_discoverable_before_loading_learner_context() {
+    let (_container, state) = seeded_state().await;
+    let (_, init) = http_json(
+        &state,
+        "POST",
+        "/mcp",
+        Some("alice"),
+        Some(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})),
+    )
+    .await;
+    let instructions = init["result"]["instructions"].as_str().unwrap();
+    assert!(
+        instructions
+            .split("orient()")
+            .next()
+            .unwrap()
+            .contains("guide(topic='blind_review')")
+    );
+
+    let review = mcp_result(&state, "guide", json!({"topic":"blind_review"})).await;
+    let steps = review["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step.as_str().unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let assessments = mcp_result(&state, "guide", json!({"topic":"assessments"})).await;
+    assert_eq!(assessments["blind_review"], steps);
+    let mut remaining = steps.as_str();
+    for milestone in [
+        "fresh conversation",
+        "include_choices=false",
+        "cover-the-options",
+        "independent answer",
+        "include_choices=true",
+        "exactly one answer",
+        "entire bank before requesting any keys",
+        "include_answers=true",
+        "Investigate disagreements",
+        "majority vote",
+    ] {
+        remaining = remaining
+            .split_once(milestone)
+            .unwrap_or_else(|| panic!("missing or out of order: {milestone}"))
+            .1;
+    }
+}
+
+#[tokio::test]
 async fn authors_can_read_questions_blind_then_compare_keys_without_a_learner_attempt() {
     let (_container, state) = seeded_state().await;
     let bank = json!({"collection":"deep-learning","target_id":"dl:opt","include_choices":false});

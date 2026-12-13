@@ -166,6 +166,8 @@ Authors switch between **Learner** and **Author** in the sidebar using the same 
 
 The same MCP connection supports both tasks. Ordinary `read`, search and attempts keep their existing redaction rules. Authors can use `read_questions` over MCP or HTTP to review questions without creating attempts or learner evidence.
 
+To request an independent review, start a fresh conversation with the same author account and say **“Blind review the [topic] question bank.”** MCP directs the reviewer to `guide(topic="blind_review")` before opening learner context. The guide also appears in `guide(topic="assessments")`.
+
 | Review step | Example arguments to `read_questions` |
 |---|---|
 | Solve independently before seeing choices | `{"collection":"example","target_id":"example:topic","include_choices":false}` |
@@ -174,7 +176,7 @@ The same MCP connection supports both tasks. Ordinary `read`, search and attempt
 
 Send up to 100 distinct published question IDs in order, or a collection with optional target ID and zero-based offset for pages of 100. Each result includes its ID and revision. Check that revisions still match before comparing. Visibility applies to this call only.
 
-For a blind review, use a fresh conversation without the author's solutions. Record independent answers, assumptions and checks before requesting keys. Examine every choice, flag ambiguity, and investigate disagreements. Compare coverage by capability and report accept, revise or reject with evidence. The reviewer controls when to request answers. Pathiel saves no review state.
+Apply the cover-the-options test to every prompt before reading choices. Record each independent answer, supporting justification, assumptions and verification results. Then check every option and report whether exactly one, none or several are defensible. Commit the entire bank's findings in the review conversation or a private local file before requesting any keys. Preserve the original record and investigate disagreements with independent evidence. Never decide by majority vote. Report accept, revise or reject with reasons and summarize capability coverage. The reviewer controls disclosure. Pathiel saves no review state.
 
 ## External tutoring and agent parity
 
