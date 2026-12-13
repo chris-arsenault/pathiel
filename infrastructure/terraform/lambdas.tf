@@ -67,14 +67,51 @@ module "api" {
             { name = "token_use", values = ["access"] },
           ]
         },
-        # Appended so existing index-keyed rules (0..2) keep their priorities; ALB evaluates 477 before 478/481.
-        {
-          priority      = 477
-          paths         = ["/api/public/*"]
-          methods       = ["GET", "POST", "HEAD"]
-          authenticated = false
-        },
       ]
     }
+  }
+}
+
+data "aws_lb_target_group" "pathiel_api" {
+  name       = "${local.prefix}-pathiel-api-tg"
+  depends_on = [module.api]
+}
+
+# Drop the duplicate state address left by a failed route index shift without
+# deleting the live /mcp listener rule (which remains managed at pathiel-api-2).
+removed {
+  from = module.api.aws_lb_listener_rule.this["pathiel-api-3"]
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+# Unauthenticated public API route (evaluated at priority 477, ahead of /api/* at 478/481).
+resource "aws_lb_listener_rule" "api_public" {
+  listener_arn = module.ctx.alb.listener_arn
+  priority     = 477
+
+  condition {
+    host_header {
+      values = [local.api_hostname]
+    }
+  }
+
+  condition {
+    path_pattern {
+      values = ["/api/public/*"]
+    }
+  }
+
+  condition {
+    http_request_method {
+      values = ["GET", "POST", "HEAD"]
+    }
+  }
+
+  action {
+    type             = "forward"
+    target_group_arn = data.aws_lb_target_group.pathiel_api.arn
   }
 }
