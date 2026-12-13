@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { RotateCcw } from "lucide-react";
+import { LogIn, RotateCcw } from "lucide-react";
 import { attemptHref, itemHref, operation } from "./api";
 import { useAction, useLoad, useParamSetter } from "./hooks";
 import {
@@ -16,6 +16,7 @@ import {
 import { useCrumbs } from "./crumbs";
 import { NoteItem } from "./Annotations";
 import { EvidenceLog } from "./EvidenceLog";
+import { useSession } from "./sessionContext";
 import { UnderstandingCard } from "./understanding";
 import { groupByTarget, useObjectiveTexts } from "./understandingData";
 import type { AttemptDetail, OrientData, Profile } from "./types";
@@ -120,8 +121,7 @@ function AllUnderstanding({ profile }: { profile: Profile }) {
   );
 }
 
-export function ReviewPage() {
-  useCrumbs();
+function AuthenticatedReview() {
   const [params] = useSearchParams();
   const setView = useParamSetter("view", "review");
   const view = (params.get("view") as View | null) ?? "review";
@@ -170,4 +170,26 @@ export function ReviewPage() {
       {view === "evidence" && <EvidenceLog evidence={profile.evidence} onChanged={state.reload} />}
     </div>
   );
+}
+
+export function ReviewPage() {
+  useCrumbs();
+  const session = useSession();
+  if (session.isAnonymous) {
+    return (
+      <div className="page">
+        <PageHeader title="Review" />
+        <Empty
+          action={
+            <button type="button" className="btn btn-primary" onClick={session.signIn}>
+              <LogIn size={15} /> Sign in
+            </button>
+          }
+        >
+          Sign in to track understanding, knowledge gaps, and targeted review sessions.
+        </Empty>
+      </div>
+    );
+  }
+  return <AuthenticatedReview />;
 }

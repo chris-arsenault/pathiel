@@ -14,8 +14,9 @@ locals {
   }
 
   common_env = merge(local.db_env, {
-    API_BASE_URL = "https://${local.api_hostname}"
-    APP_BASE_URL = "https://${local.frontend_hostname}"
-    RUST_LOG     = "pathiel=info"
+    API_BASE_URL  = "https://${local.api_hostname}"
+    APP_BASE_URL  = "https://${local.frontend_hostname}"
+    OWNER_SUBJECT = nonsensitive(data.aws_ssm_parameter.owner_subject.value)
+    RUST_LOG      = "pathiel=info"
   })
 }

@@ -40,6 +40,12 @@ module "api" {
       binary = "${path.module}/../../backend/target/lambda/pathiel-api/bootstrap"
       routes = [
         {
+          priority      = 477
+          paths         = ["/api/public/*"]
+          methods       = ["GET", "POST", "HEAD"]
+          authenticated = false
+        },
+        {
           priority      = 480
           paths         = ["/health"]
           methods       = ["GET", "HEAD"]

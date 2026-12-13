@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, LogIn } from "lucide-react";
 import { attemptHref, itemHref, operation, pathHref } from "./api";
 import { useLoad } from "./hooks";
 import {
@@ -15,6 +15,7 @@ import {
 import { useCrumbs } from "./crumbs";
 import { sourceLabel, useLibrary, weakestState, type UnderstandingState } from "./library";
 import { ProgressMeter } from "./Progress";
+import { useSession } from "./sessionContext";
 import type { Activity, Artifact, OrientData, OrientPath, Understanding } from "./types";
 
 function ContinueCard({ path }: { path: OrientPath }) {
@@ -43,7 +44,7 @@ function ContinueCard({ path }: { path: OrientPath }) {
   );
 }
 
-function PathRow({ path }: { path: OrientPath }) {
+function PathRow({ path, anonymous }: { path: OrientPath; anonymous: boolean }) {
   return (
     <li className="row">
       <KindIcon kind="path" />
@@ -51,9 +52,19 @@ function PathRow({ path }: { path: OrientPath }) {
         <Link className="row-title" to={pathHref(path.id)}>
           {path.title}
         </Link>
-        {path.next_topic && <span className="row-sub">Next: {path.next_topic.title}</span>}
+        {path.next_topic && (
+          <span className="row-sub">
+            {anonymous ? "Starts with" : "Next"}: {path.next_topic.title}
+          </span>
+        )}
       </div>
-      <ProgressMeter done={path.completed_topics} total={path.total_topics} />
+      {anonymous ? (
+        <span className="row-meta">
+          {path.total_topics} {path.total_topics === 1 ? "topic" : "topics"}
+        </span>
+      ) : (
+        <ProgressMeter done={path.completed_topics} total={path.total_topics} />
+      )}
     </li>
   );
 }
@@ -172,9 +183,27 @@ function SessionsList({ data }: { data: OrientData }) {
   );
 }
 
+function GuestAside({ onSignIn }: { onSignIn: () => void }) {
+  return (
+    <Section title="Personal workspace">
+      <Empty
+        action={
+          <button type="button" className="btn btn-primary btn-sm" onClick={onSignIn}>
+            <LogIn size={14} /> Sign in
+          </button>
+        }
+      >
+        Browse the library and practice quizzes locally as a guest. Sign in to track progress, keep
+        notes, and connect Claude or ChatGPT via MCP.
+      </Empty>
+    </Section>
+  );
+}
+
 export function OverviewPage() {
   useCrumbs();
-  const state = useLoad(() => operation<OrientData>("orient"), "overview");
+  const session = useSession();
+  const state = useLoad(() => operation<OrientData>("orient"), `overview:${session.role}`);
   if (state.loading) {
     return <Loading />;
   }
@@ -201,31 +230,41 @@ export function OverviewPage() {
             {data.paths.length > 0 ? (
               <ul className="list">
                 {data.paths.map((p) => (
-                  <PathRow key={p.id} path={p} />
+                  <PathRow key={p.id} path={p} anonymous={session.isAnonymous} />
                 ))}
               </ul>
             ) : (
-              <Empty action={<Link to="/authoring">Open authoring</Link>}>
-                No learning paths yet. Create one or import a collection.
+              <Empty
+                action={session.canAuthor ? <Link to="/authoring">Open authoring</Link> : undefined}
+              >
+                {session.canAuthor
+                  ? "No learning paths yet. Create one or import a collection."
+                  : "No learning paths published yet."}
               </Empty>
             )}
           </Section>
-          <RecentlyOpened activity={data.recent_activity} />
+          {session.isAuthenticated && <RecentlyOpened activity={data.recent_activity} />}
         </div>
         <div className="column-side">
-          <Section
-            title="Needs attention"
-            actions={
-              <Link className="text-link" to="/review">
-                Review
-              </Link>
-            }
-          >
-            <AttentionList data={data} />
-          </Section>
-          <Section title="Tutor sessions">
-            <SessionsList data={data} />
-          </Section>
+          {session.isAnonymous ? (
+            <GuestAside onSignIn={session.signIn} />
+          ) : (
+            <>
+              <Section
+                title="Needs attention"
+                actions={
+                  <Link className="text-link" to="/review">
+                    Review
+                  </Link>
+                }
+              >
+                <AttentionList data={data} />
+              </Section>
+              <Section title="Tutor sessions">
+                <SessionsList data={data} />
+              </Section>
+            </>
+          )}
         </div>
       </div>
     </div>

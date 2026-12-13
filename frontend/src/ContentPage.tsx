@@ -11,6 +11,8 @@ import { ContentAside } from "./ContentAside";
 import { ContentHeader, type StudyMark } from "./ContentHeader";
 import { Sources } from "./ContentResources";
 import { Checks, Materials, Objectives, PathPosition } from "./ContentSections";
+import { startLocalAssessment } from "./localPractice";
+import { useSession } from "./sessionContext";
 import type {
   AttemptDetail,
   Context,
@@ -34,15 +36,20 @@ function provenanceText(revision: number, p?: RevisionProvenance): string {
 function StartAssessment({ id, mode }: { id: string; mode: string }) {
   const nav = useNavigate();
   const action = useAction();
+  const session = useSession();
   const start = () =>
     action.run(
-      () => operation<AttemptDetail>("start_assessment", { id }),
+      () =>
+        session.isAnonymous
+          ? startLocalAssessment(id)
+          : operation<AttemptDetail>("start_assessment", { id }),
       (d) => nav(attemptHref(d.attempt.id))
     );
   return (
     <div className="doc-section">
       <button type="button" className="btn btn-primary" disabled={action.pending} onClick={start}>
-        Start {mode} <ArrowRight size={15} />
+        {session.isAnonymous ? `Practice ${mode} locally` : `Start ${mode}`}{" "}
+        <ArrowRight size={15} />
       </button>
       <ErrorMessage error={action.error} />
     </div>
@@ -129,13 +136,19 @@ function Reading({ ctx, path }: { ctx: Context; path: PathDetail | null }) {
 }
 
 /** Record opening the item once, and mark it studied, skipped or bookmarked on request. */
-function useStudyMarks(id: string, pathId: string | null, reload: () => void) {
+function useStudyMarks(id: string, pathId: string | null, reload: () => void, enabled: boolean) {
   const action = useAction();
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     operation("record_activity", { id, event: "opened", path_id: pathId }).catch(() => undefined);
-  }, [id, pathId]);
+  }, [enabled, id, pathId]);
   const mark = useCallback(
     (event: StudyMark) => {
+      if (!enabled) {
+        return;
+      }
       action.run(
         () => operation("record_activity", { id, event, path_id: pathId }),
         () => {
@@ -144,7 +157,7 @@ function useStudyMarks(id: string, pathId: string | null, reload: () => void) {
         }
       );
     },
-    [action, id, pathId, reload]
+    [action, enabled, id, pathId, reload]
   );
   return { mark, pending: action.pending, error: action.error };
 }
@@ -152,13 +165,14 @@ function useStudyMarks(id: string, pathId: string | null, reload: () => void) {
 export function ContentPage() {
   const { id = "" } = useParams();
   const [params] = useSearchParams();
+  const session = useSession();
   const pathId = params.get("path");
   const state = useLoad(
     () => operation<Context>("read", { id, include_personal: true }),
-    `context:${id}`
+    `context:${id}:${session.role}`
   );
   const path = usePathContext(pathId).data ?? null;
-  const study = useStudyMarks(id, pathId, state.reload);
+  const study = useStudyMarks(id, pathId, state.reload, session.isAuthenticated);
   useCrumbs(...itemCrumbs(state.data?.content.document, path));
 
   if (state.loading) {

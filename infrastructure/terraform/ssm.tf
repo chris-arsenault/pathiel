@@ -25,3 +25,8 @@ data "aws_ssm_parameter" "key_issuer" {
 data "aws_ssm_parameter" "key_jwks" {
   name = "/ahara-auth/key-jwks"
 }
+
+# Platform owner subject: always holds the Author role in Pathiel.
+data "aws_ssm_parameter" "owner_subject" {
+  name = "/ahara/cognito/owner-subject"
+}

@@ -1,6 +1,6 @@
 use crate::{
     application::Application,
-    auth,
+    auth::{self, Actor},
     domain::{Package, RevisionProvenance},
     error::{Error, Result},
     mcp::{self, MCP_PROTOCOL_VERSION, McpHttpReply},
@@ -153,11 +153,15 @@ async fn handle_mcp(request: Request, state: &LambdaState) -> Response<Body> {
             let Ok(user) = require_user(&request) else {
                 return mcp_unauthorized(state);
             };
+            let actor = match state.app.resolve_actor(&user.sub).await {
+                Ok(actor) => actor,
+                Err(err) => return error_response(err, &state.allowed_origin),
+            };
             let payload: Value = match parse_body(request.body()) {
                 Ok(v) => v,
                 Err(err) => return error_response(err, &state.allowed_origin),
             };
-            match mcp::handle_request(&state.app, &user.sub, payload).await {
+            match mcp::handle_request(&state.app, &actor, payload).await {
                 McpHttpReply::Accepted => {
                     empty_response(StatusCode::ACCEPTED, &state.allowed_origin)
                 }
@@ -170,8 +174,29 @@ async fn handle_mcp(request: Request, state: &LambdaState) -> Response<Body> {
     }
 }
 
+/// Unauthenticated public API boundary. Intentionally ignores any Authorization header so
+/// a spoofed token sent to an unauthenticated ALB route can never elevate privileges.
+async fn handle_public_api(request: &Request, state: &LambdaState) -> Result<Value> {
+    let method = request.method().as_str();
+    let path = request.uri().path();
+    let actor = Actor::anonymous();
+
+    if method == "GET" && path == "/api/public/packages" {
+        return state.app.store.packages().await;
+    }
+    if method == "POST"
+        && let Some(raw_op) = path.strip_prefix("/api/public/operations/")
+    {
+        let op = decode_path_segment(raw_op)?;
+        let args: Value = parse_body(request.body())?;
+        return state.app.execute(&actor, &op, args).await;
+    }
+    Err(Error::Missing(format!("unknown route {method} {path}")))
+}
+
 async fn handle_api(request: &Request, state: &LambdaState) -> Result<Value> {
     let user = require_user(request)?;
+    let actor = state.app.resolve_actor(&user.sub).await?;
     let method = request.method().as_str();
     let path = request.uri().path();
 
@@ -179,13 +204,15 @@ async fn handle_api(request: &Request, state: &LambdaState) -> Result<Value> {
         return state.app.store.packages().await;
     }
     if method == "POST" && path == "/api/packages/import" {
+        let author = actor.require_author()?;
         let pkg: Package = parse_body(request.body())?;
-        let prov = RevisionProvenance::authoring(&user.sub, "web_import");
+        let prov = RevisionProvenance::authoring(author, "web_import");
         return state.app.store.import_with_provenance(pkg, &prov).await;
     }
     if method == "GET"
         && let Some(raw_id) = path.strip_prefix("/api/packages/")
     {
+        actor.require_author()?;
         let id = decode_path_segment(raw_id)?;
         let pkg = state.app.store.export(&id).await?;
         return Ok(serde_json::to_value(pkg)?);
@@ -195,7 +222,7 @@ async fn handle_api(request: &Request, state: &LambdaState) -> Result<Value> {
     {
         let op = decode_path_segment(raw_op)?;
         let args: Value = parse_body(request.body())?;
-        return state.app.execute(&user.sub, &op, args).await;
+        return state.app.execute(&actor, &op, args).await;
     }
     Err(Error::Missing(format!("unknown route {method} {path}")))
 }
@@ -216,6 +243,12 @@ pub async fn handle_request(
     }
     if path == "/mcp" {
         return Ok(handle_mcp(request, state).await);
+    }
+    if path.starts_with("/api/public/") {
+        return Ok(match handle_public_api(&request, state).await {
+            Ok(val) => json_response(StatusCode::OK, &state.allowed_origin, val),
+            Err(err) => error_response(err, &state.allowed_origin),
+        });
     }
     if path.starts_with("/api/") {
         let val = match handle_api(&request, state).await {

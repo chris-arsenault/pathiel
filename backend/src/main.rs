@@ -7,6 +7,7 @@ use axum::{
 };
 use pathiel::{
     application::Application,
+    auth::{Actor, Role},
     content::Store,
     db,
     domain::{Package, RevisionProvenance},
@@ -22,7 +23,7 @@ use std::{
 #[derive(Clone)]
 struct LocalState {
     app: Application,
-    learner: String,
+    actor: Actor,
 }
 
 // Protect the unauthenticated local dev server from browser cross-origin requests and DNS rebinding.
@@ -53,7 +54,19 @@ async fn operation(
     Json(args): Json<Value>,
 ) -> Result<Json<Value>> {
     local_request(&headers)?;
-    Ok(Json(state.app.execute(&state.learner, &op, args).await?))
+    Ok(Json(state.app.execute(&state.actor, &op, args).await?))
+}
+
+async fn public_operation(
+    State(state): State<LocalState>,
+    headers: HeaderMap,
+    Path(op): Path<String>,
+    Json(args): Json<Value>,
+) -> Result<Json<Value>> {
+    local_request(&headers)?;
+    Ok(Json(
+        state.app.execute(&Actor::anonymous(), &op, args).await?,
+    ))
 }
 
 async fn import(
@@ -62,7 +75,8 @@ async fn import(
     Json(pkg): Json<Package>,
 ) -> Result<Json<Value>> {
     local_request(&headers)?;
-    let prov = RevisionProvenance::authoring(&state.learner, "web_import");
+    let author = state.actor.require_author()?;
+    let prov = RevisionProvenance::authoring(author, "web_import");
     Ok(Json(
         state.app.store.import_with_provenance(pkg, &prov).await?,
     ))
@@ -74,6 +88,7 @@ async fn export(
     Path(id): Path<String>,
 ) -> Result<Json<Package>> {
     local_request(&headers)?;
+    state.actor.require_author()?;
     Ok(Json(state.app.store.export(&id).await?))
 }
 
@@ -101,7 +116,7 @@ async fn mcp_http(
     if let Err(err) = local_request(&headers) {
         return err.into_response();
     }
-    match mcp::handle_request(&state.app, &state.learner, req).await {
+    match mcp::handle_request(&state.app, &state.actor, req).await {
         McpHttpReply::Accepted => StatusCode::ACCEPTED.into_response(),
         McpHttpReply::Json(val) => Json(val).into_response(),
     }
@@ -111,16 +126,29 @@ async fn health() -> Json<Value> {
     Json(json!({ "status": "ok", "runtime": "local-only" }))
 }
 
+fn local_actor() -> Actor {
+    let learner = env::var("PATHIEL_LOCAL_LEARNER").unwrap_or_else(|_| "local-owner".into());
+    match env::var("PATHIEL_LOCAL_ROLE").as_deref() {
+        Ok("anonymous") => Actor::anonymous(),
+        Ok("learner") => Actor::authenticated(learner, Role::Learner),
+        _ => Actor::authenticated(learner, Role::Author),
+    }
+}
+
 async fn serve(
     app: Application,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let learner = env::var("PATHIEL_LOCAL_LEARNER").unwrap_or_else(|_| "local-owner".into());
     let port = env::var("PATHIEL_PORT")
         .unwrap_or_else(|_| "8080".into())
         .parse::<u16>()?;
-    let state = LocalState { app, learner };
+    let state = LocalState {
+        app,
+        actor: local_actor(),
+    };
     let router = Router::new()
         .route("/health", get(health))
+        .route("/api/public/operations/{op}", post(public_operation))
+        .route("/api/public/packages", get(packages))
         .route("/api/operations/{op}", post(operation))
         .route("/api/packages", get(packages))
         .route("/api/packages/import", post(import))
@@ -150,9 +178,8 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error + Send + Sy
 
     let pool = db::connect_from_env().await?;
     db::run_migrations(&pool).await?;
-    let app = Application {
-        store: Store { pool },
-    };
+    let owner_subject = env::var("OWNER_SUBJECT").ok();
+    let app = Application::new(Store { pool }, owner_subject);
 
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
@@ -166,6 +193,23 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error + Send + Sy
             println!(
                 "{}",
                 serde_json::to_string_pretty(&app.store.export(&id).await?)?
+            );
+        }
+        Some("grant-author") => {
+            let subject = args.next().ok_or("subject required")?;
+            app.store.grant_author(&subject, Some("cli")).await?;
+            println!("granted author role to {subject}");
+        }
+        Some("revoke-author") => {
+            let subject = args.next().ok_or("subject required")?;
+            let removed = app.store.revoke_author(&subject).await?;
+            println!(
+                "{}",
+                if removed {
+                    format!("revoked author role from {subject}")
+                } else {
+                    format!("{subject} did not hold an author grant")
+                }
             );
         }
         Some("serve") | None => serve(app).await?,

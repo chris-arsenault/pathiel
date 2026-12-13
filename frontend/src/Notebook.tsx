@@ -1,12 +1,13 @@
 import { useCallback, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Plus, Search } from "lucide-react";
+import { LogIn, Plus, Search } from "lucide-react";
 import { operation } from "./api";
 import { useLoad, useParamSetter } from "./hooks";
 import { Empty, ErrorMessage, Loading, PageHeader, Segmented } from "./components";
 import { useCrumbs } from "./crumbs";
 import { NoteComposer, NoteItem } from "./Annotations";
 import { NOTE_KIND_LABEL } from "./library";
+import { useSession } from "./sessionContext";
 import { SessionsTimeline } from "./SessionsPanel";
 import type { Artifact, ArtifactKind, ArtifactStatus, SessionSummary } from "./types";
 
@@ -100,8 +101,7 @@ function NotesView({ notes, onReload }: { notes: Artifact[]; onReload: () => voi
   );
 }
 
-export function NotebookPage() {
-  useCrumbs();
+function AuthenticatedNotebook() {
   const [params] = useSearchParams();
   const setView = useParamSetter("view", "notes");
   const view = params.get("view") === "sessions" ? "sessions" : "notes";
@@ -143,4 +143,26 @@ export function NotebookPage() {
         ))}
     </div>
   );
+}
+
+export function NotebookPage() {
+  useCrumbs();
+  const session = useSession();
+  if (session.isAnonymous) {
+    return (
+      <div className="page">
+        <PageHeader title="Notebook" />
+        <Empty
+          action={
+            <button type="button" className="btn btn-primary" onClick={session.signIn}>
+              <LogIn size={15} /> Sign in
+            </button>
+          }
+        >
+          Sign in to keep personal notes, gotchas, open questions, and tutor session logs.
+        </Empty>
+      </div>
+    );
+  }
+  return <AuthenticatedNotebook />;
 }

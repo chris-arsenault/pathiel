@@ -6,8 +6,15 @@ import { useAction, useLoad } from "./hooks";
 import { DateText, Empty, ErrorMessage, Loading, PageHeader } from "./components";
 import { useCrumbs } from "./crumbs";
 import { Markdown } from "./MarkdownView";
-import { AnswerFeedback, DiagnosticSummary } from "./AssessmentFeedback";
+import { AnswerFeedback, DiagnosticSummary, LocalAttemptBanner } from "./AssessmentFeedback";
 import { MODE_LABEL, verdict } from "./library";
+import {
+  getLocalAttempt,
+  isLocalAttemptId,
+  recordLocalAnswer,
+  submitLocalAssessment,
+} from "./localPractice";
+import { useSession } from "./sessionContext";
 import type { Answer, Attempt, AttemptDetail, AttemptQuestion } from "./types";
 
 const QUESTION_KIND: Record<string, string> = {
@@ -211,14 +218,16 @@ function QuestionWorkspace({
   const save = useCallback(() => {
     action.run(
       () =>
-        operation<AttemptDetail>("record_answer", {
-          attempt_id: attempt.id,
-          question_id: q.question.id,
-          answer: value,
-        }),
+        attempt.local || isLocalAttemptId(attempt.id)
+          ? recordLocalAnswer(attempt.id, q.question.id, value)
+          : operation<AttemptDetail>("record_answer", {
+              attempt_id: attempt.id,
+              question_id: q.question.id,
+              answer: value,
+            }),
       onUpdated
     );
-  }, [action, attempt.id, onUpdated, q.question.id, value]);
+  }, [action, attempt.id, attempt.local, onUpdated, q.question.id, value]);
 
   return (
     <section className="question" aria-labelledby="question-title">
@@ -249,7 +258,13 @@ function QuestionWorkspace({
         <span className="grow" />
         <Stepper index={index} count={count} onMove={onMove} />
       </div>
-      <AnswerFeedback q={q} attemptId={attempt.id} submitted={f.submitted} onUpdated={onUpdated} />
+      <AnswerFeedback
+        q={q}
+        attemptId={attempt.id}
+        local={Boolean(attempt.local || isLocalAttemptId(attempt.id))}
+        submitted={f.submitted}
+        onUpdated={onUpdated}
+      />
     </section>
   );
 }
@@ -322,12 +337,22 @@ function useStepper(count: number) {
   return { index, setIndex, move };
 }
 
+function loadAttempt(id: string): Promise<AttemptDetail> {
+  if (!isLocalAttemptId(id)) {
+    return operation<AttemptDetail>("get_attempt", { attempt_id: id });
+  }
+  const found = getLocalAttempt(id);
+  if (!found) {
+    return Promise.reject(new Error("This local practice attempt isn’t in this browser."));
+  }
+  return Promise.resolve(found);
+}
+
 export function AttemptPage() {
   const { id = "" } = useParams();
-  const state = useLoad(
-    () => operation<AttemptDetail>("get_attempt", { attempt_id: id }),
-    `attempt:${id}`
-  );
+  const session = useSession();
+  const local = isLocalAttemptId(id);
+  const state = useLoad(() => loadAttempt(id), `attempt:${id}`);
   const title = attemptTitle(state.data);
   useCrumbs({ label: "Assessments", to: "/assessments" }, state.data && { label: title });
   const count = state.data?.questions.length ?? 0;
@@ -335,10 +360,13 @@ export function AttemptPage() {
   const action = useAction();
   const submit = useCallback(() => {
     action.run(
-      () => operation<AttemptDetail>("submit_assessment", { attempt_id: id }),
+      () =>
+        local
+          ? submitLocalAssessment(id)
+          : operation<AttemptDetail>("submit_assessment", { attempt_id: id }),
       state.setData
     );
-  }, [action, id, state.setData]);
+  }, [action, id, local, state.setData]);
 
   if (state.loading) {
     return <Loading />;
@@ -356,6 +384,7 @@ export function AttemptPage() {
         meta={<AttemptMeta detail={detail} />}
         actions={<SubmitButton detail={detail} pending={action.pending} onSubmit={submit} />}
       />
+      <LocalAttemptBanner local={local} anonymous={session.isAnonymous} onSignIn={session.signIn} />
       <DiagnosticSummary detail={detail} />
       <ErrorMessage error={action.error} />
       <div className="attempt">

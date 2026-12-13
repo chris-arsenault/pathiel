@@ -16,10 +16,9 @@ async fn main() -> Result<(), Error> {
         .init();
 
     let pool = db::connect_from_env().await?;
+    let owner_subject = env::var("OWNER_SUBJECT").ok();
     let state = Arc::new(LambdaState {
-        app: Application {
-            store: Store { pool },
-        },
+        app: Application::new(Store { pool }, owner_subject),
         api_base_url: env::var("API_BASE_URL").unwrap_or_default(),
         allowed_origin: env::var("APP_BASE_URL").unwrap_or_else(|_| "*".into()),
     });

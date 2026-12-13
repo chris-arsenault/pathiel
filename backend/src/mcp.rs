@@ -2,7 +2,7 @@
 //! Operates at full parity with the web workspace: direct domain authoring, single-item and bulk writes,
 //! JIT orientation/guidance, and structured error recovery.
 
-use crate::application::Application;
+use crate::{application::Application, auth::Actor};
 use serde_json::{Value, json};
 
 pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
@@ -558,9 +558,33 @@ fn initialize_result(params: &Value) -> Value {
     })
 }
 
+const AUTHOR_ONLY_TOOLS: &[&str] = &[
+    "save_knowledge",
+    "save_resource",
+    "save_topic",
+    "save_path",
+    "save_question",
+    "save_assessment",
+    "batch_save",
+];
+
+fn tools_for_actor(actor: &Actor) -> Vec<Value> {
+    if actor.can_author() {
+        return tools();
+    }
+    tools()
+        .into_iter()
+        .filter(|t| {
+            t["name"]
+                .as_str()
+                .is_none_or(|name| !AUTHOR_ONLY_TOOLS.contains(&name))
+        })
+        .collect()
+}
+
 async fn handle_tool_call(
     app: &Application,
-    user: &str,
+    actor: &Actor,
     id: Value,
     params: &Value,
 ) -> McpHttpReply {
@@ -572,7 +596,7 @@ async fn handle_tool_call(
         .get("arguments")
         .cloned()
         .unwrap_or_else(|| json!({}));
-    let result = match app.execute(user, name, arguments).await {
+    let result = match app.execute(actor, name, arguments).await {
         Ok(value) => json!({
             "content": [{ "type": "text", "text": value.to_string() }],
             "structuredContent": { "result": value },
@@ -590,7 +614,7 @@ async fn handle_tool_call(
     McpHttpReply::Json(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
-pub async fn handle_request(app: &Application, user: &str, request: Value) -> McpHttpReply {
+pub async fn handle_request(app: &Application, actor: &Actor, request: Value) -> McpHttpReply {
     let id = request.get("id").cloned();
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
     let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
@@ -608,9 +632,9 @@ pub async fn handle_request(app: &Application, user: &str, request: Value) -> Mc
         ),
         "ping" => McpHttpReply::Json(json!({ "jsonrpc": "2.0", "id": id, "result": {} })),
         "tools/list" => McpHttpReply::Json(
-            json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": tools() } }),
+            json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": tools_for_actor(actor) } }),
         ),
-        "tools/call" => handle_tool_call(app, user, id, &params).await,
+        "tools/call" => handle_tool_call(app, actor, id, &params).await,
         _ => rpc_error(id, -32601, "Method not found"),
     }
 }
@@ -618,10 +642,12 @@ pub async fn handle_request(app: &Application, user: &str, request: Value) -> Mc
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::Role;
 
     #[test]
     fn tool_surface_is_domain_native_and_draft_free() {
-        let list = tools();
+        let author = Actor::authenticated("owner", Role::Author);
+        let list = tools_for_actor(&author);
         let names: Vec<&str> = list.iter().filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(names.len(), 27);
         let required = [
@@ -634,9 +660,9 @@ mod tests {
             "save_resource",
             "save_topic",
             "save_path",
-            "save_branch",
             "save_question",
             "save_assessment",
+            "save_branch",
             "batch_save",
             "record_activity",
             "record_session",
@@ -652,5 +678,20 @@ mod tests {
             "publish_draft",
         ];
         assert!(retired.iter().all(|name| !names.contains(name)));
+
+        let learner = Actor::authenticated("student", Role::Learner);
+        let learner_tools = tools_for_actor(&learner);
+        let learner_names: Vec<&str> = learner_tools
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        assert_eq!(learner_names.len(), 20);
+        assert!(
+            AUTHOR_ONLY_TOOLS
+                .iter()
+                .all(|name| !learner_names.contains(name))
+        );
+        assert!(learner_names.contains(&"save_note"));
+        assert!(learner_names.contains(&"start_assessment"));
     }
 }

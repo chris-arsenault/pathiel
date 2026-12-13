@@ -1,10 +1,11 @@
 import { Link } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { LogIn, Plus } from "lucide-react";
 import { useCloseThen, useToggle } from "./hooks";
 import { itemHref, pathHref } from "./api";
 import { DateText, KindIcon } from "./components";
 import { NoteComposer, NoteItem } from "./Annotations";
 import { DIMENSION_LABEL, OUTCOME_LABEL, sourceLabel } from "./library";
+import { useSession } from "./sessionContext";
 import type { Context, Evidence, TopicData } from "./types";
 
 type LinkItem = { id: string; title: string; kind: string };
@@ -123,6 +124,22 @@ function NotesGroup({ ctx, onReload }: { ctx: Context; onReload: () => void }) {
   );
 }
 
+function GuestNotesGroup({ onSignIn }: { onSignIn: () => void }) {
+  return (
+    <div className="margin-group personal">
+      <div className="margin-group-head">
+        <h3>Your notes</h3>
+      </div>
+      <p className="margin-empty">
+        Sign in to keep notes, gotchas, open questions, and study progress on this item.
+      </p>
+      <button type="button" className="btn btn-secondary btn-sm" onClick={onSignIn}>
+        <LogIn size={14} /> Sign in
+      </button>
+    </div>
+  );
+}
+
 export function ContentAside({
   ctx,
   topic,
@@ -132,11 +149,18 @@ export function ContentAside({
   topic: TopicData | null;
   onReload: () => void;
 }) {
+  const session = useSession();
   const { prerequisites, related, usedIn } = connections(ctx, topic);
   return (
     <aside className="margin" aria-label="Notes and connections">
-      <NotesGroup ctx={ctx} onReload={onReload} />
-      <EvidenceList evidence={ctx.profile.evidence} />
+      {session.isAnonymous ? (
+        <GuestNotesGroup onSignIn={session.signIn} />
+      ) : (
+        <>
+          <NotesGroup ctx={ctx} onReload={onReload} />
+          <EvidenceList evidence={ctx.profile.evidence} />
+        </>
+      )}
       <LinkList title="Prerequisites" items={prerequisites} />
       <LinkList title="Related" items={related} />
       <LinkList title="Used in" items={usedIn} />

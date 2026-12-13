@@ -35,13 +35,18 @@ import { AuthoringPage } from "./Authoring";
 import { Empty, ErrorMessage, Loading } from "./components";
 import { CrumbProvider } from "./CrumbProvider";
 import { useCrumbTrail } from "./crumbs";
-import { useAuth, type AuthState } from "./useAuth";
+import { SessionProvider } from "./SessionProvider";
+import { useSession } from "./sessionContext";
+import { useAuth } from "./useAuth";
 
-const NAV_ITEMS = [
+const PUBLIC_NAV = [
   { label: "Overview", to: "/", icon: LayoutDashboard },
   { label: "Learning paths", to: "/paths", icon: GitBranch },
   { label: "Knowledge", to: "/knowledge", icon: LibraryBig },
   { label: "Assessments", to: "/assessments", icon: ClipboardCheck },
+];
+
+const PERSONAL_NAV = [
   { label: "Notebook", to: "/notebook", icon: NotebookPen },
   { label: "Review", to: "/review", icon: RotateCcw },
 ];
@@ -49,16 +54,35 @@ const NAV_ITEMS = [
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   `nav-link ${isActive ? "active" : ""}`;
 
-function RailFooter({ auth, onSignOut }: { auth: AuthState; onSignOut: () => void }) {
-  const signedIn = auth.status === "signedIn";
+function RailFooter() {
+  const session = useSession();
+  if (session.isAnonymous) {
+    return (
+      <div className="rail-footer">
+        <span className="avatar" aria-hidden="true">
+          G
+        </span>
+        <span className="grow truncate">Guest</span>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={session.signIn}>
+          <LogIn size={14} /> Sign in
+        </button>
+      </div>
+    );
+  }
+  const signedIn = session.status === "signedIn";
   return (
     <div className="rail-footer">
       <span className="avatar" aria-hidden="true">
-        {signedIn ? auth.username.slice(0, 1).toUpperCase() : "L"}
+        {signedIn ? session.username.slice(0, 1).toUpperCase() : "L"}
       </span>
-      <span className="grow truncate">{signedIn ? auth.username : "Local workspace"}</span>
+      <span className="grow truncate">{signedIn ? session.username : "Local workspace"}</span>
       {signedIn && (
-        <button type="button" className="icon-button" aria-label="Sign out" onClick={onSignOut}>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Sign out"
+          onClick={session.signOut}
+        >
           <LogOut size={15} />
         </button>
       )}
@@ -66,17 +90,9 @@ function RailFooter({ auth, onSignOut }: { auth: AuthState; onSignOut: () => voi
   );
 }
 
-function Rail({
-  open,
-  auth,
-  onClose,
-  onSignOut,
-}: {
-  open: boolean;
-  auth: AuthState;
-  onClose: () => void;
-  onSignOut: () => void;
-}) {
+function Rail({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const session = useSession();
+  const navItems = session.isAuthenticated ? [...PUBLIC_NAV, ...PERSONAL_NAV] : PUBLIC_NAV;
   return (
     <aside className={`rail ${open ? "open" : ""}`}>
       <Link className="brand" to="/" onClick={onClose}>
@@ -84,7 +100,7 @@ function Rail({
       </Link>
       <nav className="nav-group" aria-label="Workspace">
         <div className="nav-label">Workspace</div>
-        {NAV_ITEMS.map((item) => (
+        {navItems.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
@@ -97,14 +113,16 @@ function Rail({
           </NavLink>
         ))}
       </nav>
-      <nav className="nav-group" aria-label="Content">
-        <div className="nav-label">Content</div>
-        <NavLink to="/authoring" className={navLinkClass} onClick={onClose}>
-          <FileJson size={17} />
-          Authoring
-        </NavLink>
-      </nav>
-      <RailFooter auth={auth} onSignOut={onSignOut} />
+      {session.canAuthor && (
+        <nav className="nav-group" aria-label="Content">
+          <div className="nav-label">Content</div>
+          <NavLink to="/authoring" className={navLinkClass} onClick={onClose}>
+            <FileJson size={17} />
+            Authoring
+          </NavLink>
+        </nav>
+      )}
+      <RailFooter />
     </aside>
   );
 }
@@ -167,19 +185,6 @@ function GlobalSearch() {
   );
 }
 
-function SignInGate({ error, onSignIn }: { error: string | null; onSignIn: () => void }) {
-  return (
-    <main className="sign-in">
-      <div className="brand">Pathiel</div>
-      <p>Sign in with your Ahara account to continue.</p>
-      <ErrorMessage error={error} />
-      <button type="button" className="btn btn-primary" onClick={onSignIn}>
-        <LogIn size={16} /> Sign in
-      </button>
-    </main>
-  );
-}
-
 function NotFound() {
   return <Empty action={<Link to="/">Go to overview</Link>}>This page doesn’t exist.</Empty>;
 }
@@ -210,22 +215,19 @@ function ScrollReset() {
   return null;
 }
 
-function Shell() {
+function WorkspaceShell() {
   const [menu, setMenu] = useState(false);
-  const { auth, signIn, signOut } = useAuth();
+  const session = useSession();
   const closeMenu = useCallback(() => setMenu(false), []);
 
-  if (auth.status === "loading") {
+  if (session.status === "loading") {
     return <Loading />;
-  }
-  if (auth.status === "signedOut") {
-    return <SignInGate error={auth.error} onSignIn={signIn} />;
   }
 
   return (
     <div className="app">
       <ScrollReset />
-      <Rail open={menu} auth={auth} onClose={closeMenu} onSignOut={signOut} />
+      <Rail open={menu} onClose={closeMenu} />
       {menu && (
         <button
           type="button"
@@ -248,10 +250,20 @@ function Shell() {
           <GlobalSearch />
         </header>
         <main className="main">
-          <WorkspaceRoutes />
+          <ErrorMessage error={session.error} />
+          <WorkspaceRoutes key={`${session.status}:${session.role}`} />
         </main>
       </div>
     </div>
+  );
+}
+
+function Shell() {
+  const { auth, signIn, signOut } = useAuth();
+  return (
+    <SessionProvider auth={auth} signIn={signIn} signOut={signOut}>
+      <WorkspaceShell />
+    </SessionProvider>
   );
 }
 

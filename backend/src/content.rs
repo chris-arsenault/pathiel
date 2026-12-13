@@ -668,4 +668,38 @@ impl Store {
             .collect();
         Ok(json!(items))
     }
+
+    pub async fn is_author(&self, subject: &str) -> Result<bool> {
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM author_roles WHERE subject = $1)")
+                .bind(subject)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(exists)
+    }
+
+    pub async fn grant_author(&self, subject: &str, granted_by: Option<&str>) -> Result<()> {
+        let trimmed = subject.trim();
+        if trimmed.is_empty() {
+            return Err(invalid("author subject required"));
+        }
+        sqlx::query(
+            "INSERT INTO author_roles (subject, granted_by) VALUES ($1, $2) \
+             ON CONFLICT (subject) DO NOTHING",
+        )
+        .bind(trimmed)
+        .bind(granted_by)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn revoke_author(&self, subject: &str) -> Result<bool> {
+        let deleted = sqlx::query("DELETE FROM author_roles WHERE subject = $1")
+            .bind(subject.trim())
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(deleted > 0)
+    }
 }

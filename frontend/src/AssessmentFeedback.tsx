@@ -1,8 +1,10 @@
 import { useCallback, useState } from "react";
+import { LogIn } from "lucide-react";
 import { operation } from "./api";
 import { useAction } from "./hooks";
 import { ErrorMessage, Segmented } from "./components";
 import { sourceLabel, verdict } from "./library";
+import { evaluateLocalAnswer } from "./localPractice";
 import { Markdown } from "./MarkdownView";
 import type { AttemptDetail, AttemptQuestion, Criterion } from "./types";
 
@@ -44,10 +46,12 @@ function CriterionRow({
 function SelfEvaluation({
   q,
   attemptId,
+  local,
   onUpdated,
 }: {
   q: AttemptQuestion;
   attemptId: string;
+  local?: boolean;
   onUpdated: (a: AttemptDetail) => void;
 }) {
   const criteria = q.answer_key?.type === "rubric" ? q.answer_key.criteria : [];
@@ -58,21 +62,24 @@ function SelfEvaluation({
   }, []);
   const action = useAction();
   const ready = criteria.every((c) => scores[c.id] !== undefined) && Boolean(reflection.trim());
-  const save = () =>
+  const save = () => {
+    const payload = {
+      score: weightedScore(criteria, scores),
+      feedback: reflection,
+      criterion_results: criteria.map((c) => ({ criterion_id: c.id, score: scores[c.id] })),
+    };
     action.run(
       () =>
-        operation<AttemptDetail>("evaluate_answer", {
-          attempt_id: attemptId,
-          question_id: q.question.id,
-          evaluation: {
-            score: weightedScore(criteria, scores),
-            feedback: reflection,
-            criterion_results: criteria.map((c) => ({ criterion_id: c.id, score: scores[c.id] })),
-            source: { kind: "self_assessment" },
-          },
-        }),
+        local
+          ? Promise.resolve(evaluateLocalAnswer(attemptId, q.question.id, payload))
+          : operation<AttemptDetail>("evaluate_answer", {
+              attempt_id: attemptId,
+              question_id: q.question.id,
+              evaluation: { ...payload, source: { kind: "self_assessment" } },
+            }),
       onUpdated
     );
+  };
 
   return (
     <div className="self-eval">
@@ -151,11 +158,13 @@ function feedbackTexts(q: AttemptQuestion): string[] {
 export function AnswerFeedback({
   q,
   attemptId,
+  local,
   submitted,
   onUpdated,
 }: {
   q: AttemptQuestion;
   attemptId: string;
+  local?: boolean;
   submitted: boolean;
   onUpdated: (a: AttemptDetail) => void;
 }) {
@@ -174,9 +183,33 @@ export function AnswerFeedback({
       ))}
       <Expected q={q} />
       {submitted && q.answer_key?.type === "rubric" && (
-        <SelfEvaluation q={q} attemptId={attemptId} onUpdated={onUpdated} />
+        <SelfEvaluation q={q} attemptId={attemptId} local={local} onUpdated={onUpdated} />
       )}
     </section>
+  );
+}
+
+export function LocalAttemptBanner({
+  local,
+  anonymous,
+  onSignIn,
+}: {
+  local: boolean;
+  anonymous: boolean;
+  onSignIn: () => void;
+}) {
+  if (!local) {
+    return null;
+  }
+  return (
+    <div className="banner" role="status">
+      <span>Local practice — checked against Pathiel and saved only in this browser.</span>{" "}
+      {anonymous && (
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onSignIn}>
+          <LogIn size={14} /> Sign in
+        </button>
+      )}
+    </div>
   );
 }
 

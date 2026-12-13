@@ -4,6 +4,7 @@ import { pathHref } from "./api";
 import { DateText, KindIcon, Tag } from "./components";
 import { depthLabel, kindLabel } from "./library";
 import { Menu, type MenuItem } from "./Menu";
+import { useSession } from "./sessionContext";
 import type { Activity, Context, TopicData } from "./types";
 
 export type StudyMark = "completed" | "skipped" | "bookmarked";
@@ -44,6 +45,7 @@ function StudyAction({
 function headerMenu(
   ctx: Context,
   isTopic: boolean,
+  canAuthor: boolean,
   onMark: (event: StudyMark) => void,
   onEdit: () => void
 ): MenuItem[] {
@@ -56,7 +58,9 @@ function headerMenu(
   if (!bookmarked) {
     items.push({ label: "Bookmark", onSelect: () => onMark("bookmarked") });
   }
-  items.push({ label: "Edit content", onSelect: onEdit });
+  if (canAuthor) {
+    items.push({ label: "Edit content", onSelect: onEdit });
+  }
   return items;
 }
 
@@ -110,9 +114,13 @@ export function ContentHeader({
   onMark: (event: StudyMark) => void;
 }) {
   const nav = useNavigate();
+  const session = useSession();
   const doc = ctx.content.document;
   const onEdit = () => nav(`/authoring?edit=${encodeURIComponent(doc.id)}`);
   const aliases = doc.data.type === "term" ? doc.data.aliases : [];
+  const menuItems = session.isAuthenticated
+    ? headerMenu(ctx, Boolean(topic), session.canAuthor, onMark, onEdit)
+    : [];
 
   return (
     <header className="doc-header">
@@ -131,10 +139,14 @@ export function ContentHeader({
           </div>
         )}
       </div>
-      <div className="doc-actions">
-        {topic && <StudyAction activity={ctx.profile.activity} pending={pending} onMark={onMark} />}
-        <Menu label="More actions" items={headerMenu(ctx, Boolean(topic), onMark, onEdit)} />
-      </div>
+      {session.isAuthenticated && (
+        <div className="doc-actions">
+          {topic && (
+            <StudyAction activity={ctx.profile.activity} pending={pending} onMark={onMark} />
+          )}
+          {menuItems.length > 0 && <Menu label="More actions" items={menuItems} />}
+        </div>
+      )}
     </header>
   );
 }

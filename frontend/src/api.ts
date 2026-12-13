@@ -1,10 +1,27 @@
 import { getConfig } from "./config";
 import type { ContentPackage, PackageSummary } from "./types";
 
+export type ApiAuthMode = "authenticated" | "local" | "anonymous";
+
 let accessToken: string | null = null;
+let authMode: ApiAuthMode = "local";
 
 export function setAccessToken(token: string | null): void {
   accessToken = token;
+  if (token) {
+    authMode = "authenticated";
+  }
+}
+
+export function setApiAuthMode(mode: ApiAuthMode): void {
+  authMode = mode;
+  if (mode !== "authenticated") {
+    accessToken = null;
+  }
+}
+
+export function getApiAuthMode(): ApiAuthMode {
+  return authMode;
 }
 
 export function apiUrl(path: string): string {
@@ -19,7 +36,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
-  if (accessToken) {
+  if (authMode === "authenticated" && accessToken) {
     headers.Authorization = `Bearer ${accessToken}`;
   }
   const response = await fetch(apiUrl(path), {
@@ -37,14 +54,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function operation<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-  return request<T>(`/api/operations/${encodeURIComponent(name)}`, {
+  const prefix = authMode === "anonymous" ? "/api/public/operations" : "/api/operations";
+  return request<T>(`${prefix}/${encodeURIComponent(name)}`, {
     method: "POST",
     body: JSON.stringify(args),
   });
 }
 
 export const contentApi = {
-  packages: () => request<PackageSummary[]>("/api/packages"),
+  packages: () =>
+    request<PackageSummary[]>(authMode === "anonymous" ? "/api/public/packages" : "/api/packages"),
   export: (id: string) => request<ContentPackage>(`/api/packages/${encodeURIComponent(id)}`),
   import: (pkg: ContentPackage) =>
     request<{ changed: number; unchanged: number; package_id: string }>("/api/packages/import", {

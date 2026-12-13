@@ -1,5 +1,6 @@
 use crate::{
     assessment::{EvaluationInput, ReviewAttemptInput},
+    auth::{Actor, Role},
     content::{SaveBranchRequest, Store},
     domain::*,
     error::{Error, Result},
@@ -13,6 +14,29 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct Application {
     pub store: Store,
+    pub owner_subject: Option<String>,
+}
+
+impl Application {
+    pub fn new(store: Store, owner_subject: Option<String>) -> Self {
+        let owner_subject = owner_subject
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        Self {
+            store,
+            owner_subject,
+        }
+    }
+
+    pub async fn resolve_actor(&self, sub: &str) -> Result<Actor> {
+        let is_owner = self.owner_subject.as_deref() == Some(sub);
+        let role = if is_owner || self.store.is_author(sub).await? {
+            Role::Author
+        } else {
+            Role::Learner
+        };
+        Ok(Actor::authenticated(sub, role))
+    }
 }
 
 fn required<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
@@ -183,61 +207,112 @@ fn parse_batch_item(item: &Value, default_collection: Option<&str>) -> Result<Up
     Ok(parsed)
 }
 
+fn is_single_upsert(operation: &str) -> bool {
+    matches!(
+        operation,
+        "save_knowledge"
+            | "save_resource"
+            | "save_topic"
+            | "save_path"
+            | "save_question"
+            | "save_assessment"
+    )
+}
+
+fn parse_single_upsert(operation: &str, args: &Value) -> Result<UpsertItem> {
+    match operation {
+        "save_knowledge" => parse_knowledge_item(args),
+        "save_resource" => parse_resource_item(args),
+        "save_topic" => parse_topic_item(args),
+        "save_path" => parse_path_item(args),
+        "save_question" => parse_question_item(args),
+        "save_assessment" => parse_assessment_item(args),
+        _ => Err(Error::Missing(format!("unknown operation {operation}"))),
+    }
+}
+
 impl Application {
-    async fn execute_authoring(
+    async fn execute_public(
         &self,
-        user: &str,
+        actor: &Actor,
         operation: &str,
         args: &Value,
     ) -> Result<Option<Value>> {
-        let store = &self.store;
         let result = match operation {
-            "save_knowledge" => {
-                let prov = build_provenance(user, args, "direct_write")?;
-                store
-                    .upsert_items(vec![parse_knowledge_item(args)?], &prov)
+            "orient" => self.store.orient(actor).await?,
+            "guide" => guide::guide(optional(args, "topic"))?,
+            "search" => {
+                self.store
+                    .search(
+                        optional(args, "query").unwrap_or(""),
+                        optional(args, "kind"),
+                        optional(args, "tag"),
+                    )
                     .await?
             }
-            "save_resource" => {
-                let prov = build_provenance(user, args, "direct_write")?;
-                store
-                    .upsert_items(vec![parse_resource_item(args)?], &prov)
+            "read" => {
+                let include_personal = args
+                    .get("include_personal")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                self.store
+                    .read(actor.user_id(), required(args, "id")?, include_personal)
                     .await?
             }
-            "save_topic" => {
-                let prov = build_provenance(user, args, "direct_write")?;
-                store
-                    .upsert_items(vec![parse_topic_item(args)?], &prov)
+            "get_path" => {
+                self.store
+                    .path(actor.user_id(), required(args, "id")?)
                     .await?
             }
-            "save_path" => {
-                let prov = build_provenance(user, args, "direct_write")?;
-                store
-                    .upsert_items(vec![parse_path_item(args)?], &prov)
+            "preview_assessment" => self.store.preview_assessment(required(args, "id")?).await?,
+            "check_practice_answer" => {
+                self.store
+                    .check_practice_answer(
+                        required(args, "question_id")?,
+                        optional_i32(args, "question_revision"),
+                        required_field(args, "answer")?,
+                    )
                     .await?
             }
-            "save_question" => {
-                let prov = build_provenance(user, args, "direct_write")?;
-                store
-                    .upsert_items(vec![parse_question_item(args)?], &prov)
-                    .await?
-            }
-            "save_assessment" => {
-                let prov = build_provenance(user, args, "direct_write")?;
-                store
-                    .upsert_items(vec![parse_assessment_item(args)?], &prov)
-                    .await?
-            }
-            "save_branch" => self.exec_save_branch(user, args).await?,
-            "batch_save" => self.exec_batch_save(user, args).await?,
             _ => return Ok(None),
         };
         Ok(Some(result))
     }
 
-    async fn exec_save_branch(&self, user: &str, args: &Value) -> Result<Value> {
+    async fn execute_authoring(
+        &self,
+        actor: &Actor,
+        operation: &str,
+        args: &Value,
+    ) -> Result<Option<Value>> {
+        if operation == "save_branch" {
+            return Ok(Some(self.exec_save_branch(actor, args).await?));
+        }
+        if operation == "batch_save" {
+            let user = actor.require_author()?;
+            return Ok(Some(self.exec_batch_save(user, args).await?));
+        }
+        if !is_single_upsert(operation) {
+            return Ok(None);
+        }
+        let user = actor.require_author()?;
+        let item = parse_single_upsert(operation, args)?;
+        let prov = build_provenance(user, args, "direct_write")?;
+        Ok(Some(self.store.upsert_items(vec![item], &prov).await?))
+    }
+
+    async fn exec_save_branch(&self, actor: &Actor, args: &Value) -> Result<Value> {
         let path_id = required(args, "path_id")?;
         let scope = optional(args, "scope").unwrap_or("personal");
+        let user = match scope {
+            "canonical" => actor.require_author()?,
+            "personal" => actor.require_user()?,
+            _ => {
+                return Err(Error::Invalid(
+                    "scope must be 'personal' or 'canonical'".into(),
+                ));
+            }
+        };
         let branch_id = optional(args, "branch_id")
             .or_else(|| optional(args, "id"))
             .ok_or_else(|| Error::Invalid("branch_id (or id) required".into()))?;
@@ -278,10 +353,24 @@ impl Application {
 
     async fn execute_assessment(
         &self,
-        user: &str,
+        actor: &Actor,
         operation: &str,
         args: &Value,
     ) -> Result<Option<Value>> {
+        let is_assessment_op = matches!(
+            operation,
+            "start_assessment"
+                | "start_review"
+                | "get_attempt"
+                | "list_attempts"
+                | "record_answer"
+                | "submit_assessment"
+                | "evaluate_answer"
+        );
+        if !is_assessment_op {
+            return Ok(None);
+        }
+        let user = actor.require_user()?;
         let store = &self.store;
         let result = match operation {
             "start_assessment" => store.start_attempt(user, required(args, "id")?).await?,
@@ -336,17 +425,31 @@ impl Application {
                     )
                     .await?
             }
-            _ => return Ok(None),
+            _ => unreachable!(),
         };
         Ok(Some(result))
     }
 
     async fn execute_learner(
         &self,
-        user: &str,
+        actor: &Actor,
         operation: &str,
         args: Value,
     ) -> Result<Option<Value>> {
+        let is_learner_op = matches!(
+            operation,
+            "record_activity"
+                | "record_session"
+                | "list_sessions"
+                | "save_note"
+                | "list_notes"
+                | "correct_evidence"
+                | "get_learner_profile"
+        );
+        if !is_learner_op {
+            return Ok(None);
+        }
+        let user = actor.require_user()?;
         let store = &self.store;
         let result = match operation {
             "record_activity" => {
@@ -392,46 +495,22 @@ impl Application {
                     .await?
             }
             "get_learner_profile" => store.profile(user, optional(&args, "target_id")).await?,
-            _ => return Ok(None),
+            _ => unreachable!(),
         };
         Ok(Some(result))
     }
 
-    pub async fn execute(&self, user: &str, operation: &str, args: Value) -> Result<Value> {
-        match operation {
-            "orient" => return self.store.orient(user).await,
-            "guide" => return guide::guide(optional(&args, "topic")),
-            "search" => {
-                return self
-                    .store
-                    .search(
-                        optional(&args, "query").unwrap_or(""),
-                        optional(&args, "kind"),
-                        optional(&args, "tag"),
-                    )
-                    .await;
-            }
-            "read" => {
-                let include_personal = args
-                    .get("include_personal")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true);
-                return self
-                    .store
-                    .read(user, required(&args, "id")?, include_personal)
-                    .await;
-            }
-            "get_path" => return self.store.path(user, required(&args, "id")?).await,
-            _ => {}
-        }
-
-        if let Some(res) = self.execute_authoring(user, operation, &args).await? {
+    pub async fn execute(&self, actor: &Actor, operation: &str, args: Value) -> Result<Value> {
+        if let Some(res) = self.execute_public(actor, operation, &args).await? {
             return Ok(res);
         }
-        if let Some(res) = self.execute_assessment(user, operation, &args).await? {
+        if let Some(res) = self.execute_authoring(actor, operation, &args).await? {
             return Ok(res);
         }
-        if let Some(res) = self.execute_learner(user, operation, args).await? {
+        if let Some(res) = self.execute_assessment(actor, operation, &args).await? {
+            return Ok(res);
+        }
+        if let Some(res) = self.execute_learner(actor, operation, args).await? {
             return Ok(res);
         }
         Err(Error::Missing(format!("unknown operation {operation}")))

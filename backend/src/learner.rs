@@ -1,4 +1,5 @@
 use crate::{
+    auth::Actor,
     content::Store,
     domain::*,
     error::{Error, Result},
@@ -526,7 +527,12 @@ impl Store {
         }))
     }
 
-    pub async fn read(&self, user: &str, id: &str, include_personal: bool) -> Result<Value> {
+    pub async fn read(
+        &self,
+        user: Option<&str>,
+        id: &str,
+        include_personal: bool,
+    ) -> Result<Value> {
         let content = self.get(id).await?;
         let (_, doc) = self.get_doc(id).await?;
         let mut related = Vec::new();
@@ -546,6 +552,14 @@ impl Store {
         if !include_personal {
             return Ok(json!({ "content": content, "related": related }));
         }
+        let Some(user) = user else {
+            return Ok(json!({
+                "content": content,
+                "related": related,
+                "profile": { "evidence": [], "activity": [], "understanding": [] },
+                "notes": []
+            }));
+        };
         let profile = self.profile(user, Some(id)).await?;
         let notes = self.list_notes(user, Some(id), None, None).await?;
         Ok(json!({
@@ -556,7 +570,11 @@ impl Store {
         }))
     }
 
-    async fn summarize_path_for_orient(&self, user: &str, path_summary: &Value) -> Result<Value> {
+    async fn summarize_path_for_orient(
+        &self,
+        user: Option<&str>,
+        path_summary: &Value,
+    ) -> Result<Value> {
         let id = path_summary["id"].as_str().unwrap_or("");
         let detail = self.path(user, id).await?;
         let total_topics = detail["topics"].as_array().map_or(0, Vec::len);
@@ -598,12 +616,26 @@ impl Store {
         }))
     }
 
-    pub async fn orient(&self, user: &str) -> Result<Value> {
+    pub async fn orient(&self, actor: &Actor) -> Result<Value> {
+        let user = actor.user_id();
         let raw_paths = self.search("", Some("path"), None).await?;
         let mut paths = Vec::new();
         for p in raw_paths.as_array().into_iter().flatten() {
             paths.push(self.summarize_path_for_orient(user, p).await?);
         }
+        let Some(user) = user else {
+            return Ok(json!({
+                "actor": actor.summary(),
+                "paths": paths,
+                "review_gaps": [],
+                "pending_evaluations": [],
+                "recommended_assessments": [],
+                "open_notes": [],
+                "recent_sessions": [],
+                "recent_activity": [],
+                "understanding_count": 0
+            }));
+        };
         let recs = self.recommendations(user).await?;
         let sessions = self.sessions(user, 5).await?;
         let profile = self.profile(user, None).await?;
@@ -622,6 +654,7 @@ impl Store {
             .cloned()
             .collect();
         Ok(json!({
+            "actor": actor.summary(),
             "paths": paths,
             "review_gaps": recs["gaps"],
             "pending_evaluations": recs["pending_evaluations"],
@@ -666,44 +699,11 @@ impl Store {
         Ok(personal)
     }
 
-    pub async fn path(&self, user: &str, id: &str) -> Result<Value> {
-        let (rev, doc) = self.get_doc(id).await?;
-        let Content::Path {
-            primary, branches, ..
-        } = &doc.data
-        else {
-            return Err(Error::Invalid("not a learning path".into()));
-        };
-        let personal_raw: Vec<Value> = sqlx::query_scalar(
-            "SELECT branch FROM personal_path_branches WHERE learner_id = $1 AND path_id = $2 ORDER BY created_at",
-        )
-        .bind(user)
-        .bind(id)
-        .fetch_all(&self.pool)
-        .await?;
-
-        let canonical_ids: std::collections::HashSet<&String> = primary
-            .iter()
-            .chain(branches.iter().flat_map(|b| b.topics.iter()))
-            .collect();
-        let mut ids: Vec<String> = canonical_ids.iter().map(|s| (*s).clone()).collect();
-        let personal = self
-            .resolve_personal_branches(personal_raw, &canonical_ids, &mut ids)
-            .await?;
-        ids.sort();
-        ids.dedup();
-
-        let mut topics = Vec::new();
-        for topic_id in &ids {
-            let (_, topic_doc) = self.get_doc(topic_id).await?;
-            topics.push(json!({
-                "id": topic_doc.id,
-                "title": topic_doc.title,
-                "summary": topic_doc.summary,
-                "data": topic_doc.data
-            }));
-        }
-
+    async fn load_path_learner_overlay(
+        &self,
+        user: &str,
+        ids: &[String],
+    ) -> Result<(Vec<Value>, Vec<Value>)> {
         let activity: Vec<Value> = sqlx::query_scalar(
             "SELECT DISTINCT ON (item_id) \
              jsonb_build_object('item_id', item_id, 'event', event, 'occurred_at', occurred_at) \
@@ -712,7 +712,7 @@ impl Store {
              ORDER BY item_id, occurred_at DESC",
         )
         .bind(user)
-        .bind(&ids)
+        .bind(ids)
         .fetch_all(&self.pool)
         .await?;
 
@@ -740,9 +740,58 @@ impl Store {
             FROM recent"#,
         )
         .bind(user)
-        .bind(&ids)
+        .bind(ids)
         .fetch_all(&self.pool)
         .await?;
+        Ok((activity, understanding))
+    }
+
+    pub async fn path(&self, user: Option<&str>, id: &str) -> Result<Value> {
+        let (rev, doc) = self.get_doc(id).await?;
+        let Content::Path {
+            primary, branches, ..
+        } = &doc.data
+        else {
+            return Err(Error::Invalid("not a learning path".into()));
+        };
+        let personal_raw: Vec<Value> = if let Some(user) = user {
+            sqlx::query_scalar(
+                "SELECT branch FROM personal_path_branches WHERE learner_id = $1 AND path_id = $2 ORDER BY created_at",
+            )
+            .bind(user)
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            Vec::new()
+        };
+
+        let canonical_ids: std::collections::HashSet<&String> = primary
+            .iter()
+            .chain(branches.iter().flat_map(|b| b.topics.iter()))
+            .collect();
+        let mut ids: Vec<String> = canonical_ids.iter().map(|s| (*s).clone()).collect();
+        let personal = self
+            .resolve_personal_branches(personal_raw, &canonical_ids, &mut ids)
+            .await?;
+        ids.sort();
+        ids.dedup();
+
+        let mut topics = Vec::new();
+        for topic_id in &ids {
+            let (_, topic_doc) = self.get_doc(topic_id).await?;
+            topics.push(json!({
+                "id": topic_doc.id,
+                "title": topic_doc.title,
+                "summary": topic_doc.summary,
+                "data": topic_doc.data
+            }));
+        }
+
+        let (activity, understanding) = match user {
+            Some(user) => self.load_path_learner_overlay(user, &ids).await?,
+            None => (Vec::new(), Vec::new()),
+        };
 
         Ok(json!({
             "revision": rev,

@@ -46,7 +46,8 @@ fn overview_guide() -> Value {
 fn authoring_guide() -> Value {
     json!({
         "topic": "authoring",
-        "summary": "Author and revise canonical educational material directly with single-item precision or transactional batch_save.",
+        "summary": "Author and revise canonical educational material directly with single-item precision or transactional batch_save. Canonical library writes require the Author role; regular learners keep full personal notes, progress, assessments, and personal branches.",
+        "permissions": "Canonical writers (save_knowledge, save_resource, save_topic, save_path, save_question, save_assessment, batch_save, save_branch with scope='canonical') require the Author role. Inspect orient().actor.can_author before attempting canonical writes.",
         "id_rules": "Lowercase ASCII letters, digits, and - _ . : / (max 200 chars). Use stable namespaced IDs like 'dl:moe-routing', never title-derived slugs.",
         "revision_rules": [
             "Creating a new item: omit expected_revision (or pass null). Creates revision 1.",

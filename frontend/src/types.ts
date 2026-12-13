@@ -183,7 +183,14 @@ export type OrientPath = {
   total_topics: number;
   next_topic?: { id: string; title: string } | null;
 };
+export type ActorRole = "anonymous" | "learner" | "author";
+export type ActorInfo = {
+  authenticated: boolean;
+  role: ActorRole;
+  can_author: boolean;
+};
 export type OrientData = {
+  actor?: ActorInfo;
   paths: OrientPath[];
   review_gaps: Understanding[];
   pending_evaluations: PendingEvaluation[];
@@ -224,6 +231,7 @@ export type Attempt = {
   started_at: string;
   submitted_at: string | null;
   title?: string;
+  local?: boolean;
 };
 export type Answer = string | string[];
 export type AttemptQuestion = {
@@ -235,6 +243,24 @@ export type AttemptQuestion = {
   explanation?: string;
 };
 export type AttemptDetail = { attempt: Attempt; questions: AttemptQuestion[] };
+export type AssessmentPreview = {
+  assessment: {
+    id: string;
+    revision: number;
+    title: string;
+    summary: string;
+    mode: Mode;
+  };
+  questions: AttemptQuestion[];
+};
+export type PracticeCheckResult = {
+  question_id: string;
+  revision: number;
+  answer: Answer;
+  evaluation: Evaluation | null;
+  answer_key: AnswerKey;
+  explanation: string;
+};
 export type PendingEvaluation = {
   attempt_id: string;
   attempt_title: string;

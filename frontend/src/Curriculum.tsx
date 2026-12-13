@@ -19,17 +19,19 @@ import { Markdown } from "./MarkdownView";
 import { Menu } from "./Menu";
 import { PathGraph } from "./PathGraph";
 import { ProgressMeter, RouteStrip, type StripCell } from "./Progress";
+import { useSession } from "./sessionContext";
 import type { Branch, OrientData, PathDetail, Summary } from "./types";
 
 export function PathsPage() {
   useCrumbs();
+  const session = useSession();
   const state = useLoad(
     () =>
       Promise.all([
         operation<Summary[]>("search", { kind: "path" }),
         operation<OrientData>("orient"),
       ]),
-    "paths"
+    `paths:${session.role}`
   );
   if (state.loading) {
     return <Loading />;
@@ -54,17 +56,28 @@ export function PathsPage() {
                   </Link>
                   {p.summary && <span className="row-sub">{p.summary}</span>}
                   {prog?.next_topic && (
-                    <span className="row-sub">Next: {prog.next_topic.title}</span>
+                    <span className="row-sub">
+                      {session.isAnonymous ? "Starts with" : "Next"}: {prog.next_topic.title}
+                    </span>
                   )}
                 </div>
-                {prog && <ProgressMeter done={prog.completed_topics} total={prog.total_topics} />}
+                {prog &&
+                  (session.isAnonymous ? (
+                    <span className="row-meta">
+                      {prog.total_topics} {prog.total_topics === 1 ? "topic" : "topics"}
+                    </span>
+                  ) : (
+                    <ProgressMeter done={prog.completed_topics} total={prog.total_topics} />
+                  ))}
               </li>
             );
           })}
         </ul>
       ) : (
-        <Empty action={<Link to="/authoring">Open authoring</Link>}>
-          No learning paths yet. Create one or import a collection.
+        <Empty action={session.canAuthor ? <Link to="/authoring">Open authoring</Link> : undefined}>
+          {session.canAuthor
+            ? "No learning paths yet. Create one or import a collection."
+            : "No learning paths published yet."}
         </Empty>
       )}
     </div>
@@ -198,7 +211,17 @@ function routeCells(detail: PathDetail): StripCell[] {
   }));
 }
 
-function PathActions({ detail, next }: { detail: PathDetail; next: string | undefined }) {
+function PathActions({
+  detail,
+  next,
+  canAuthor,
+  anonymous,
+}: {
+  detail: PathDetail;
+  next: string | undefined;
+  canAuthor: boolean;
+  anonymous: boolean;
+}) {
   const nav = useNavigate();
   const pathParam = encodeURIComponent(detail.document.id);
   const menu = useMemo(
@@ -217,10 +240,10 @@ function PathActions({ detail, next }: { detail: PathDetail; next: string | unde
           className="btn btn-primary"
           to={`${itemHref(next)}?path=${encodeURIComponent(path.id)}`}
         >
-          Continue with {nextTitle} <ArrowRight size={15} />
+          {anonymous ? "Start with" : "Continue with"} {nextTitle} <ArrowRight size={15} />
         </Link>
       )}
-      <Menu label="Path actions" items={menu} />
+      {canAuthor && <Menu label="Path actions" items={menu} />}
     </>
   );
 }
@@ -230,7 +253,7 @@ const PATH_VIEWS = [
   { value: "map" as const, label: "Map" },
 ];
 
-function PathAside({ body }: { body: string }) {
+function PathAside({ body, anonymous }: { body: string; anonymous: boolean }) {
   return (
     <aside className="column-side">
       {body && (
@@ -238,26 +261,32 @@ function PathAside({ body }: { body: string }) {
           <Markdown>{body}</Markdown>
         </Section>
       )}
-      <Section title="Legend">
-        <ul className="legend">
-          <li>
-            <StopMarker status="studied" /> Studied
-          </li>
-          <li>
-            <StopMarker status="skipped" /> Skipped
-          </li>
-          <li>
-            <Glyph state="developing" /> Understanding from your evidence
-          </li>
-        </ul>
-      </Section>
+      {!anonymous && (
+        <Section title="Legend">
+          <ul className="legend">
+            <li>
+              <StopMarker status="studied" /> Studied
+            </li>
+            <li>
+              <StopMarker status="skipped" /> Skipped
+            </li>
+            <li>
+              <Glyph state="developing" /> Understanding from your evidence
+            </li>
+          </ul>
+        </Section>
+      )}
     </aside>
   );
 }
 
 export function PathPage() {
   const { id = "" } = useParams();
-  const state = useLoad(() => operation<PathDetail>("get_path", { id }), `path:${id}`);
+  const session = useSession();
+  const state = useLoad(
+    () => operation<PathDetail>("get_path", { id }),
+    `path:${id}:${session.role}`
+  );
   const [view, setView] = useState<"route" | "map">("route");
   useCrumbs(
     { label: "Learning paths", to: "/paths" },
@@ -286,15 +315,22 @@ export function PathPage() {
               <Markdown>{path.data.goal}</Markdown>
             </div>
           )}
-          <div className="path-progress">
-            <RouteStrip cells={cells} label={path.title} />
-            <span className="muted">
-              {studied} of {cells.length} topics studied
-            </span>
-          </div>
+          {!session.isAnonymous && (
+            <div className="path-progress">
+              <RouteStrip cells={cells} label={path.title} />
+              <span className="muted">
+                {studied} of {cells.length} topics studied
+              </span>
+            </div>
+          )}
         </div>
         <div className="doc-actions">
-          <PathActions detail={detail} next={next} />
+          <PathActions
+            detail={detail}
+            next={next}
+            canAuthor={session.canAuthor}
+            anonymous={session.isAnonymous}
+          />
         </div>
       </header>
       <div className="columns">
@@ -312,7 +348,7 @@ export function PathPage() {
             )}
           </Section>
         </div>
-        <PathAside body={path.body} />
+        <PathAside body={path.body} anonymous={session.isAnonymous} />
       </div>
     </div>
   );

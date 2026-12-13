@@ -5,9 +5,12 @@ import { attemptHref, itemHref, operation } from "./api";
 import { useAction, useLoad } from "./hooks";
 import { DateText, ErrorMessage, KindIcon, StateLabel } from "./components";
 import { kindLabel, MODE_LABEL, useLibrary, weakestState } from "./library";
+import { listLocalAttempts, startLocalAssessment } from "./localPractice";
+import { useSession } from "./sessionContext";
 import type { Attempt, AttemptDetail, Context, PathDetail, TopicData } from "./types";
 
 export function Objectives({ ctx, topic }: { ctx: Context; topic: TopicData }) {
+  const session = useSession();
   if (topic.objectives.length === 0) {
     return null;
   }
@@ -22,7 +25,7 @@ export function Objectives({ ctx, topic }: { ctx: Context; topic: TopicData }) {
           return (
             <li key={o.id}>
               <span className="objective-text">{o.text}</span>
-              <StateLabel state={weakestState(states)} />
+              {session.isAuthenticated && <StateLabel state={weakestState(states)} />}
             </li>
           );
         })}
@@ -61,7 +64,31 @@ export function Materials({ ctx, topic }: { ctx: Context; topic: TopicData }) {
   );
 }
 
-function CheckRow({ id, title, attempts }: { id: string; title: string; attempts: Attempt[] }) {
+function checkFallbackStatus(hasOpen: boolean, anonymous: boolean): string {
+  if (hasOpen) {
+    return "In progress";
+  }
+  return anonymous ? "Local practice" : "Not taken yet";
+}
+
+function checkButtonLabel(hasLast: boolean, anonymous: boolean): string {
+  if (hasLast) {
+    return "Retake";
+  }
+  return anonymous ? "Practice" : "Start";
+}
+
+function CheckRow({
+  id,
+  title,
+  attempts,
+  anonymous,
+}: {
+  id: string;
+  title: string;
+  attempts: Attempt[];
+  anonymous: boolean;
+}) {
   const nav = useNavigate();
   const action = useAction();
   const mine = attempts.filter((a) => a.assessment_id === id);
@@ -69,10 +96,11 @@ function CheckRow({ id, title, attempts }: { id: string; title: string; attempts
   const last = mine.find((a) => a.submitted_at);
   const start = useCallback(() => {
     action.run(
-      () => operation<AttemptDetail>("start_assessment", { id }),
+      () =>
+        anonymous ? startLocalAssessment(id) : operation<AttemptDetail>("start_assessment", { id }),
       (d) => nav(attemptHref(d.attempt.id))
     );
-  }, [action, id, nav]);
+  }, [action, anonymous, id, nav]);
   return (
     <li>
       <KindIcon kind="assessment" />
@@ -86,7 +114,7 @@ function CheckRow({ id, title, attempts }: { id: string; title: string; attempts
               {MODE_LABEL[last.mode]} · last taken <DateText value={last.submitted_at} />
             </>
           ) : (
-            (open && "In progress") || "Not taken yet"
+            checkFallbackStatus(Boolean(open), anonymous)
           )}
         </span>
         <ErrorMessage error={action.error} />
@@ -102,7 +130,7 @@ function CheckRow({ id, title, attempts }: { id: string; title: string; attempts
           disabled={action.pending}
           onClick={start}
         >
-          {last ? "Retake" : "Start"}
+          {checkButtonLabel(Boolean(last), anonymous)}
         </button>
       )}
     </li>
@@ -110,7 +138,14 @@ function CheckRow({ id, title, attempts }: { id: string; title: string; attempts
 }
 
 export function Checks({ ctx, topic }: { ctx: Context; topic: TopicData }) {
-  const attempts = useLoad(() => operation<Attempt[]>("list_attempts"), "attempts");
+  const session = useSession();
+  const attempts = useLoad(
+    () =>
+      session.isAnonymous
+        ? Promise.resolve(listLocalAttempts())
+        : operation<Attempt[]>("list_attempts"),
+    `attempts:${session.role}`
+  );
   const taken = useMemo(() => attempts.data ?? [], [attempts.data]);
   if (topic.assessments.length === 0) {
     return null;
@@ -121,7 +156,13 @@ export function Checks({ ctx, topic }: { ctx: Context; topic: TopicData }) {
       <h2 id="checks-heading">Check your understanding</h2>
       <ul className="materials">
         {topic.assessments.map((id) => (
-          <CheckRow key={id} id={id} title={title(id)} attempts={taken} />
+          <CheckRow
+            key={id}
+            id={id}
+            title={title(id)}
+            attempts={taken}
+            anonymous={session.isAnonymous}
+          />
         ))}
       </ul>
     </section>

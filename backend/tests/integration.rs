@@ -3,6 +3,7 @@ use flate2::read::GzDecoder;
 use lambda_http::{Body, http::Request, http::StatusCode};
 use pathiel::{
     application::Application,
+    auth::{Actor, Role},
     content::Store,
     db,
     lambda_api::{LambdaState, handle_request},
@@ -41,9 +42,7 @@ async fn setup_app() -> (
     db::run_migrations(&pool).await.expect("run migrations");
     (
         container,
-        Application {
-            store: Store { pool },
-        },
+        Application::new(Store { pool }, Some("alice".into())),
     )
 }
 
@@ -435,9 +434,10 @@ async fn large_export_round_trips_within_the_alb_response_budget() {
             "kind": "lesson", "id": format!("library:lesson-{i}"),
             "collection": "library", "title": "Example", "body": text
         });
+        let author = Actor::authenticated("alice", Role::Author);
         state
             .app
-            .execute("alice", "save_knowledge", args)
+            .execute(&author, "save_knowledge", args)
             .await
             .unwrap();
         if i == 1 {
@@ -459,4 +459,292 @@ async fn large_export_round_trips_within_the_alb_response_budget() {
     let actual: Value = serde_json::from_reader(GzDecoder::new(bytes.as_slice())).unwrap();
     let expected = state.app.store.export("library").await.unwrap();
     assert_eq!(actual, serde_json::to_value(expected).unwrap());
+}
+
+async fn http_json(
+    state: &LambdaState,
+    method: &str,
+    path: &str,
+    auth_user: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut builder = Request::builder().method(method).uri(path);
+    if let Some(sub) = auth_user {
+        builder = builder.header("authorization", make_bearer_jwt(sub));
+    }
+    let req_body = match body {
+        Some(v) => Body::Text(v.to_string()),
+        None => Body::Empty,
+    };
+    let res = handle_request(builder.body(req_body).unwrap(), state)
+        .await
+        .unwrap();
+    let status = res.status();
+    let Body::Text(text) = res.body() else {
+        panic!("expected json text response for {method} {path}");
+    };
+    (status, serde_json::from_str(text).unwrap())
+}
+
+async fn assert_learner_restrictions(state: &LambdaState) {
+    let (orient_status, orient) = http_json(
+        state,
+        "POST",
+        "/api/operations/orient",
+        Some("bob"),
+        Some(json!({})),
+    )
+    .await;
+    let mut blocked_statuses = Vec::new();
+    for (op, args) in [
+        (
+            "save_path",
+            json!({ "id": "dl:path", "title": "Hijacked", "goal": "No", "primary": ["dl:opt"] }),
+        ),
+        (
+            "save_knowledge",
+            json!({ "id": "dl:new", "kind": "concept", "title": "No" }),
+        ),
+        (
+            "save_branch",
+            json!({ "path_id": "dl:path", "scope": "canonical", "branch_id": "b1", "title": "No", "topics": ["dl:opt"] }),
+        ),
+        ("batch_save", json!({ "items": [] })),
+    ] {
+        let (status, _) = http_json(
+            state,
+            "POST",
+            &format!("/api/operations/{op}"),
+            Some("bob"),
+            Some(args),
+        )
+        .await;
+        blocked_statuses.push(status);
+    }
+    let (export_status, _) = http_json(
+        state,
+        "GET",
+        "/api/packages/deep-learning",
+        Some("bob"),
+        None,
+    )
+    .await;
+    let (_, list_json) = http_json(
+        state,
+        "POST",
+        "/mcp",
+        Some("bob"),
+        Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })),
+    )
+    .await;
+    let tool_names: Vec<&str> = list_json["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(
+        (
+            orient_status,
+            orient["actor"]["role"].as_str(),
+            orient["actor"]["can_author"].as_bool(),
+            blocked_statuses.iter().all(|s| *s == StatusCode::FORBIDDEN),
+            export_status,
+            tool_names.contains(&"save_path"),
+            tool_names.contains(&"save_note"),
+        ),
+        (
+            StatusCode::OK,
+            Some("learner"),
+            Some(false),
+            true,
+            StatusCode::FORBIDDEN,
+            false,
+            true,
+        )
+    );
+}
+
+async fn assert_learner_personal_access(state: &LambdaState) {
+    let (note_status, _) = http_json(
+        state,
+        "POST",
+        "/api/operations/save_note",
+        Some("bob"),
+        Some(
+            json!({ "kind": "note", "target_id": "dl:opt", "title": "Bob's note", "body": "My notes" }),
+        ),
+    )
+    .await;
+    let (act_status, _) = http_json(
+        state,
+        "POST",
+        "/api/operations/record_activity",
+        Some("bob"),
+        Some(json!({ "id": "dl:opt", "event": "completed", "path_id": "dl:path" })),
+    )
+    .await;
+    let (quiz_status, _) = http_json(
+        state,
+        "POST",
+        "/api/operations/start_assessment",
+        Some("bob"),
+        Some(json!({ "id": "dl:opt-quiz" })),
+    )
+    .await;
+    assert_eq!(
+        (note_status, act_status, quiz_status),
+        (StatusCode::OK, StatusCode::OK, StatusCode::OK)
+    );
+}
+
+async fn assert_anonymous_boundaries(state: &LambdaState) {
+    let (orient_status, orient) = http_json(
+        state,
+        "POST",
+        "/api/public/operations/orient",
+        None,
+        Some(json!({})),
+    )
+    .await;
+    let (forged_status, _) = http_json(
+        state,
+        "POST",
+        "/api/public/operations/save_note",
+        Some("alice"),
+        Some(json!({ "kind": "note", "title": "Spoofed", "body": "Should fail" })),
+    )
+    .await;
+    let (mcp_status, _) = http_json(
+        state,
+        "POST",
+        "/mcp",
+        None,
+        Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })),
+    )
+    .await;
+    assert_eq!(
+        (
+            orient_status,
+            orient["actor"]["authenticated"].as_bool(),
+            orient["actor"]["role"].as_str(),
+            orient["paths"].as_array().unwrap().len(),
+            forged_status,
+            mcp_status,
+        ),
+        (
+            StatusCode::OK,
+            Some(false),
+            Some("anonymous"),
+            1,
+            StatusCode::UNAUTHORIZED,
+            StatusCode::UNAUTHORIZED,
+        )
+    );
+}
+
+async fn assert_anonymous_local_practice(state: &LambdaState) {
+    let attempts_before: i64 = sqlx::query_scalar("SELECT count(*) FROM assessment_attempts")
+        .fetch_one(&state.app.store.pool)
+        .await
+        .unwrap();
+    let (preview_status, preview) = http_json(
+        state,
+        "POST",
+        "/api/public/operations/preview_assessment",
+        None,
+        Some(json!({ "id": "dl:opt-quiz" })),
+    )
+    .await;
+    let (det_status, det) = http_json(
+        state,
+        "POST",
+        "/api/public/operations/check_practice_answer",
+        None,
+        Some(json!({ "question_id": "dl:q-choice", "answer": "a" })),
+    )
+    .await;
+    let (rubric_status, rubric) = http_json(
+        state,
+        "POST",
+        "/api/public/operations/check_practice_answer",
+        None,
+        Some(json!({ "question_id": "dl:q-rubric", "answer": "My derivation" })),
+    )
+    .await;
+    let attempts_after: i64 = sqlx::query_scalar("SELECT count(*) FROM assessment_attempts")
+        .fetch_one(&state.app.store.pool)
+        .await
+        .unwrap();
+    let preview_str = preview.to_string();
+    assert_eq!(
+        (
+            preview_status,
+            preview_str.contains("answer_key") || preview_str.contains("model_answer"),
+            preview["questions"].as_array().unwrap().len(),
+            det_status,
+            det["evaluation"]["score"].as_f64(),
+            det["answer_key"]["type"].as_str(),
+            rubric_status,
+            rubric["evaluation"].is_null(),
+            rubric["answer_key"]["type"].as_str(),
+            attempts_after - attempts_before,
+        ),
+        (
+            StatusCode::OK,
+            false,
+            2,
+            StatusCode::OK,
+            Some(1.0),
+            Some("choices"),
+            StatusCode::OK,
+            true,
+            Some("rubric"),
+            0,
+        )
+    );
+}
+
+#[tokio::test]
+async fn multi_user_roles_and_anonymous_local_practice() {
+    let (_container, app) = setup_app().await;
+    let state = LambdaState {
+        app,
+        api_base_url: "https://api.pathiel.ahara.io".into(),
+        allowed_origin: "https://pathiel.ahara.io".into(),
+    };
+    author_initial_module_via_batch_and_single(&state).await;
+
+    assert_learner_restrictions(&state).await;
+    assert_learner_personal_access(&state).await;
+    assert_anonymous_boundaries(&state).await;
+    assert_anonymous_local_practice(&state).await;
+
+    // Granting and revoking author_roles dynamically controls authoring permission.
+    state
+        .app
+        .store
+        .grant_author("carol", Some("alice"))
+        .await
+        .unwrap();
+    let (granted_status, _) = http_json(
+        &state,
+        "POST",
+        "/api/operations/save_knowledge",
+        Some("carol"),
+        Some(json!({ "id": "dl:carol-note", "kind": "concept", "title": "Carol Concept" })),
+    )
+    .await;
+    assert_eq!(granted_status, StatusCode::OK);
+
+    assert!(state.app.store.revoke_author("carol").await.unwrap());
+    let (revoked_status, _) = http_json(
+        &state,
+        "POST",
+        "/api/operations/save_knowledge",
+        Some("carol"),
+        Some(json!({ "id": "dl:carol-note-2", "kind": "concept", "title": "Blocked" })),
+    )
+    .await;
+    assert_eq!(revoked_status, StatusCode::FORBIDDEN);
 }

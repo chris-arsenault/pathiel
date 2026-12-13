@@ -6,6 +6,7 @@ import { useLoad, useParamSetter } from "./hooks";
 import { Empty, ErrorMessage, KindIcon, Loading, PageHeader, Tag } from "./components";
 import { useCrumbs } from "./crumbs";
 import { KIND_PLURAL, kindLabel } from "./library";
+import { useSession } from "./sessionContext";
 import type { ContentKind, Summary } from "./types";
 
 const KIND_ORDER: ContentKind[] = [
@@ -30,9 +31,11 @@ function setParam(params: URLSearchParams, key: string, value: string): URLSearc
   return next;
 }
 
-function emptyText(query: string, tag: string, kind: string): string {
+function emptyText(query: string, tag: string, kind: string, canAuthor: boolean): string {
   if (!query && !tag && !kind) {
-    return "The library is empty. Add content from Authoring.";
+    return canAuthor
+      ? "The library is empty. Add content from Authoring."
+      : "The library is empty.";
   }
   const parts = ["Nothing matches"];
   if (query) {
@@ -184,6 +187,7 @@ function countByKind(items: Summary[]): Map<string, number> {
 
 export function KnowledgePage() {
   useCrumbs();
+  const session = useSession();
   const [params] = useSearchParams();
   const kind = params.get("kind") ?? "";
   const tag = params.get("tag") ?? "";
@@ -220,7 +224,7 @@ export function KnowledgePage() {
         <Results
           items={shown}
           ranked={Boolean(committed)}
-          empty={emptyText(committed, tag, kind)}
+          empty={emptyText(committed, tag, kind, session.canAuthor)}
         />
       )}
     </div>

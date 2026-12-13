@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { RotateCcw } from "lucide-react";
+import { LogIn, RotateCcw } from "lucide-react";
 import { attemptHref, itemHref, operation } from "./api";
 import { useAction, useLoad } from "./hooks";
 import {
@@ -14,20 +14,32 @@ import {
 } from "./components";
 import { useCrumbs } from "./crumbs";
 import { MODE_LABEL } from "./library";
+import { listLocalAttempts, startLocalAssessment } from "./localPractice";
+import { useSession } from "./sessionContext";
 import type { Attempt, AttemptDetail, Summary } from "./types";
+
+function startButtonLabel(hasTaken: boolean, anonymous: boolean): string {
+  if (hasTaken) {
+    return "Retake";
+  }
+  return anonymous ? "Practice" : "Start";
+}
 
 function AvailableRow({
   item,
   attempts,
   pending,
+  anonymous,
   onStart,
 }: {
   item: Summary;
   attempts: Attempt[];
   pending: boolean;
+  anonymous: boolean;
   onStart: (id: string) => void;
 }) {
   const last = attempts.find((a) => a.assessment_id === item.id && a.submitted_at);
+  const fallbackMeta = anonymous ? "Local practice" : "Not taken yet";
   return (
     <li className="row">
       <KindIcon kind="assessment" />
@@ -43,7 +55,7 @@ function AvailableRow({
             {MODE_LABEL[last.mode]} · taken <DateText value={last.submitted_at} />
           </>
         ) : (
-          "Not taken yet"
+          fallbackMeta
         )}
       </span>
       <button
@@ -52,7 +64,7 @@ function AvailableRow({
         disabled={pending}
         onClick={() => onStart(item.id)}
       >
-        {last ? "Retake" : "Start"}
+        {startButtonLabel(Boolean(last), anonymous)}
       </button>
     </li>
   );
@@ -98,23 +110,101 @@ function InProgress({ attempts }: { attempts: Attempt[] }) {
   );
 }
 
+function LocalPracticeBanner({ onSignIn }: { onSignIn: () => void }) {
+  return (
+    <div className="banner" role="status">
+      <span>
+        Local practice mode — answers are checked against Pathiel and saved only in this browser.
+      </span>{" "}
+      <button type="button" className="btn btn-secondary btn-sm" onClick={onSignIn}>
+        <LogIn size={14} /> Sign in to track progress
+      </button>
+    </div>
+  );
+}
+
+function AvailableSection({
+  items,
+  attempts,
+  pending,
+  anonymous,
+  canAuthor,
+  onStart,
+}: {
+  items: Summary[];
+  attempts: Attempt[];
+  pending: boolean;
+  anonymous: boolean;
+  canAuthor: boolean;
+  onStart: (id: string) => void;
+}) {
+  const emptyText = canAuthor
+    ? "No assessments yet. Create one in Authoring from published questions."
+    : "No assessments published yet.";
+  return (
+    <Section title="Available" count={items.length}>
+      {items.length > 0 ? (
+        <ul className="list">
+          {items.map((i) => (
+            <AvailableRow
+              key={i.id}
+              item={i}
+              attempts={attempts}
+              pending={pending}
+              anonymous={anonymous}
+              onStart={onStart}
+            />
+          ))}
+        </ul>
+      ) : (
+        <Empty>{emptyText}</Empty>
+      )}
+    </Section>
+  );
+}
+
+function CompletedSection({ attempts }: { attempts: Attempt[] }) {
+  if (attempts.length === 0) {
+    return null;
+  }
+  return (
+    <Section title="Completed" count={attempts.length}>
+      <ul className="list">
+        {attempts.map((a) => (
+          <HistoryRow key={a.id} attempt={a} />
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 export function AssessmentsPage() {
   useCrumbs();
+  const session = useSession();
   const state = useLoad(
     () =>
       Promise.all([
         operation<Summary[]>("search", { kind: "assessment" }),
-        operation<Attempt[]>("list_attempts"),
+        session.isAnonymous
+          ? Promise.resolve(listLocalAttempts())
+          : operation<Attempt[]>("list_attempts"),
       ]),
-    "assessments"
+    `assessments:${session.role}`
   );
   const action = useAction();
   const nav = useNavigate();
   const [items, attempts] = state.data ?? [[], []];
   const go = useCallback((d: AttemptDetail) => nav(attemptHref(d.attempt.id)), [nav]);
   const start = useCallback(
-    (id: string) => action.run(() => operation<AttemptDetail>("start_assessment", { id }), go),
-    [action, go]
+    (id: string) =>
+      action.run(
+        () =>
+          session.isAnonymous
+            ? startLocalAssessment(id)
+            : operation<AttemptDetail>("start_assessment", { id }),
+        go
+      ),
+    [action, go, session.isAnonymous]
   );
   const startReview = useCallback(
     () => action.run(() => operation<AttemptDetail>("start_review", { limit: 6 }), go),
@@ -128,46 +218,35 @@ export function AssessmentsPage() {
       <PageHeader
         title="Assessments"
         actions={
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={action.pending}
-            onClick={startReview}
-          >
-            <RotateCcw size={15} /> Start a review session
-          </button>
+          session.isAuthenticated && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={action.pending}
+              onClick={startReview}
+            >
+              <RotateCcw size={15} /> Start a review session
+            </button>
+          )
         }
       />
+      {session.isAnonymous && <LocalPracticeBanner onSignIn={session.signIn} />}
       <ErrorMessage error={state.error ?? action.error} />
-      {state.loading && <Loading />}
-      {!state.loading && <InProgress attempts={open} />}
-      {!state.loading && (
-        <Section title="Available" count={items.length}>
-          {items.length > 0 ? (
-            <ul className="list">
-              {items.map((i) => (
-                <AvailableRow
-                  key={i.id}
-                  item={i}
-                  attempts={attempts}
-                  pending={action.pending}
-                  onStart={start}
-                />
-              ))}
-            </ul>
-          ) : (
-            <Empty>No assessments yet. Create one in Authoring from published questions.</Empty>
-          )}
-        </Section>
-      )}
-      {!state.loading && done.length > 0 && (
-        <Section title="Completed" count={done.length}>
-          <ul className="list">
-            {done.map((a) => (
-              <HistoryRow key={a.id} attempt={a} />
-            ))}
-          </ul>
-        </Section>
+      {state.loading ? (
+        <Loading />
+      ) : (
+        <>
+          <InProgress attempts={open} />
+          <AvailableSection
+            items={items}
+            attempts={attempts}
+            pending={action.pending}
+            anonymous={session.isAnonymous}
+            canAuthor={session.canAuthor}
+            onStart={start}
+          />
+          <CompletedSection attempts={done} />
+        </>
       )}
     </div>
   );

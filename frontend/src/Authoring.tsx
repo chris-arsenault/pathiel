@@ -12,6 +12,7 @@ import { TopicForm } from "./TopicForm";
 import { QuestionForm } from "./QuestionForm";
 import { AssessmentForm, BranchForm } from "./AssessmentForms";
 import { BulkTransferTab } from "./BulkTransferTab";
+import { useSession } from "./sessionContext";
 import type { Saved } from "./formState";
 import type { ContentKind } from "./types";
 
@@ -236,8 +237,7 @@ function Studio({
   );
 }
 
-export function AuthoringPage() {
-  useCrumbs();
+function AuthoringWorkspace() {
   const [params, setParams] = useSearchParams();
   const index = useStudioIndex();
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -285,4 +285,20 @@ export function AuthoringPage() {
       )}
     </div>
   );
+}
+
+export function AuthoringPage() {
+  useCrumbs();
+  const session = useSession();
+  if (!session.canAuthor) {
+    return (
+      <div className="page">
+        <PageHeader title="Authoring" />
+        <Empty action={<Link to="/paths">Browse learning paths</Link>}>
+          Author access is required to create or edit shared library content and paths.
+        </Empty>
+      </div>
+    );
+  }
+  return <AuthoringWorkspace />;
 }

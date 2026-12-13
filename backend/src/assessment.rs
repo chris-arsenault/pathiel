@@ -534,6 +534,131 @@ impl Store {
         tx.commit().await?;
         self.attempt(user, id).await
     }
+
+    /// Stateless local practice loader: returns redacted questions (no answer keys) without
+    /// persisting an attempt row, so anonymous visitors can practice locally in their browser.
+    pub async fn preview_assessment(&self, id: &str) -> Result<Value> {
+        let row = sqlx::query(
+            "SELECT revision, document FROM published_content WHERE id = $1 AND kind = 'assessment'",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(|| Error::Missing(id.into()))?;
+        let rev: i32 = row.get("revision");
+        let doc: Document = serde_json::from_value(row.get("document"))?;
+        let Content::Assessment { mode, questions } = doc.data else {
+            return Err(Error::Invalid("not an assessment".into()));
+        };
+
+        let mut items = Vec::with_capacity(questions.len());
+        for question_id in &questions {
+            let qrow = sqlx::query(
+                "SELECT revision, document FROM published_content WHERE id = $1 AND kind = 'question'",
+            )
+            .bind(question_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| Error::Missing(question_id.clone()))?;
+            let qrev: i32 = qrow.get("revision");
+            let qdoc: Document = serde_json::from_value(qrow.get("document"))?;
+            items.push(json!({
+                "question": qdoc.public(),
+                "revision": qrev,
+                "answer": Value::Null,
+                "evaluation": Value::Null
+            }));
+        }
+
+        Ok(json!({
+            "assessment": {
+                "id": doc.id,
+                "revision": rev,
+                "title": doc.title,
+                "summary": doc.summary,
+                "mode": mode.as_str()
+            },
+            "questions": items
+        }))
+    }
+
+    /// Stateless local practice answer check: validates and grades a single answer without
+    /// writing to PostgreSQL, revealing the answer key and explanation only upon submission.
+    pub async fn check_practice_answer(
+        &self,
+        question_id: &str,
+        question_revision: Option<i32>,
+        answer: Value,
+    ) -> Result<Value> {
+        if answer.is_null() {
+            return Err(Error::Invalid("answer required".into()));
+        }
+        let (rev, doc) = self
+            .load_question_revision(question_id, question_revision)
+            .await?;
+        validate_answer_for_question(&doc, &answer).map_err(Error::Invalid)?;
+        let Content::Question {
+            answer: key,
+            explanation,
+            ..
+        } = doc.data
+        else {
+            return Err(Error::Invalid("not a question".into()));
+        };
+
+        let evaluation = deterministic_grade(&key, &answer).map(|score| {
+            json!({
+                "id": Uuid::new_v4(),
+                "score": score,
+                "feedback": explanation,
+                "criterion_results": [],
+                "source": source("deterministic"),
+                "created_at": chrono::Utc::now()
+            })
+        });
+
+        Ok(json!({
+            "question_id": doc.id,
+            "revision": rev,
+            "answer": answer,
+            "evaluation": evaluation,
+            "answer_key": serde_json::to_value(key)?,
+            "explanation": explanation
+        }))
+    }
+
+    async fn load_question_revision(
+        &self,
+        question_id: &str,
+        revision: Option<i32>,
+    ) -> Result<(i32, Document)> {
+        let row = match revision {
+            Some(rev) => {
+                sqlx::query(
+                    "SELECT r.revision, r.document \
+                     FROM content_revisions r \
+                     JOIN content_items i ON i.id = r.item_id \
+                     WHERE r.item_id = $1 AND r.revision = $2 AND i.kind = 'question'",
+                )
+                .bind(question_id)
+                .bind(rev)
+                .fetch_optional(&self.pool)
+                .await?
+            }
+            None => {
+                sqlx::query(
+                    "SELECT revision, document FROM published_content WHERE id = $1 AND kind = 'question'",
+                )
+                .bind(question_id)
+                .fetch_optional(&self.pool)
+                .await?
+            }
+        }
+        .ok_or_else(|| Error::Missing(question_id.into()))?;
+        let rev: i32 = row.get("revision");
+        let doc: Document = serde_json::from_value(row.get("document"))?;
+        Ok((rev, doc))
+    }
 }
 
 async fn record_evaluation(

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import type { User } from "oidc-client-ts";
-import { setAccessToken } from "./api";
+import { setAccessToken, setApiAuthMode } from "./api";
 import { loadUser, onUserChanged, signIn, signOut } from "./auth";
 import { hasAuthConfig } from "./config";
+import { invalidateLibrary } from "./library";
 
 export type AuthState = {
   status: "loading" | "local" | "signedOut" | "signedIn";
@@ -24,25 +25,27 @@ function displayName(user: User): string {
 
 function stateForUser(user: User | null): AuthState {
   if (user?.access_token) {
+    setApiAuthMode("authenticated");
     setAccessToken(user.access_token);
+    invalidateLibrary();
     return { status: "signedIn", username: displayName(user), error: null };
   }
-  setAccessToken(null);
+  setApiAuthMode("anonymous");
+  invalidateLibrary();
   return { status: "signedOut", username: "", error: null };
 }
 
 function initialAuthState(): AuthState {
   if (hasAuthConfig()) {
+    setApiAuthMode("anonymous");
     return { status: "loading", username: "", error: null };
   }
   if (import.meta.env.DEV) {
+    setApiAuthMode("local");
     return { status: "local", username: "Local workspace", error: null };
   }
-  return {
-    status: "signedOut",
-    username: "",
-    error: "Ahara authentication configuration is missing.",
-  };
+  setApiAuthMode("anonymous");
+  return { status: "signedOut", username: "", error: null };
 }
 
 export function useAuth() {
@@ -62,7 +65,7 @@ export function useAuth() {
       .catch((err: unknown) => {
         if (active) {
           const message = err instanceof Error ? err.message : String(err);
-          setAccessToken(null);
+          setApiAuthMode("anonymous");
           setAuth({ status: "signedOut", username: "", error: message });
         }
       });
@@ -85,7 +88,8 @@ export function useAuth() {
   }, []);
 
   const handleSignOut = useCallback(() => {
-    setAccessToken(null);
+    setApiAuthMode("anonymous");
+    invalidateLibrary();
     setAuth({ status: "signedOut", username: "", error: null });
     signOut().catch((err: unknown) => {
       const message = err instanceof Error ? err.message : String(err);

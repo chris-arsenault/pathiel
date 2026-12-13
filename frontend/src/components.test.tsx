@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorMessage, PageHeader, StateLabel } from "./components";
@@ -8,6 +8,8 @@ import { ContentPicker } from "./ContentPicker";
 import { DiagnosticSummary } from "./AssessmentFeedback";
 import { SessionsTimeline } from "./SessionsPanel";
 import { CrumbProvider } from "./CrumbProvider";
+import { SessionProvider } from "./SessionProvider";
+import type { SessionContextValue } from "./sessionContext";
 import { groupByTarget } from "./understandingData";
 import type { AttemptDetail, Context, SessionSummary, TopicData, Understanding } from "./types";
 
@@ -122,6 +124,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
 });
 
@@ -218,5 +221,78 @@ describe("authoring and reading controls", () => {
     expect(screen.getByRole("menuitem", { name: "Branch on a path" })).toBeTruthy();
     expect(screen.queryByText(/Private draft/i)).toBeNull();
     expect(screen.queryByText(/Publish draft/i)).toBeNull();
+  });
+});
+
+const NOOP = () => undefined;
+const LEARNER_SESSION: SessionContextValue = {
+  status: "signedIn",
+  username: "bob",
+  error: null,
+  isAnonymous: false,
+  isAuthenticated: true,
+  role: "learner",
+  canAuthor: false,
+  signIn: NOOP,
+  signOut: NOOP,
+};
+const GUEST_SESSION: SessionContextValue = {
+  ...LEARNER_SESSION,
+  status: "signedOut",
+  username: "",
+  isAnonymous: true,
+  isAuthenticated: false,
+  role: "anonymous",
+};
+
+describe("role-based and anonymous controls", () => {
+  it("hides authoring actions for regular learners and personal actions for guests", () => {
+    const onMark = vi.fn();
+    const { rerender } = render(
+      <MemoryRouter>
+        <SessionProvider override={LEARNER_SESSION}>
+          <ContentHeader
+            ctx={SAMPLE_CONTEXT}
+            topic={SAMPLE_TOPIC_DATA}
+            pathId={null}
+            pending={false}
+            onMark={onMark}
+          />
+        </SessionProvider>
+      </MemoryRouter>
+    );
+    expect(screen.getByRole("button", { name: /Mark as studied/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /More/ }));
+    expect(screen.queryByRole("menuitem", { name: "Edit content" })).toBeNull();
+
+    rerender(
+      <MemoryRouter>
+        <SessionProvider override={GUEST_SESSION}>
+          <ContentHeader
+            ctx={SAMPLE_CONTEXT}
+            topic={SAMPLE_TOPIC_DATA}
+            pathId={null}
+            pending={false}
+            onMark={onMark}
+          />
+        </SessionProvider>
+      </MemoryRouter>
+    );
+    expect(screen.queryByRole("button", { name: /Mark as studied/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /More/ })).toBeNull();
+  });
+
+  it("blocks the authoring studio for non-author learners", () => {
+    render(
+      <MemoryRouter>
+        <CrumbProvider>
+          <SessionProvider override={LEARNER_SESSION}>
+            <AuthoringPage />
+          </SessionProvider>
+        </CrumbProvider>
+      </MemoryRouter>
+    );
+    expect(screen.getByText(/Author access is required/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Import & export" })).toBeNull();
   });
 });

@@ -2,15 +2,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   apiUrl,
   attemptHref,
+  contentApi,
   displayKind,
   itemHref,
   operation,
   pathHref,
   setAccessToken,
+  setApiAuthMode,
 } from "./api";
 
 describe("api helpers", () => {
   afterEach(() => {
+    setApiAuthMode("local");
     setAccessToken(null);
     window.__APP_CONFIG__ = undefined;
     vi.restoreAllMocks();
@@ -81,5 +84,30 @@ describe("api helpers", () => {
         headers: expect.objectContaining({ Authorization: "Bearer tok-domain" }),
       })
     );
+  });
+});
+
+describe("anonymous api mode", () => {
+  afterEach(() => {
+    setApiAuthMode("local");
+    setAccessToken(null);
+    vi.restoreAllMocks();
+  });
+
+  it("routes anonymous mode requests to /api/public without an Authorization header", async () => {
+    setApiAuthMode("anonymous");
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ paths: [] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => [] });
+    vi.stubGlobal("fetch", mockFetch);
+
+    await operation("orient");
+    await contentApi.packages();
+
+    const firstInit = mockFetch.mock.calls[0]?.[1] as { headers?: Record<string, string> };
+    expect(mockFetch.mock.calls[0]?.[0]).toBe("/api/public/operations/orient");
+    expect(firstInit.headers?.Authorization).toBeUndefined();
+    expect(mockFetch.mock.calls[1]?.[0]).toBe("/api/public/packages");
   });
 });
