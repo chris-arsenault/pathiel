@@ -1,6 +1,7 @@
 pub mod application;
 pub mod assessment;
 pub mod auth;
+mod blind_study;
 mod composition;
 pub mod content;
 pub mod db;

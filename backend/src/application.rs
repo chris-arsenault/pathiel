@@ -353,7 +353,12 @@ impl Application {
         args: &Value,
     ) -> Result<Option<Value>> {
         let result = match operation {
-            "orient" => self.store.orient(actor).await?,
+            "orient" if args["mode"] == "author" => {
+                actor.require_author()?;
+                json!({"mode":"author","actor":actor.summary(),"collections":self.store.packages().await?})
+            }
+            "orient" if args.get("mode").is_none() || args["mode"]=="learner" => self.store.orient(actor).await?,
+            "orient" => return Err(Error::Invalid("use learner or author orientation. Independent reviews require the study-specific MCP URL".into())),
             "guide" => guide::guide(optional(args, "topic"))?,
             "search" => {
                 let kind = optional(args, "kind");
@@ -397,6 +402,46 @@ impl Application {
                         optional_i32(args, "question_revision"),
                         required_field(args, "answer")?,
                     )
+                    .await?
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(result))
+    }
+
+    async fn execute_review(
+        &self,
+        actor: &Actor,
+        operation: &str,
+        args: &Value,
+    ) -> Result<Option<Value>> {
+        fn parse<T: DeserializeOwned>(args: &Value) -> Result<T> {
+            serde_json::from_value(args.clone()).map_err(|e| Error::Invalid(e.to_string()))
+        }
+        let result = match operation {
+            "read_for_authoring" => {
+                actor.require_author()?;
+                let (revision, document) = self.store.get_doc(required(args, "id")?).await?;
+                json!({"revision":revision,"document":document})
+            }
+            "start_blind_study" => {
+                self.store
+                    .start_blind_study(actor.require_author()?, parse(args)?)
+                    .await?
+            }
+            "list_blind_studies" => {
+                self.store
+                    .list_blind_studies(actor.require_author()?)
+                    .await?
+            }
+            "get_blind_study" => {
+                self.store
+                    .get_blind_study(actor.require_author()?, parse(args)?)
+                    .await?
+            }
+            "commit_blind_review" => {
+                self.store
+                    .commit_blind_review(actor.require_author()?, parse(args)?)
                     .await?
             }
             _ => return Ok(None),
@@ -684,6 +729,9 @@ impl Application {
     ) -> Result<Value> {
         client.attribute(operation, &mut args);
         if let Some(res) = self.execute_public(actor, operation, &args).await? {
+            return Ok(res);
+        }
+        if let Some(res) = self.execute_review(actor, operation, &args).await? {
             return Ok(res);
         }
         if let Some(res) = self.execute_authoring(actor, operation, &args).await? {

@@ -41,7 +41,7 @@ All document IDs are stable globally unique strings (lowercase letters/digits, `
 - Omitting a document from a package leaves it unchanged. Authors can explicitly withdraw questions and assessments from publication while preserving revision history.
 - Package version is descriptive authoring metadata, not the conflict-control mechanism; per-document expected revision protects concurrent edits.
 - To restore into a **new** database from an export, explicitly reset entry `expected_revision` fields to null before import. Current exports carry published revisions only, not full historical database state.
-- Personal annotations, assessments, evidence, and sessions are never exported. Authoring export intentionally includes question answer keys; ordinary content and MCP reads redact them. Do not put private notes in canonical content.
+- Personal annotations, assessments, evidence, and sessions are never exported. Authoring export intentionally includes question answer keys; ordinary reads redact them. Authors may explicitly inspect a key using `read_for_authoring`. Do not put private notes in canonical content.
 
 ## Deleting questions and assessments
 
@@ -159,6 +159,55 @@ Use `save_question` and `save_assessment` with only the ID and changed fields, o
 - Pathiel reserves the fixed list, then fills every draw without duplicates. Overlapping pools can exchange assignments to meet quotas. With `shuffle` omitted on creation or false, fixed questions retain their order and draws follow in the order specified. True mixes all selected questions.
 - Availability is checked at the start of every attempt against current publications. If a draw falls short, the operation returns `insufficient_questions` with its one-based draw number, requested count and available count. No partial attempt is saved. Adding or retagging questions can fill the pool for the next attempt.
 - Omitted patch fields keep their values, including hidden answer keys. Supplied lists replace the whole field. Use `difficulty: null` to clear a rating. Use `questions: []` to switch to draws only, or `draws: []` to keep only fixed questions. At least one fixed question or draw is required.
+
+## Using one account for learning and authoring
+
+An author keeps the same learner identity and history. In the web app, take assessments under **Assessments**, inspect keys in **Authoring**, and check question quality under **Blind studies**. The study screens load only collection and assessment summaries and the authorized study page. They never load the editor's collection exports.
+
+MCP connections can run concurrently under one signed-in identity. Choose the URL for each conversation. No session changes another session's permissions or the account's role.
+
+| Path on the Pathiel API host | What the connection can do |
+|---|---|
+| `/mcp` | Existing combined workflow. Ordinary reads always redact keys. Authors can explicitly call `read_for_authoring(id)` for a published document with its key, feedback and revision. |
+| `/mcp?mode=learner` | Learning and personal records only, even for authors. Normal attempt reveal rules apply. |
+| `/mcp?mode=author` | Shared content and study operations. Orientation lists collections. Reading omits the learner's history. Branch saves require canonical scope. |
+| `/mcp?mode=blind&study_id=<uuid>` | Only `orient`, `guide`, `get_blind_study` and `commit_blind_review` for one study owned by the signed-in author. |
+
+On the combined connection, `orient(mode="author")` requests just the author context for that call. The URL controls tool availability. The same authoring and study operations are available through `POST /api/operations/{operation}`.
+
+### Independent question review
+
+1. Start a study in the web app or call `start_blind_study` with exactly one selection. Use `{"collection":"example","target_id":"example:topic"}` for every published question targeting that item. Omit `target_id` for the entire collection. Alternatively pass `question_ids` in review order, or `assessment_id` for one resolved form, including draws, independent of learner scores. A draw can sample only part of a bank.
+2. Open a fresh reviewer conversation with only the returned `review_path` on the API host. Sign in as the same author. A study ID alone grants no access. Check that `orient()` reports `mode="blind"` and the intended study. Keep the author conversation, exports, earlier answers, and other connectors with access to Pathiel out of that context. A scoped connection cannot erase prior knowledge or prevent access through separately supplied credentials.
+3. Read `guide(topic="blind_study")`. Call `get_blind_study` with `study_id` to resume at the first unfinished item. Pages default to ten questions. Use a zero-based `offset` and a `limit` from 1 to 50. Item numbers and choice positions start at 1.
+4. Send one or more unfinished items to `commit_blind_review` with the study ID and the returned stage. Every entry needs `number` plus the fields below. Commits are atomic and permanent. After a conflict, reread the study and skip completed items. All questions advance together.
+
+| Stage | Visible material | Required evidence |
+|---|---|---|
+| `solve` | Prompt and any committed solution. Titles, IDs, metadata, options and keys stay hidden. | Text fields `answer`, `reasoning` and `assumptions`. Give a concise justification and flag insufficient information. |
+| `inspect` | Question kind, option text and independent solution. | `positions` lists every defensible choice, even when a single-choice item has several. Use `[]` for none or free response. Supply `verification` with method and result, `findings` on ambiguity, cues, distractors and depth, and the specific `capability` tested. |
+| `reconcile` | Pinned document including key, explanation and targets. `matches_key` compares selected options or exact text. Rubrics return null for manual comparison. | `disposition` of `accept`, `revise` or `reject` plus `rationale`. Investigate disagreements using evidence. Check feedback, alignment and redundancy even when answers agree. |
+| `complete` | All evidence and decisions, still pinned after edits or withdrawal. | Read-only. Resume with `list_blind_studies` and `get_blind_study`. |
+
+For example, a single inspection commitment uses this shape.
+
+```json
+{
+  "study_id": "<study UUID>",
+  "stage": "inspect",
+  "items": [{
+    "number": 1,
+    "positions": [1, 3],
+    "verification": "Substitution satisfies both alternatives under the stated assumptions.",
+    "findings": "Two choices are equivalent despite the single-choice instruction.",
+    "capability": "Recognize equivalent expressions"
+  }]
+}
+```
+
+After inspection, request `offset=0` for whole-bank `coverage` grouped by the reviewer's exact capability labels and the authored targets. Compare groups against the intended curriculum, look for repeated reasoning and missing skills, and cite concrete checks or sources. Run numerical checks or reconstruct proofs outside Pathiel. The service records evidence and key comparisons. It does not certify correctness or estimate population difficulty.
+
+Study data is private to the author and excluded from exports, attempts, learning evidence, progress and review selection. Apply agreed corrections separately through the normal authoring tools with the reviewed `expected_revision`. Decisions never modify publication automatically.
 
 ## External tutoring and agent parity
 

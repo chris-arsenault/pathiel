@@ -6,7 +6,7 @@ import { ErrorMessage, Segmented } from "./components";
 import { sourceLabel, verdict } from "./library";
 import { evaluateLocalAnswer } from "./localPractice";
 import { Markdown } from "./MarkdownView";
-import type { AttemptDetail, AttemptQuestion, Criterion } from "./types";
+import type { AnswerKey, Choice, AttemptDetail, AttemptQuestion, Criterion } from "./types";
 
 function weightedScore(criteria: Criterion[], scores: Record<string, number>): number {
   const total = criteria.reduce((n, c) => n + c.weight, 0);
@@ -110,13 +110,18 @@ function SelfEvaluation({
   );
 }
 
-function Expected({ q }: { q: AttemptQuestion }) {
-  const key = q.answer_key;
+export function Expected({
+  answerKey: key,
+  choices,
+}: {
+  answerKey?: AnswerKey;
+  choices: Choice[];
+}) {
   if (!key) {
     return null;
   }
   if (key.type === "choices") {
-    const right = q.question.data.choices.filter((c) => key.ids.includes(c.id));
+    const right = choices.filter((c) => key.ids.includes(c.id));
     return (
       <div className="expected">
         <h4>Answer</h4>
@@ -181,7 +186,7 @@ export function AnswerFeedback({
       {feedbackTexts(q).map((text) => (
         <Markdown key={text}>{text}</Markdown>
       ))}
-      <Expected q={q} />
+      <Expected answerKey={q.answer_key} choices={q.question.data.choices} />
       {submitted && q.answer_key?.type === "rubric" && (
         <SelfEvaluation q={q} attemptId={attemptId} local={local} onUpdated={onUpdated} />
       )}

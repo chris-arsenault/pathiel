@@ -13,6 +13,8 @@ pub enum Error {
     Missing(String),
     #[error("{0}")]
     Conflict(String),
+    #[error("review stage changed or item already committed. Current stage is {0}")]
+    StudyConflict(&'static str),
     #[error(
         "Draw {draw} needs {requested} distinct questions. Only {available} can be allocated after fixed questions and other draws."
     )]
@@ -54,7 +56,8 @@ impl Error {
             Self::UnknownReferences { .. } => (StatusCode::BAD_REQUEST, self.to_string()),
             Self::Missing(s) => (StatusCode::NOT_FOUND, s.clone()),
             Self::Conflict(s) => (StatusCode::CONFLICT, s.clone()),
-            Self::InsufficientQuestions { .. }
+            Self::StudyConflict(_)
+            | Self::InsufficientQuestions { .. }
             | Self::ContentInUse(_)
             | Self::DeletedId(_)
             | Self::RevisionConflict { .. } => (StatusCode::CONFLICT, self.to_string()),
@@ -70,6 +73,10 @@ impl Error {
     pub fn recovery_payload(&self) -> Value {
         let (_, message) = self.status_and_message();
         match self {
+            Self::StudyConflict(stage) => json!({
+                "code":"study_conflict", "error":message, "stage":stage,
+                "next_action":"Call get_blind_study to resume at the next incomplete item. Commitments are permanent."
+            }),
             Self::InsufficientQuestions {
                 draw,
                 requested,
@@ -113,7 +120,7 @@ impl Error {
             Self::Invalid(_) => json!({
                 "code": "invalid_input",
                 "error": message,
-                "next_action": "Call guide(topic='authoring') or guide(topic='assessments') for exact field requirements."
+                "next_action": "Call guide(topic='authoring') or guide(topic='assessments') or guide(topic='blind_study') for exact field requirements."
             }),
             Self::Missing(_) => json!({
                 "code": "not_found",

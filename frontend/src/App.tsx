@@ -12,6 +12,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   FileJson,
+  ScanSearch,
   GitBranch,
   LayoutDashboard,
   LibraryBig,
@@ -31,6 +32,7 @@ import { AttemptPage } from "./AssessmentAttempt";
 import { OverviewPage } from "./Overview";
 import { NotebookPage } from "./Notebook";
 import { ReviewPage } from "./ReviewPage";
+import { BlindStudies } from "./BlindStudies";
 import { AuthoringPage } from "./Authoring";
 import { Empty, ErrorMessage, Loading } from "./components";
 import { CrumbProvider } from "./CrumbProvider";
@@ -120,6 +122,10 @@ function Rail({ open, onClose }: { open: boolean; onClose: () => void }) {
             <FileJson size={17} />
             Authoring
           </NavLink>
+          <NavLink to="/studies" className={navLinkClass} onClick={onClose}>
+            <ScanSearch size={17} />
+            Blind studies
+          </NavLink>
         </nav>
       )}
       <RailFooter />
@@ -201,6 +207,7 @@ function WorkspaceRoutes() {
       <Route path="/assessments/attempt/:id" element={<AttemptPage />} />
       <Route path="/notebook" element={<NotebookPage />} />
       <Route path="/review" element={<ReviewPage />} />
+      <Route path="/studies/:studyId?" element={<BlindStudies />} />
       <Route path="/authoring" element={<AuthoringPage />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
