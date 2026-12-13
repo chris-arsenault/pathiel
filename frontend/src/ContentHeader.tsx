@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { BookMarked, Check, SkipForward } from "lucide-react";
+import { BookMarked, Check, Pencil, SkipForward } from "lucide-react";
 import { displayKind, pathHref } from "./api";
 import { Badge, PageHeading } from "./components";
 import type { Context, RevisionProvenance, TopicData } from "./types";
@@ -16,11 +16,13 @@ function provenanceLabel(revision: number, provenance?: RevisionProvenance): str
 }
 
 function ContentActions({
+  docId,
   isTopic,
   completed,
   pending,
   onMark,
 }: {
+  docId: string;
   isTopic: boolean;
   completed: boolean;
   pending: boolean;
@@ -28,6 +30,10 @@ function ContentActions({
 }) {
   return (
     <div className="actions">
+      <Link className="button quiet" to={`/authoring?edit=${encodeURIComponent(docId)}`}>
+        <Pencil size={15} />
+        Edit
+      </Link>
       <button
         type="button"
         className="button secondary"
@@ -59,22 +65,6 @@ function ContentActions({
           </button>
         </>
       )}
-    </div>
-  );
-}
-
-function PrivateDraftNotice({ count }: { count: number }) {
-  if (count === 0) {
-    return null;
-  }
-  const noun = count === 1 ? "draft" : "drafts";
-  return (
-    <div className="authoring-warning" role="note">
-      <strong>Private tutor draft pending review</strong>
-      <p>
-        You have {count} unpublished tutor {noun} linked to this entry. Private drafts do not modify
-        canonical material until published in <Link to="/authoring">Authoring</Link>.
-      </p>
     </div>
   );
 }
@@ -111,6 +101,7 @@ export function ContentHeader({
         description={doc.summary}
         actions={
           <ContentActions
+            docId={doc.id}
             isTopic={Boolean(topic)}
             completed={lastCompletion?.event === "completed"}
             pending={pending}
@@ -128,7 +119,6 @@ export function ContentHeader({
         </span>
         {lastCompletion && <Badge tone="success">{displayKind(lastCompletion.event)}</Badge>}
       </div>
-      <PrivateDraftNotice count={(ctx.drafts ?? []).length} />
     </>
   );
 }

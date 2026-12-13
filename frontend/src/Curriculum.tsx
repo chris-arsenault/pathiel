@@ -8,7 +8,7 @@ import { Markdown } from "./MarkdownView";
 import type { Branch, PathDetail, Summary } from "./types";
 
 export function PathsPage() {
-  const state = useLoad(() => operation<Summary[]>("search_knowledge", { kind: "path" }), "paths");
+  const state = useLoad(() => operation<Summary[]>("search", { kind: "path" }), "paths");
   const paths = state.data ?? [];
 
   return (
@@ -39,7 +39,8 @@ export function PathsPage() {
       )}
       {!state.loading && paths.length === 0 && (
         <Empty>
-          No learning paths yet. Import an educational content package from the authoring workspace.
+          No learning paths yet. Create one directly or bulk-import a collection in the authoring
+          workspace.
         </Empty>
       )}
     </>
@@ -343,7 +344,7 @@ function PathCurriculumView({
 
 export function PathPage() {
   const { id = "" } = useParams();
-  const state = useLoad(() => operation<PathDetail>("get_learning_path", { id }), `path:${id}`);
+  const state = useLoad(() => operation<PathDetail>("get_path", { id }), `path:${id}`);
   const [view, setView] = useState<"outline" | "graph">("outline");
 
   if (state.loading) {
@@ -376,14 +377,19 @@ export function PathPage() {
         title={path.title}
         description={path.summary}
         actions={
-          next && (
-            <Link
-              className="button primary"
-              to={`${itemHref(next)}?path=${encodeURIComponent(path.id)}`}
-            >
-              Continue <ArrowRight size={16} />
+          <div className="button-row">
+            <Link className="button" to={`/authoring?edit=${encodeURIComponent(path.id)}`}>
+              <GitBranch size={16} /> Add branch
             </Link>
-          )
+            {next && (
+              <Link
+                className="button primary"
+                to={`${itemHref(next)}?path=${encodeURIComponent(path.id)}`}
+              >
+                Continue <ArrowRight size={16} />
+              </Link>
+            )}
+          </div>
         }
       />
       <Panel className="goal-panel">

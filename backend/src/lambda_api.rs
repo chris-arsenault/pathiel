@@ -1,22 +1,13 @@
 use crate::{
     application::Application,
     auth,
-    domain::{Entry, Package, RevisionProvenance},
+    domain::{Package, RevisionProvenance},
     error::{Error, Result},
     mcp::{self, MCP_PROTOCOL_VERSION, McpHttpReply},
 };
 use lambda_http::{Body, Request, Response, http::StatusCode};
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use uuid::Uuid;
-
-#[derive(Debug, Default, Deserialize)]
-struct PublishDraftRequest {
-    #[serde(default)]
-    entries: Option<Vec<Entry>>,
-    #[serde(default)]
-    rationale: Option<String>,
-}
 
 #[derive(Clone)]
 pub struct LambdaState {
@@ -47,8 +38,8 @@ fn empty_response(status: StatusCode, origin: &str) -> Response<Body> {
 }
 
 fn error_response(err: Error, origin: &str) -> Response<Body> {
-    let (status, message) = err.status_and_message();
-    json_response(status, origin, json!({ "error": message }))
+    let (status, _) = err.status_and_message();
+    json_response(status, origin, err.recovery_payload())
 }
 
 fn mcp_unauthorized(state: &LambdaState) -> Response<Body> {
@@ -131,23 +122,6 @@ async fn handle_api(request: Request, state: &LambdaState) -> Result<Value> {
         let pkg: Package = parse_body(request.body())?;
         let prov = RevisionProvenance::authoring(&user.sub, "web_import");
         return state.app.store.import_with_provenance(pkg, &prov).await;
-    }
-    if method == "POST"
-        && let Some(rest) = path.strip_prefix("/api/drafts/")
-        && let Some(raw_id) = rest.strip_suffix("/publish")
-    {
-        let draft_id = Uuid::parse_str(&decode_path_segment(raw_id)?)
-            .map_err(|_| Error::Invalid("invalid draft ID".into()))?;
-        let req: PublishDraftRequest = match request.body() {
-            Body::Empty => PublishDraftRequest::default(),
-            Body::Text(t) if t.trim().is_empty() => PublishDraftRequest::default(),
-            other => parse_body(other)?,
-        };
-        return state
-            .app
-            .store
-            .publish_draft(&user.sub, draft_id, req.entries, req.rationale.as_deref())
-            .await;
     }
     if method == "GET"
         && let Some(raw_id) = path.strip_prefix("/api/packages/")

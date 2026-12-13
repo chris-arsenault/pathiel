@@ -15,14 +15,14 @@ import {
   UnderstandingRow,
 } from "./components";
 import { ArtifactCard } from "./Annotations";
-import type { AttemptDetail, Evidence, Profile, Recommendations } from "./types";
+import type { AttemptDetail, Evidence, OrientData, Profile } from "./types";
 
 const REVIEW_TABS = ["priorities", "all", "evidence"] as const;
 type ReviewTab = (typeof REVIEW_TABS)[number];
 
-function ReviewPriorities({ recs, onChange }: { recs: Recommendations; onChange: () => void }) {
-  const assessments = recs.assessments ?? [];
-  const pendingEvals = recs.pending_evaluations ?? [];
+function ReviewPriorities({ orient, onChange }: { orient: OrientData; onChange: () => void }) {
+  const assessments = orient.recommended_assessments ?? [];
+  const pendingEvals = orient.pending_evaluations ?? [];
   return (
     <>
       {pendingEvals.length > 0 && (
@@ -53,8 +53,8 @@ function ReviewPriorities({ recs, onChange }: { recs: Recommendations; onChange:
           title="Concepts to revisit"
           subtitle="Recent difficulty or aging evidence of demonstrated understanding"
         >
-          {recs.gaps.length > 0 ? (
-            recs.gaps.map((g) => (
+          {orient.review_gaps.length > 0 ? (
+            orient.review_gaps.map((g) => (
               <UnderstandingRow
                 key={`${g.target_id}-${g.objective_id ?? ""}-${g.dimension}`}
                 item={g}
@@ -75,11 +75,11 @@ function ReviewPriorities({ recs, onChange }: { recs: Recommendations; onChange:
           </Link>
         </Panel>
       </div>
-      <Panel title="Tutor recommendations and open questions">
-        {recs.artifacts.length > 0 ? (
-          recs.artifacts.map((a) => <ArtifactCard key={a.id} item={a} onChange={onChange} />)
+      <Panel title="Open notes, gotchas, questions, and recommendations">
+        {orient.open_notes.length > 0 ? (
+          orient.open_notes.map((a) => <ArtifactCard key={a.id} item={a} onChange={onChange} />)
         ) : (
-          <Empty>No unresolved recommendations or questions.</Empty>
+          <Empty>No unresolved recommendations, gotchas, or questions.</Empty>
         )}
       </Panel>
     </>
@@ -172,17 +172,17 @@ function EvidenceHistoryPanel({ profile, onChanged }: { profile: Profile; onChan
 
 function ReviewTabContent({
   view,
-  recs,
+  orient,
   profile,
   onReload,
 }: {
   view: ReviewTab;
-  recs: Recommendations;
+  orient: OrientData;
   profile: Profile;
   onReload: () => void;
 }) {
   if (view === "priorities") {
-    return <ReviewPriorities recs={recs} onChange={onReload} />;
+    return <ReviewPriorities orient={orient} onChange={onReload} />;
   }
   if (view === "evidence") {
     return <EvidenceHistoryPanel profile={profile} onChanged={onReload} />;
@@ -208,11 +208,7 @@ function ReviewTabContent({
 
 export function ReviewPage() {
   const state = useLoad(
-    () =>
-      Promise.all([
-        operation<Recommendations>("get_recommendations"),
-        operation<Profile>("get_learner_profile"),
-      ]),
+    () => Promise.all([operation<OrientData>("orient"), operation<Profile>("get_learner_profile")]),
     "review"
   );
   const [view, setView] = useState<ReviewTab>("priorities");
@@ -221,7 +217,7 @@ export function ReviewPage() {
 
   const startTargetedReview = useCallback(() => {
     action.run(
-      () => operation<AttemptDetail>("start_review_attempt", { limit: 6 }),
+      () => operation<AttemptDetail>("start_review", { limit: 6 }),
       (a) => nav(attemptHref(a.attempt.id))
     );
   }, [action, nav]);
@@ -233,7 +229,7 @@ export function ReviewPage() {
     return <ErrorMessage error={state.error ?? "Review unavailable"} />;
   }
 
-  const [recs, profile] = state.data;
+  const [orient, profile] = state.data;
 
   return (
     <>
@@ -242,7 +238,7 @@ export function ReviewPage() {
         title="Review"
         description="Revisit gaps, retain previously demonstrated knowledge, and investigate the evidence behind your learning profile."
         actions={
-          recs.gaps.length > 0 && (
+          orient.review_gaps.length > 0 && (
             <button
               type="button"
               className="button primary"
@@ -267,7 +263,7 @@ export function ReviewPage() {
           </button>
         ))}
       </div>
-      <ReviewTabContent view={view} recs={recs} profile={profile} onReload={state.reload} />
+      <ReviewTabContent view={view} orient={orient} profile={profile} onReload={state.reload} />
     </>
   );
 }

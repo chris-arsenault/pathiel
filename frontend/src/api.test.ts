@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   apiUrl,
   attemptHref,
-  contentApi,
   displayKind,
   itemHref,
   operation,
@@ -37,10 +36,10 @@ describe("api helpers", () => {
     });
     vi.stubGlobal("fetch", mockFetch);
 
-    const data = await operation<{ ok: boolean }>("get_recommendations");
+    const data = await operation<{ ok: boolean }>("orient");
     expect(data.ok).toBe(true);
     expect(mockFetch).toHaveBeenCalledWith(
-      "/api/operations/get_recommendations",
+      "/api/operations/orient",
       expect.objectContaining({
         method: "POST",
         headers: expect.objectContaining({ Authorization: "Bearer tok-123" }),
@@ -57,28 +56,29 @@ describe("api helpers", () => {
     );
   });
 
-  it("posts explicit draft publication requests to /api/drafts/{id}/publish", async () => {
-    setAccessToken("tok-pub");
+  it("invokes domain-native operations like orient and save_knowledge", async () => {
+    setAccessToken("tok-domain");
     const mockFetch = vi.fn().mockResolvedValueOnce({
       ok: true,
       json: async () => ({
-        published: true,
-        draft_id: "draft-1",
-        package_id: "deep-learning",
-        changed: 2,
+        saved: [{ id: "dl:new-concept", revision: 1, status: "created" }],
+        changed: 1,
         unchanged: 0,
       }),
     });
     vi.stubGlobal("fetch", mockFetch);
 
-    const res = await contentApi.publishDraft("draft-1", { rationale: "Reviewed citations" });
-    expect(res.published).toBe(true);
-    expect(res.changed).toBe(2);
+    const res = await operation<{ changed: number }>("save_knowledge", {
+      id: "dl:new-concept",
+      kind: "concept",
+      title: "New Concept",
+    });
+    expect(res.changed).toBe(1);
     expect(mockFetch).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/publish",
+      "/api/operations/save_knowledge",
       expect.objectContaining({
         method: "POST",
-        headers: expect.objectContaining({ Authorization: "Bearer tok-pub" }),
+        headers: expect.objectContaining({ Authorization: "Bearer tok-domain" }),
       })
     );
   });

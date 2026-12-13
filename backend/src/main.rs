@@ -9,25 +9,15 @@ use pathiel::{
     application::Application,
     content::Store,
     db,
-    domain::{Entry, Package, RevisionProvenance},
+    domain::{Package, RevisionProvenance},
     error::{Error, Result},
     mcp::{self, MCP_PROTOCOL_VERSION, McpHttpReply},
 };
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     env,
     net::{Ipv4Addr, SocketAddr},
 };
-use uuid::Uuid;
-
-#[derive(Debug, Default, Deserialize)]
-struct PublishDraftRequest {
-    #[serde(default)]
-    entries: Option<Vec<Entry>>,
-    #[serde(default)]
-    rationale: Option<String>,
-}
 
 #[derive(Clone)]
 struct LocalState {
@@ -75,23 +65,6 @@ async fn import(
     let prov = RevisionProvenance::authoring(&state.learner, "web_import");
     Ok(Json(
         state.app.store.import_with_provenance(pkg, &prov).await?,
-    ))
-}
-
-async fn publish_draft(
-    State(state): State<LocalState>,
-    headers: HeaderMap,
-    Path(id): Path<Uuid>,
-    payload: Option<Json<PublishDraftRequest>>,
-) -> Result<Json<Value>> {
-    local_request(&headers)?;
-    let req = payload.map(|Json(v)| v).unwrap_or_default();
-    Ok(Json(
-        state
-            .app
-            .store
-            .publish_draft(&state.learner, id, req.entries, req.rationale.as_deref())
-            .await?,
     ))
 }
 
@@ -152,7 +125,6 @@ async fn serve(
         .route("/api/packages", get(packages))
         .route("/api/packages/import", post(import))
         .route("/api/packages/{id}", get(export))
-        .route("/api/drafts/{id}/publish", post(publish_draft))
         .route(
             "/mcp",
             head(mcp_head)

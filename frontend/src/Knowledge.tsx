@@ -107,7 +107,7 @@ export function KnowledgePage() {
 
   const state = useLoad(
     () =>
-      operation<Summary[]>("search_knowledge", {
+      operation<Summary[]>("search", {
         query: committed,
         kind: kind || null,
         tag: committedTag || null,

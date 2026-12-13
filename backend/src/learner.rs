@@ -62,10 +62,13 @@ async fn insert_artifacts(
     for artifact in items {
         if !matches!(
             artifact.kind.as_str(),
-            "note" | "gotcha" | "question" | "recommendation" | "path_proposal" | "content_draft"
+            "note" | "gotcha" | "question" | "recommendation"
         ) || artifact.title.trim().is_empty()
         {
-            return Err(Error::Invalid("invalid learning artifact".into()));
+            return Err(Error::Invalid(
+                "note kind must be note, gotcha, question, or recommendation with a non-empty title"
+                    .into(),
+            ));
         }
         if let Some(target_id) = &artifact.target_id {
             store.get_doc(target_id).await?;
@@ -193,6 +196,7 @@ impl Store {
         {
             return Ok(replayed);
         }
+        let collected_artifacts = input.collect_artifacts();
         let session_id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO learning_sessions(id, learner_id, title, summary, source, idempotency_key) \
@@ -207,18 +211,106 @@ impl Store {
         .execute(&mut *tx)
         .await?;
 
-        let artifacts =
-            insert_artifacts(self, &mut tx, user, session_id, &source, input.artifacts).await?;
+        let artifacts = insert_artifacts(
+            self,
+            &mut tx,
+            user,
+            session_id,
+            &source,
+            collected_artifacts,
+        )
+        .await?;
         let evidence =
             insert_evidence(self, &mut tx, user, session_id, &source, input.evidence).await?;
 
         tx.commit().await?;
         Ok(json!({
             "session_id": session_id,
+            "notes": artifacts,
             "artifacts": artifacts,
             "evidence": evidence,
             "replayed": false
         }))
+    }
+
+    pub async fn save_note(&self, user: &str, input: SaveNoteInput) -> Result<Value> {
+        if let Some(id) = input.id {
+            return self
+                .edit_artifact(
+                    user,
+                    id,
+                    input.title.as_deref(),
+                    input.body.as_deref(),
+                    input.status.as_deref(),
+                )
+                .await;
+        }
+        let kind = input.kind.as_deref().unwrap_or("note");
+        let title = input
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| Error::Invalid("note title required".into()))?;
+        if !matches!(kind, "note" | "gotcha" | "question" | "recommendation") {
+            return Err(Error::Invalid(
+                "note kind must be note, gotcha, question, or recommendation".into(),
+            ));
+        }
+        if let Some(target_id) = &input.target_id {
+            self.get_doc(target_id).await?;
+        }
+        let source = input.source.unwrap_or(Source {
+            kind: "self_report".into(),
+            provider: Some("web".into()),
+            reference: None,
+            excerpt: None,
+        });
+        let stamped = stamp_source(&source, user)?;
+        let id = Uuid::new_v4();
+        let row: Value = sqlx::query_scalar(
+            "INSERT INTO learning_artifacts \
+             (id, learner_id, target_id, kind, title, body, payload, source) \
+             VALUES ($1, $2, $3, $4, $5, $6, '{}'::jsonb, $7) \
+             RETURNING to_jsonb(learning_artifacts) - 'learner_id'",
+        )
+        .bind(id)
+        .bind(user)
+        .bind(input.target_id)
+        .bind(kind)
+        .bind(title)
+        .bind(input.body.unwrap_or_default())
+        .bind(stamped)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row)
+    }
+
+    pub async fn list_notes(
+        &self,
+        user: &str,
+        target: Option<&str>,
+        kind: Option<&str>,
+        status: Option<&str>,
+    ) -> Result<Value> {
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "SELECT to_jsonb(a) - 'learner_id' \
+             FROM learning_artifacts a \
+             WHERE learner_id = $1 \
+               AND kind IN ('note', 'gotcha', 'question', 'recommendation') \
+               AND ($2::text IS NULL OR target_id = $2 OR $2 = ANY(related_ids)) \
+               AND ($3::text IS NULL OR kind = $3) \
+               AND ($4::text IS NULL OR status = $4) \
+             ORDER BY updated_at DESC \
+             LIMIT 200",
+        )
+        .bind(user)
+        .bind(target)
+        .bind(kind)
+        .bind(status)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(json!(rows))
     }
 
     pub async fn sessions(&self, user: &str, limit: usize) -> Result<Value> {
@@ -434,17 +526,111 @@ impl Store {
         }))
     }
 
-    fn split_context_artifacts(all: &Value) -> (Vec<Value>, Vec<Value>) {
-        let mut annotations = Vec::new();
-        let mut drafts = Vec::new();
-        for item in all.as_array().into_iter().flatten() {
-            if item["kind"] == "content_draft" && item["status"] == "open" {
-                drafts.push(item.clone());
-            } else if item["kind"] != "content_draft" {
-                annotations.push(item.clone());
+    pub async fn read(&self, user: &str, id: &str, include_personal: bool) -> Result<Value> {
+        let content = self.get(id).await?;
+        let (_, doc) = self.get_doc(id).await?;
+        let mut related = Vec::new();
+        for link in doc.references().into_iter().take(50) {
+            let (revision, target_doc) = self.get_doc(&link.target_id).await?;
+            if !matches!(target_doc.data, Content::Question { .. }) {
+                related.push(json!({
+                    "id": target_doc.id,
+                    "title": target_doc.title,
+                    "summary": target_doc.summary,
+                    "kind": target_doc.data.kind(),
+                    "revision": revision,
+                    "relation": link.relation
+                }));
             }
         }
-        (annotations, drafts)
+        if !include_personal {
+            return Ok(json!({ "content": content, "related": related }));
+        }
+        let profile = self.profile(user, Some(id)).await?;
+        let notes = self.list_notes(user, Some(id), None, None).await?;
+        Ok(json!({
+            "content": content,
+            "related": related,
+            "profile": profile,
+            "notes": notes
+        }))
+    }
+
+    async fn summarize_path_for_orient(&self, user: &str, path_summary: &Value) -> Result<Value> {
+        let id = path_summary["id"].as_str().unwrap_or("");
+        let detail = self.path(user, id).await?;
+        let total_topics = detail["topics"].as_array().map_or(0, Vec::len);
+        let activity = detail["activity"].as_array();
+        let completed_count = activity
+            .into_iter()
+            .flatten()
+            .filter(|a| a["event"] == "completed")
+            .count();
+        let done_ids: std::collections::HashSet<&str> = activity
+            .into_iter()
+            .flatten()
+            .filter(|a| matches!(a["event"].as_str(), Some("completed" | "skipped")))
+            .filter_map(|a| a["item_id"].as_str())
+            .collect();
+        let next_id = detail["document"]["data"]["primary"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .find(|tid| !done_ids.contains(tid));
+        let next_topic = next_id.map(|tid| {
+            let title = detail["topics"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|t| t["id"].as_str() == Some(tid))
+                .and_then(|t| t["title"].as_str())
+                .unwrap_or(tid);
+            json!({ "id": tid, "title": title })
+        });
+        Ok(json!({
+            "id": id,
+            "title": path_summary["title"],
+            "summary": path_summary["summary"],
+            "completed_topics": completed_count,
+            "total_topics": total_topics,
+            "next_topic": next_topic
+        }))
+    }
+
+    pub async fn orient(&self, user: &str) -> Result<Value> {
+        let raw_paths = self.search("", Some("path"), None).await?;
+        let mut paths = Vec::new();
+        for p in raw_paths.as_array().into_iter().flatten() {
+            paths.push(self.summarize_path_for_orient(user, p).await?);
+        }
+        let recs = self.recommendations(user).await?;
+        let sessions = self.sessions(user, 5).await?;
+        let profile = self.profile(user, None).await?;
+        let recent_activity: Vec<Value> = profile["activity"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(8)
+            .cloned()
+            .collect();
+        let open_notes: Vec<Value> = recs["artifacts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(15)
+            .cloned()
+            .collect();
+        Ok(json!({
+            "paths": paths,
+            "review_gaps": recs["gaps"],
+            "pending_evaluations": recs["pending_evaluations"],
+            "recommended_assessments": recs["assessments"],
+            "open_notes": open_notes,
+            "recent_sessions": sessions,
+            "recent_activity": recent_activity,
+            "understanding_count": profile["understanding"].as_array().map_or(0, Vec::len)
+        }))
     }
 
     async fn resolve_personal_branches(
@@ -478,35 +664,6 @@ impl Store {
             personal.push(branch_val);
         }
         Ok(personal)
-    }
-
-    pub async fn learning_context(&self, user: &str, id: &str) -> Result<Value> {
-        let content = self.get(id).await?;
-        let profile = self.profile(user, Some(id)).await?;
-        let all_artifacts = self.artifacts(user, Some(id)).await?;
-        let (annotations, drafts) = Self::split_context_artifacts(&all_artifacts);
-        let (_, doc) = self.get_doc(id).await?;
-        let mut related = Vec::new();
-        for link in doc.references().into_iter().take(50) {
-            let (revision, target_doc) = self.get_doc(&link.target_id).await?;
-            if !matches!(target_doc.data, Content::Question { .. }) {
-                related.push(json!({
-                    "id": target_doc.id,
-                    "title": target_doc.title,
-                    "summary": target_doc.summary,
-                    "kind": target_doc.data.kind(),
-                    "revision": revision,
-                    "relation": link.relation
-                }));
-            }
-        }
-        Ok(json!({
-            "content": content,
-            "related": related,
-            "profile": profile,
-            "annotations": annotations,
-            "drafts": drafts
-        }))
     }
 
     pub async fn path(&self, user: &str, id: &str) -> Result<Value> {
@@ -602,7 +759,7 @@ impl Store {
             "SELECT to_jsonb(a) - 'learner_id' \
              FROM learning_artifacts a \
              WHERE learner_id = $1 AND status = 'open' \
-               AND kind IN ('recommendation', 'path_proposal', 'question', 'gotcha') \
+               AND kind IN ('recommendation', 'question', 'gotcha', 'note') \
              ORDER BY created_at DESC \
              LIMIT 100",
         )
@@ -666,85 +823,11 @@ impl Store {
         .fetch_all(&self.pool)
         .await?;
         Ok(json!({
+            "notes": rows,
             "artifacts": rows,
             "gaps": gaps,
             "assessments": assessments,
             "pending_evaluations": pending_evaluations
         }))
-    }
-
-    async fn validate_branch_for_path(
-        &self,
-        tx: &mut Transaction<'_, Postgres>,
-        user: &str,
-        path_id: &str,
-        branch: &Branch,
-    ) -> Result<()> {
-        let (_, mut path) = self.get_doc(path_id).await?;
-        let Content::Path { branches, .. } = &mut path.data else {
-            return Err(Error::Invalid("proposal target must be a path".into()));
-        };
-        let existing: Vec<Value> = sqlx::query_scalar(
-            "SELECT branch FROM personal_path_branches WHERE learner_id = $1 AND path_id = $2",
-        )
-        .bind(user)
-        .bind(path_id)
-        .fetch_all(&mut **tx)
-        .await?;
-        for b in existing {
-            branches.push(serde_json::from_value(b)?);
-        }
-        branches.push(branch.clone());
-        path.validate().map_err(Error::Invalid)?;
-
-        for topic_id in &branch.topics {
-            if !matches!(self.get_doc(topic_id).await?.1.data, Content::Topic { .. }) {
-                return Err(Error::Invalid("branch must contain topics".into()));
-            }
-        }
-        Ok(())
-    }
-
-    pub async fn apply_branch(&self, user: &str, id: Uuid) -> Result<Value> {
-        let mut tx = self.pool.begin().await?;
-        let row = sqlx::query(
-            "SELECT target_id, payload FROM learning_artifacts \
-             WHERE id = $1 AND learner_id = $2 AND kind = 'path_proposal' AND status = 'open' \
-             FOR UPDATE",
-        )
-        .bind(id)
-        .bind(user)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| Error::Missing("open path proposal".into()))?;
-        let path_id: String = row.try_get("target_id")?;
-        let payload: Value = row.try_get("payload")?;
-        let mut branch: Branch = serde_json::from_value(payload)?;
-        branch.id = format!("personal-{id}");
-
-        self.validate_branch_for_path(&mut tx, user, &path_id, &branch)
-            .await?;
-
-        sqlx::query(
-            "INSERT INTO personal_path_branches(id, learner_id, path_id, proposal_id, branch) \
-             VALUES ($1, $2, $3, $4, $5)",
-        )
-        .bind(Uuid::new_v4())
-        .bind(user)
-        .bind(path_id)
-        .bind(id)
-        .bind(serde_json::to_value(branch)?)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "UPDATE learning_artifacts SET status = 'accepted', updated_at = now() \
-             WHERE id = $1 AND learner_id = $2",
-        )
-        .bind(id)
-        .bind(user)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok(json!({ "accepted": true, "proposal_id": id }))
     }
 }

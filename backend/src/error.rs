@@ -3,7 +3,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -13,6 +13,16 @@ pub enum Error {
     Missing(String),
     #[error("{0}")]
     Conflict(String),
+    #[error("{item_id} requires expected_revision {current_revision}")]
+    RevisionConflict {
+        item_id: String,
+        current_revision: i32,
+    },
+    #[error("{item_id} references unknown items: {}", missing_ids.join(", "))]
+    UnknownReferences {
+        item_id: String,
+        missing_ids: Vec<String>,
+    },
     #[error("{0}")]
     Forbidden(String),
     #[error("{0}")]
@@ -29,8 +39,10 @@ impl Error {
     pub fn status_and_message(&self) -> (StatusCode, String) {
         match self {
             Self::Invalid(s) => (StatusCode::BAD_REQUEST, s.clone()),
+            Self::UnknownReferences { .. } => (StatusCode::BAD_REQUEST, self.to_string()),
             Self::Missing(s) => (StatusCode::NOT_FOUND, s.clone()),
             Self::Conflict(s) => (StatusCode::CONFLICT, s.clone()),
+            Self::RevisionConflict { .. } => (StatusCode::CONFLICT, self.to_string()),
             Self::Forbidden(s) => (StatusCode::FORBIDDEN, s.clone()),
             Self::Unauthorized(s) => (StatusCode::UNAUTHORIZED, s.clone()),
             Self::Database(_) | Self::Json(_) => {
@@ -39,11 +51,67 @@ impl Error {
             }
         }
     }
+
+    pub fn recovery_payload(&self) -> Value {
+        let (_, message) = self.status_and_message();
+        match self {
+            Self::RevisionConflict {
+                item_id,
+                current_revision,
+            } => json!({
+                "code": "revision_conflict",
+                "error": message,
+                "item_id": item_id,
+                "current_revision": current_revision,
+                "next_action": format!("Call read(id='{item_id}') to inspect the latest revision and retry with expected_revision={current_revision}.")
+            }),
+            Self::UnknownReferences {
+                item_id,
+                missing_ids,
+            } => json!({
+                "code": "unknown_reference",
+                "error": message,
+                "item_id": item_id,
+                "missing_ids": missing_ids,
+                "next_action": "Create referenced items first (or together via batch_save), or call search() to discover existing IDs."
+            }),
+            Self::Invalid(_) => json!({
+                "code": "invalid_input",
+                "error": message,
+                "next_action": "Call guide(topic='authoring') or guide(topic='assessments') for exact field requirements."
+            }),
+            Self::Missing(_) => json!({
+                "code": "not_found",
+                "error": message,
+                "next_action": "Call search() or orient() to discover valid IDs."
+            }),
+            Self::Conflict(_) => json!({
+                "code": "conflict",
+                "error": message,
+                "next_action": "Inspect the latest state with read(), get_path(), or get_attempt() before retrying."
+            }),
+            Self::Forbidden(_) => json!({
+                "code": "forbidden",
+                "error": message,
+                "next_action": "Check request origin or authorization boundary."
+            }),
+            Self::Unauthorized(_) => json!({
+                "code": "unauthorized",
+                "error": message,
+                "next_action": "Authenticate with a valid Ahara access token."
+            }),
+            Self::Database(_) | Self::Json(_) => json!({
+                "code": "internal_error",
+                "error": message,
+                "next_action": "Retry the operation; if the failure persists, report the error."
+            }),
+        }
+    }
 }
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        let (status, message) = self.status_and_message();
-        (status, Json(json!({ "error": message }))).into_response()
+        let (status, _) = self.status_and_message();
+        (status, Json(self.recovery_payload())).into_response()
     }
 }

@@ -2,9 +2,11 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ContentRow, ErrorMessage, PageHeading, UnderstandingRow } from "./components";
+import { AuthoringPage } from "./Authoring";
+import { ContentHeader } from "./ContentHeader";
 import { DiagnosticSummary } from "./AssessmentFeedback";
 import { SessionsPanel } from "./SessionsPanel";
-import type { AttemptDetail, SessionSummary, Summary, Understanding } from "./types";
+import type { AttemptDetail, Context, SessionSummary, Summary, Understanding } from "./types";
 
 const SAMPLE_TOPIC: Pick<Summary, "id" | "kind" | "title" | "summary"> = {
   id: "dl:moe",
@@ -77,6 +79,29 @@ const SAMPLE_DIAGNOSTIC: AttemptDetail = {
 };
 
 const SAMPLE_SESSIONS: SessionSummary[] = [SAMPLE_SESSION];
+const NOOP = () => undefined;
+
+const SAMPLE_CONTEXT: Context = {
+  content: {
+    package_id: "deep-learning",
+    revision: 2,
+    provenance: { kind: "agent_authored", provider: "Claude" },
+    document: {
+      id: "dl:moe",
+      title: "Mixture of Experts",
+      summary: "Conditional computation",
+      body: "Body",
+      tags: ["scaling"],
+      links: [],
+      data: { type: "concept" },
+    },
+    links: [],
+    backlinks: [],
+  },
+  related: [],
+  profile: { evidence: [], activity: [], understanding: [] },
+  notes: [],
+};
 
 describe("core UI components", () => {
   it("renders PageHeading and ErrorMessage", () => {
@@ -113,5 +138,28 @@ describe("core UI components", () => {
     expect(screen.getByText(/1 question flagged gaps/i)).toBeTruthy();
     expect(screen.getByText("MoE Routing Deep Dive")).toBeTruthy();
     expect(screen.getByText("Claude")).toBeTruthy();
+  });
+
+  it("renders domain authoring tabs and inline Edit without draft UI", () => {
+    render(
+      <MemoryRouter>
+        <AuthoringPage />
+        <ContentHeader
+          ctx={SAMPLE_CONTEXT}
+          topic={null}
+          path={null}
+          pending={false}
+          onMark={NOOP}
+        />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole("button", { name: "Knowledge" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Branch" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Bulk & Backup" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Edit/i }).getAttribute("href")).toBe(
+      "/authoring?edit=dl%3Amoe"
+    );
+    expect(screen.queryByText(/Private draft/i)).toBeNull();
+    expect(screen.queryByText(/Publish draft/i)).toBeNull();
   });
 });

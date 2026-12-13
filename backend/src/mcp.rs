@@ -1,7 +1,8 @@
-//! Stateless Streamable HTTP JSON-RPC 2.0 MCP handler over the shared Application boundary.
-//! Canonical content publication and direct path acceptance are deliberately not exposed as MCP tools.
+//! Stateless Streamable HTTP JSON-RPC 2.0 MCP handler over the shared domain-native Application boundary.
+//! Operates at full parity with the web workspace: direct domain authoring, single-item and bulk writes,
+//! JIT orientation/guidance, and structured error recovery.
 
-use crate::{application::Application, error::Error};
+use crate::application::Application;
 use serde_json::{Value, json};
 
 pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
@@ -23,6 +24,10 @@ fn schema(properties: Value, required: &[&str]) -> Value {
 
 fn string() -> Value {
     json!({ "type": "string" })
+}
+
+fn string_array() -> Value {
+    json!({ "type": "array", "items": string() })
 }
 
 fn object() -> Value {
@@ -63,75 +68,382 @@ fn source_schema() -> Value {
     )
 }
 
-pub fn tools() -> Vec<Value> {
+fn links_schema() -> Value {
+    json!({
+        "type": "array",
+        "items": schema(
+            json!({
+                "target_id": string(),
+                "relation": {
+                    "type": "string",
+                    "enum": ["prerequisite", "related", "extension", "reference", "progression"]
+                }
+            }),
+            &["target_id", "relation"],
+        )
+    })
+}
+
+fn note_entry_array_schema() -> Value {
+    json!({
+        "type": "array",
+        "items": schema(
+            json!({
+                "target_id": string(),
+                "title": string(),
+                "body": string()
+            }),
+            &["title"],
+        )
+    })
+}
+
+fn orientation_and_reading_tools() -> Vec<Value> {
     vec![
         tool(
-            "search_knowledge",
-            "Search published Pathiel knowledge, paths and resources (never answer keys). Filter optionally by kind and tag.",
+            "orient",
+            "Get immediate workspace context: active learning paths and next topic, recent sessions, review gaps, pending rubric evaluations, and open notes/questions/gotchas.",
+            json!({}),
+            &[],
+            true,
+        ),
+        tool(
+            "guide",
+            "Read just-in-time documentation for Pathiel workflows and contracts. Omit topic for index, or pass: overview, authoring, curriculum, assessments, evidence, links_and_markdown.",
+            json!({ "topic": string() }),
+            &[],
+            true,
+        ),
+        tool(
+            "search",
+            "Search or browse published Pathiel paths, topics, lessons, concepts, terms, worked examples, articles, resources, and assessments (never answer keys).",
             json!({ "query": string(), "kind": string(), "tag": string() }),
             &[],
             true,
         ),
         tool(
-            "list_content_inventory",
-            "List published packages, content item IDs, revisions, path outlines and topic objectives (never answer keys) so drafts can link cleanly and set expected_revision.",
-            json!({ "package_id": string(), "kind": string() }),
+            "read",
+            "Read any published item in full with typed links, backlinks, and (by default) personal notes and understanding evidence. Answer keys are redacted.",
+            json!({ "id": string(), "include_personal": { "type": "boolean" } }),
+            &["id"],
+            true,
+        ),
+        tool(
+            "get_path",
+            "Read a learning path's primary route, canonical and personal branches, topic summaries, activity, and understanding state.",
+            json!({ "id": string() }),
+            &["id"],
+            true,
+        ),
+    ]
+}
+
+fn authoring_tools() -> Vec<Value> {
+    vec![
+        tool(
+            "save_knowledge",
+            "Create or revise a lesson, concept, term, article, or worked_example directly. Pass expected_revision when updating an existing item.",
+            json!({
+                "id": string(),
+                "kind": { "type": "string", "enum": ["lesson", "concept", "term", "article", "worked_example"] },
+                "title": string(),
+                "summary": string(),
+                "body": string(),
+                "tags": string_array(),
+                "aliases": string_array(),
+                "links": links_schema(),
+                "collection": string(),
+                "expected_revision": { "type": "integer" },
+                "provider": string(),
+                "rationale": string(),
+                "citations": string_array()
+            }),
+            &["id", "kind", "title"],
+            false,
+        ),
+        tool(
+            "save_resource",
+            "Create or revise an external resource (paper, lecture, course, book, video, repository) directly.",
+            json!({
+                "id": string(),
+                "title": string(),
+                "url": string(),
+                "resource_type": string(),
+                "authors": string_array(),
+                "publication": string(),
+                "summary": string(),
+                "body": string(),
+                "tags": string_array(),
+                "links": links_schema(),
+                "collection": string(),
+                "expected_revision": { "type": "integer" },
+                "provider": string(),
+                "rationale": string(),
+                "citations": string_array()
+            }),
+            &["id", "title", "url", "resource_type"],
+            false,
+        ),
+        tool(
+            "save_topic",
+            "Create or revise a reusable topic with objectives, materials, curated resources, assessments, and prerequisite topic IDs.",
+            json!({
+                "id": string(),
+                "title": string(),
+                "summary": string(),
+                "body": string(),
+                "depth": string(),
+                "objectives": { "type": "array", "items": schema(json!({ "id": string(), "text": string() }), &["id", "text"]) },
+                "materials": string_array(),
+                "resources": {
+                    "type": "array",
+                    "items": schema(
+                        json!({
+                            "resource_id": string(),
+                            "purpose": string(),
+                            "core": { "type": "boolean" },
+                            "locator": string(),
+                            "start_seconds": { "type": "integer" },
+                            "end_seconds": { "type": "integer" }
+                        }),
+                        &["resource_id", "purpose"],
+                    )
+                },
+                "assessments": string_array(),
+                "prerequisites": string_array(),
+                "tags": string_array(),
+                "links": links_schema(),
+                "collection": string(),
+                "expected_revision": { "type": "integer" },
+                "provider": string(),
+                "rationale": string(),
+                "citations": string_array()
+            }),
+            &["id", "title"],
+            false,
+        ),
+        tool(
+            "save_path",
+            "Create or revise a learning path with its goal, primary topic sequence, and canonical branches.",
+            json!({
+                "id": string(),
+                "title": string(),
+                "summary": string(),
+                "goal": string(),
+                "body": string(),
+                "primary": string_array(),
+                "branches": { "type": "array", "items": object() },
+                "tags": string_array(),
+                "links": links_schema(),
+                "collection": string(),
+                "expected_revision": { "type": "integer" },
+                "provider": string(),
+                "rationale": string(),
+                "citations": string_array()
+            }),
+            &["id", "title", "goal", "primary"],
+            false,
+        ),
+        tool(
+            "save_branch",
+            "Add or update a branch on a learning path. Use scope='personal' for a learner-only branch or scope='canonical' to update the shared path directly.",
+            json!({
+                "path_id": string(),
+                "scope": { "type": "string", "enum": ["personal", "canonical"] },
+                "branch_id": string(),
+                "title": string(),
+                "description": string(),
+                "from_topic": string(),
+                "rejoin_topic": string(),
+                "topics": string_array(),
+                "expected_revision": { "type": "integer" },
+                "provider": string(),
+                "rationale": string(),
+                "citations": string_array()
+            }),
+            &["path_id", "branch_id", "title", "topics"],
+            false,
+        ),
+        tool(
+            "save_question",
+            "Create or revise a reusable question (7 kinds, deterministic or rubric answer key, linked to target topics/objectives/dimensions).",
+            json!({
+                "id": string(),
+                "title": string(),
+                "prompt": string(),
+                "summary": string(),
+                "question_kind": {
+                    "type": "string",
+                    "enum": ["single_choice", "multiple_choice", "short_answer", "mathematical", "scenario", "explanation", "practical"]
+                },
+                "choices": { "type": "array", "items": schema(json!({ "id": string(), "text": string() }), &["id", "text"]) },
+                "answer": object(),
+                "explanation": string(),
+                "targets": {
+                    "type": "array",
+                    "items": schema(
+                        json!({
+                            "item_id": string(),
+                            "objective_id": string(),
+                            "dimension": {
+                                "type": "string",
+                                "enum": ["recognition", "recall", "explanation", "application", "derivation", "implementation"]
+                            }
+                        }),
+                        &["item_id", "dimension"],
+                    )
+                },
+                "tags": string_array(),
+                "links": links_schema(),
+                "collection": string(),
+                "expected_revision": { "type": "integer" },
+                "provider": string(),
+                "rationale": string(),
+                "citations": string_array()
+            }),
+            &[
+                "id",
+                "title",
+                "prompt",
+                "question_kind",
+                "answer",
+                "targets",
+            ],
+            false,
+        ),
+        tool(
+            "save_assessment",
+            "Create or revise an assessment (diagnostic, practice, quiz, test, or review) composed from published question IDs.",
+            json!({
+                "id": string(),
+                "title": string(),
+                "summary": string(),
+                "body": string(),
+                "mode": { "type": "string", "enum": ["diagnostic", "practice", "quiz", "test", "review"] },
+                "questions": string_array(),
+                "tags": string_array(),
+                "links": links_schema(),
+                "collection": string(),
+                "expected_revision": { "type": "integer" },
+                "provider": string(),
+                "rationale": string(),
+                "citations": string_array()
+            }),
+            &["id", "title", "mode", "questions"],
+            false,
+        ),
+        tool(
+            "batch_save",
+            "Atomically create or revise multiple linked domain items (lessons, concepts, terms, articles, worked_examples, resources, topics, paths, questions, assessments) in one transaction. Call guide(topic='authoring') for item field contracts.",
+            json!({
+                "items": { "type": "array", "items": object() },
+                "collection": string(),
+                "provider": string(),
+                "rationale": string(),
+                "citations": string_array()
+            }),
+            &["items"],
+            false,
+        ),
+    ]
+}
+
+fn assessment_tools() -> Vec<Value> {
+    vec![
+        tool(
+            "start_assessment",
+            "Start a revision-pinned assessment attempt.",
+            json!({ "id": string() }),
+            &["id"],
+            false,
+        ),
+        tool(
+            "start_review",
+            "Start a targeted revision-pinned review attempt from explicit question_ids, target_ids, or the learner's active review gaps.",
+            json!({
+                "title": string(),
+                "target_ids": string_array(),
+                "question_ids": string_array(),
+                "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
+            }),
+            &[],
+            false,
+        ),
+        tool(
+            "get_attempt",
+            "Read an assessment attempt and permitted feedback; answer keys stay redacted until submission (or after response in practice/review).",
+            json!({ "attempt_id": string() }),
+            &["attempt_id"],
+            true,
+        ),
+        tool(
+            "list_attempts",
+            "List recent assessment attempts.",
+            json!({}),
             &[],
             true,
         ),
         tool(
-            "get_content",
-            "Read published material, outbound links and backlinks.",
-            json!({ "id": string() }),
-            &["id"],
-            true,
+            "record_answer",
+            "Persist the learner's actual answer to a question in an active attempt; never invent the learner's answer.",
+            json!({ "attempt_id": string(), "question_id": string(), "answer": {} }),
+            &["attempt_id", "question_id", "answer"],
+            false,
         ),
         tool(
-            "get_learning_path",
-            "Read path, topic outline, personal branches and completion activity.",
-            json!({ "id": string() }),
-            &["id"],
-            true,
+            "submit_assessment",
+            "Finalize an attempt, run deterministic grading, and reveal permitted answer keys.",
+            json!({ "attempt_id": string() }),
+            &["attempt_id"],
+            false,
         ),
         tool(
-            "get_learning_context",
-            "Retrieve content, relevant links, notes and learner evidence for a topic or concept.",
-            json!({ "id": string() }),
-            &["id"],
-            true,
+            "evaluate_answer",
+            "After submission, evaluate a rubric-based answer with score 0..1, criterion_results, feedback, and source provenance.",
+            json!({
+                "attempt_id": string(),
+                "question_id": string(),
+                "evaluation": schema(
+                    json!({
+                        "score": { "type": "number", "minimum": 0, "maximum": 1 },
+                        "feedback": string(),
+                        "criterion_results": { "type": "array", "items": object() },
+                        "source": source_schema()
+                    }),
+                    &["score", "feedback", "source"],
+                )
+            }),
+            &["attempt_id", "question_id", "evaluation"],
+            false,
+        ),
+    ]
+}
+
+fn learner_memory_tools() -> Vec<Value> {
+    vec![
+        tool(
+            "record_activity",
+            "Record study activity (opened, completed, skipped, bookmarked) on a topic or knowledge item. Activity is separate from mastery.",
+            json!({
+                "id": string(),
+                "event": { "type": "string", "enum": ["opened", "completed", "skipped", "bookmarked"] },
+                "path_id": string()
+            }),
+            &["id", "event"],
+            false,
         ),
         tool(
-            "get_learner_profile",
-            "Retrieve evidence, activity and evidence-derived understanding. Tutor observations are not mastery.",
-            json!({ "target_id": string() }),
-            &[],
-            true,
-        ),
-        tool(
-            "record_learning_session",
-            "Record a tutoring session and meaningful outcomes. Pass idempotency_key for retry safety. Do not assume mastery because you explained material; record concrete evidence of learner performance.",
+            "record_session",
+            "Record a study or tutoring session with notes, gotchas, open_questions, recommendations, and concrete performance evidence. Pass idempotency_key for retry safety.",
             json!({
                 "title": string(),
                 "summary": string(),
                 "source": source_schema(),
                 "idempotency_key": string(),
-                "artifacts": {
-                    "type": "array",
-                    "items": schema(
-                        json!({
-                            "target_id": string(),
-                            "related_ids": { "type": "array", "items": string() },
-                            "kind": {
-                                "type": "string",
-                                "enum": ["note", "gotcha", "question", "recommendation", "path_proposal", "content_draft"]
-                            },
-                            "title": string(),
-                            "body": string(),
-                            "payload": object()
-                        }),
-                        &["kind", "title", "body"],
-                    )
-                },
+                "notes": note_entry_array_schema(),
+                "gotchas": note_entry_array_schema(),
+                "open_questions": note_entry_array_schema(),
+                "recommendations": note_entry_array_schema(),
                 "evidence": {
                     "type": "array",
                     "items": schema(
@@ -152,13 +464,39 @@ pub fn tools() -> Vec<Value> {
                     )
                 }
             }),
-            &["title", "summary", "source"],
+            &["title", "source"],
             false,
         ),
         tool(
             "list_sessions",
-            "List recent tutoring and study sessions with recorded artifacts and evidence for cross-assistant continuity.",
+            "List recent tutoring and study sessions with recorded notes and evidence for cross-assistant continuity.",
             json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 100 } }),
+            &[],
+            true,
+        ),
+        tool(
+            "save_note",
+            "Create a new note, gotcha, open question, or recommendation (omit id), or update/resolve an existing one (pass id).",
+            json!({
+                "id": string(),
+                "target_id": string(),
+                "kind": { "type": "string", "enum": ["note", "gotcha", "question", "recommendation"] },
+                "title": string(),
+                "body": string(),
+                "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] },
+                "source": source_schema()
+            }),
+            &[],
+            false,
+        ),
+        tool(
+            "list_notes",
+            "List personal notes, gotchas, open questions, and recommendations with optional target_id, kind, and status filters.",
+            json!({
+                "target_id": string(),
+                "kind": { "type": "string", "enum": ["note", "gotcha", "question", "recommendation"] },
+                "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] }
+            }),
             &[],
             true,
         ),
@@ -178,168 +516,21 @@ pub fn tools() -> Vec<Value> {
             false,
         ),
         tool(
-            "list_annotations",
-            "Read personal notes, gotchas, questions, drafts and proposals.",
+            "get_learner_profile",
+            "Retrieve evidence history, activity, and conservative understanding summaries (optionally scoped to target_id).",
             json!({ "target_id": string() }),
             &[],
             true,
         ),
-        tool(
-            "manage_annotations",
-            "Edit or resolve a personal annotation; accepted proposals remain immutable.",
-            json!({
-                "id": string(),
-                "title": string(),
-                "body": string(),
-                "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] }
-            }),
-            &["id"],
-            false,
-        ),
-        tool(
-            "get_recommendations",
-            "Get open recommendations, questions, proposals and evidence-based review gaps.",
-            json!({}),
-            &[],
-            true,
-        ),
-        tool(
-            "start_assessment",
-            "Start a revision-pinned assessment attempt.",
-            json!({ "id": string() }),
-            &["id"],
-            false,
-        ),
-        tool(
-            "start_review_attempt",
-            "Start a targeted revision-pinned review attempt composed from published reusable questions (by explicit question_ids, target_ids, or the learner's active review gaps).",
-            json!({
-                "title": string(),
-                "target_ids": { "type": "array", "items": string() },
-                "question_ids": { "type": "array", "items": string() },
-                "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
-            }),
-            &[],
-            false,
-        ),
-        tool(
-            "get_assessment",
-            "Read attempt and permitted feedback; no answers before submission except practice/review after response.",
-            json!({ "attempt_id": string() }),
-            &["attempt_id"],
-            true,
-        ),
-        tool(
-            "list_attempts",
-            "List recent assessment attempts.",
-            json!({}),
-            &[],
-            true,
-        ),
-        tool(
-            "record_answer",
-            "Persist a learner's actual answer; do not supply the learner's answer for them.",
-            json!({ "attempt_id": string(), "question_id": string(), "answer": {} }),
-            &["attempt_id", "question_id", "answer"],
-            false,
-        ),
-        tool(
-            "submit_assessment",
-            "Finalize an attempt and return permitted answer keys and deterministic evaluations.",
-            json!({ "attempt_id": string() }),
-            &["attempt_id"],
-            false,
-        ),
-        tool(
-            "evaluate_answer",
-            "After submission, evaluate a rubric-based answer. Include criterion evidence and feedback. Score 0 to 1.",
-            json!({
-                "attempt_id": string(),
-                "question_id": string(),
-                "evaluation": schema(
-                    json!({
-                        "score": { "type": "number", "minimum": 0, "maximum": 1 },
-                        "feedback": string(),
-                        "criterion_results": { "type": "array", "items": object() },
-                        "source": source_schema()
-                    }),
-                    &["score", "feedback", "source"],
-                )
-            }),
-            &["attempt_id", "question_id", "evaluation"],
-            false,
-        ),
-        tool(
-            "propose_content",
-            "Draft a single educational content entry without publishing it. Entry contains expected_revision (nullable) and document (id,title,summary,body,tags,links,data).",
-            json!({
-                "package_id": string(),
-                "entry": object(),
-                "rationale": string(),
-                "citations": { "type": "array", "items": string() },
-                "idempotency_key": string(),
-                "source": source_schema()
-            }),
-            &["package_id", "entry", "source"],
-            false,
-        ),
-        tool(
-            "propose_content_bundle",
-            "Draft a coherent multi-entry educational bundle (topics, lessons, concepts, examples, questions, assessments, optional branch_proposal) for explicit learner review and atomic batch publication in the web app. Never publishes canonical content directly.",
-            json!({
-                "package_id": string(),
-                "package_title": string(),
-                "package_version": string(),
-                "title": string(),
-                "rationale": string(),
-                "citations": { "type": "array", "items": string() },
-                "entries": { "type": "array", "items": object() },
-                "branch_proposal": schema(
-                    json!({
-                        "path_id": string(),
-                        "branch": schema(
-                            json!({
-                                "id": string(),
-                                "title": string(),
-                                "description": string(),
-                                "from_topic": string(),
-                                "rejoin_topic": string(),
-                                "topics": { "type": "array", "items": string() }
-                            }),
-                            &["id", "title", "topics"],
-                        )
-                    }),
-                    &["path_id", "branch"],
-                ),
-                "idempotency_key": string(),
-                "source": source_schema()
-            }),
-            &["package_id", "title", "entries", "source"],
-            false,
-        ),
-        tool(
-            "propose_path_change",
-            "Suggest a personal curriculum branch using existing topic IDs; learner approval applies it in the web app.",
-            json!({
-                "path_id": string(),
-                "branch": schema(
-                    json!({
-                        "id": string(),
-                        "title": string(),
-                        "description": string(),
-                        "from_topic": string(),
-                        "rejoin_topic": string(),
-                        "topics": { "type": "array", "items": string() }
-                    }),
-                    &["id", "title", "topics"],
-                ),
-                "idempotency_key": string(),
-                "source": source_schema()
-            }),
-            &["path_id", "branch", "source"],
-            false,
-        ),
     ]
+}
+
+pub fn tools() -> Vec<Value> {
+    let mut all = orientation_and_reading_tools();
+    all.extend(authoring_tools());
+    all.extend(assessment_tools());
+    all.extend(learner_memory_tools());
+    all
 }
 
 fn rpc_error(id: Value, code: i32, message: &str) -> McpHttpReply {
@@ -363,7 +554,7 @@ fn initialize_result(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": { "name": "pathiel", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Pathiel is the learner's persistent curriculum and evidence store. Retrieve context before tutoring. Record concrete learning outcomes with provenance; never infer mastery from your own explanation. Propose canonical material instead of publishing it."
+        "instructions": "Pathiel is the learner's persistent knowledge library and understanding store. Start with orient() for live workspace context, and call guide(topic) on demand for authoring, curriculum, assessment, or evidence contracts. Writes commit directly in domain units with revision checks and provenance; never infer mastery from explanation alone."
     })
 }
 
@@ -388,12 +579,10 @@ async fn handle_tool_call(
             "isError": false
         }),
         Err(err) => {
-            let message = match err {
-                Error::Database(_) | Error::Json(_) => "Operation failed".into(),
-                other => other.to_string(),
-            };
+            let recovery = err.recovery_payload();
             json!({
-                "content": [{ "type": "text", "text": message }],
+                "content": [{ "type": "text", "text": recovery.to_string() }],
+                "structuredContent": recovery,
                 "isError": true
             })
         }
@@ -431,22 +620,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tool_surface_excludes_canonical_publish_and_direct_path_apply() {
+    fn tool_surface_is_domain_native_and_draft_free() {
         let list = tools();
         let names: Vec<&str> = list.iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(names.len(), 22);
+        assert_eq!(names.len(), 27);
         let required = [
-            "record_learning_session",
-            "list_content_inventory",
+            "orient",
+            "guide",
+            "search",
+            "read",
+            "get_path",
+            "save_knowledge",
+            "save_resource",
+            "save_topic",
+            "save_path",
+            "save_branch",
+            "save_question",
+            "save_assessment",
+            "batch_save",
+            "record_activity",
+            "record_session",
+            "save_note",
+            "correct_evidence",
+        ];
+        assert!(required.iter().all(|name| names.contains(name)));
+        let retired = [
             "propose_content",
             "propose_content_bundle",
             "propose_path_change",
-            "list_sessions",
-            "correct_evidence",
-            "start_review_attempt",
+            "apply_path_change",
+            "publish_draft",
         ];
-        assert!(required.iter().all(|name| names.contains(name)));
-        let forbidden = ["apply_path_change", "publish_draft", "import"];
-        assert!(forbidden.iter().all(|name| !names.contains(name)));
+        assert!(retired.iter().all(|name| !names.contains(name)));
     }
 }

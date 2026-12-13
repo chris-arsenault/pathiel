@@ -325,7 +325,7 @@ function AttemptMain({
 export function AttemptPage() {
   const { id = "" } = useParams();
   const state = useLoad(
-    () => operation<AttemptDetail>("get_assessment", { attempt_id: id }),
+    () => operation<AttemptDetail>("get_attempt", { attempt_id: id }),
     `attempt:${id}`
   );
   const [index, setIndex] = useState(0);

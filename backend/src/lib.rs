@@ -5,6 +5,7 @@ pub mod content;
 pub mod db;
 pub mod domain;
 pub mod error;
+pub mod guide;
 pub mod lambda_api;
 pub mod learner;
 pub mod mcp;

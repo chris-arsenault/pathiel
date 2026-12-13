@@ -1,13 +1,15 @@
 use crate::{
     assessment::{EvaluationInput, ReviewAttemptInput},
-    content::Store,
+    content::{SaveBranchRequest, Store},
     domain::*,
     error::{Error, Result},
+    guide,
 };
-use serde_json::{Value, json};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 use uuid::Uuid;
 
-// One semantic application boundary for HTTP, Lambda, MCP, and future adapters.
+// One shared domain-native application boundary for Web HTTP, Lambda, and MCP at full parity.
 #[derive(Clone)]
 pub struct Application {
     pub store: Store,
@@ -21,7 +23,7 @@ fn required<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
 }
 
 fn optional<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
-    v.get(key).and_then(Value::as_str)
+    v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
 fn required_uuid(v: &Value, key: &str) -> Result<Uuid> {
@@ -34,159 +36,244 @@ fn required_field(v: &Value, key: &str) -> Result<Value> {
         .ok_or_else(|| Error::Invalid(format!("{key} required")))
 }
 
-fn optional_string_list(v: &Value, key: &str) -> Result<Vec<String>> {
+fn optional_typed<T: DeserializeOwned + Default>(v: &Value, key: &str) -> Result<T> {
     let Some(val) = v.get(key) else {
-        return Ok(Vec::new());
+        return Ok(T::default());
     };
     if val.is_null() {
-        return Ok(Vec::new());
+        return Ok(T::default());
     }
-    serde_json::from_value(val.clone()).map_err(|_| Error::Invalid(format!("invalid {key}")))
+    serde_json::from_value(val.clone()).map_err(|e| Error::Invalid(format!("invalid {key}: {e}")))
+}
+
+fn optional_i32(v: &Value, key: &str) -> Option<i32> {
+    v.get(key).and_then(Value::as_i64).map(|n| n as i32)
+}
+
+fn build_provenance(user: &str, args: &Value, kind: &str) -> Result<RevisionProvenance> {
+    Ok(RevisionProvenance {
+        actor: user.to_owned(),
+        kind: kind.to_owned(),
+        provider: optional(args, "provider").map(str::to_owned),
+        rationale: optional(args, "rationale").map(str::to_owned),
+        citations: optional_typed(args, "citations")?,
+        draft_id: None,
+    })
+}
+
+fn build_upsert(
+    args: &Value,
+    data: Content,
+    body_override: Option<String>,
+    extra_links: Vec<Link>,
+) -> Result<UpsertItem> {
+    let mut links: Vec<Link> = optional_typed(args, "links")?;
+    links.extend(extra_links);
+    let body = body_override.unwrap_or_else(|| optional(args, "body").unwrap_or("").to_owned());
+    let doc = Document {
+        id: required(args, "id")?.to_owned(),
+        title: required(args, "title")?.to_owned(),
+        summary: optional(args, "summary").unwrap_or("").to_owned(),
+        body,
+        tags: optional_typed(args, "tags")?,
+        links,
+        data,
+    };
+    Ok(UpsertItem {
+        collection: optional(args, "collection").map(str::to_owned),
+        expected_revision: optional_i32(args, "expected_revision"),
+        document: doc,
+    })
+}
+
+fn parse_knowledge_item(args: &Value) -> Result<UpsertItem> {
+    let kind = required(args, "kind")?;
+    let data = match kind {
+        "lesson" => Content::Lesson,
+        "concept" => Content::Concept,
+        "article" => Content::Article,
+        "worked_example" => Content::WorkedExample,
+        "term" => Content::Term {
+            aliases: optional_typed(args, "aliases")?,
+        },
+        other => {
+            return Err(Error::Invalid(format!(
+                "invalid knowledge kind '{other}'; expected lesson, concept, term, article, or worked_example"
+            )));
+        }
+    };
+    build_upsert(args, data, None, Vec::new())
+}
+
+fn parse_resource_item(args: &Value) -> Result<UpsertItem> {
+    let data = Content::Resource {
+        url: required(args, "url")?.to_owned(),
+        resource_type: required(args, "resource_type")?.to_owned(),
+        authors: optional_typed(args, "authors")?,
+        publication: optional(args, "publication").map(str::to_owned),
+    };
+    build_upsert(args, data, None, Vec::new())
+}
+
+fn parse_topic_item(args: &Value) -> Result<UpsertItem> {
+    let prereqs: Vec<String> = optional_typed(args, "prerequisites")?;
+    let extra_links: Vec<Link> = prereqs
+        .into_iter()
+        .map(|target_id| Link {
+            target_id,
+            relation: Relation::Prerequisite,
+        })
+        .collect();
+    let data = Content::Topic {
+        objectives: optional_typed(args, "objectives")?,
+        materials: optional_typed(args, "materials")?,
+        resources: optional_typed(args, "resources")?,
+        assessments: optional_typed(args, "assessments")?,
+        depth: optional(args, "depth").unwrap_or("").to_owned(),
+    };
+    build_upsert(args, data, None, extra_links)
+}
+
+fn parse_path_item(args: &Value) -> Result<UpsertItem> {
+    let data = Content::Path {
+        goal: required(args, "goal")?.to_owned(),
+        primary: optional_typed(args, "primary")?,
+        branches: optional_typed(args, "branches")?,
+    };
+    build_upsert(args, data, None, Vec::new())
+}
+
+fn parse_question_item(args: &Value) -> Result<UpsertItem> {
+    let prompt = optional(args, "prompt")
+        .or_else(|| optional(args, "body"))
+        .ok_or_else(|| Error::Invalid("prompt (or body) required".into()))?
+        .to_owned();
+    let data = Content::Question {
+        question_kind: serde_json::from_value(required_field(args, "question_kind")?)?,
+        choices: optional_typed(args, "choices")?,
+        answer: serde_json::from_value(required_field(args, "answer")?)?,
+        explanation: optional(args, "explanation").unwrap_or("").to_owned(),
+        targets: serde_json::from_value(required_field(args, "targets")?)?,
+    };
+    build_upsert(args, data, Some(prompt), Vec::new())
+}
+
+fn parse_assessment_item(args: &Value) -> Result<UpsertItem> {
+    let data = Content::Assessment {
+        mode: serde_json::from_value(required_field(args, "mode")?)?,
+        questions: serde_json::from_value(required_field(args, "questions")?)?,
+    };
+    build_upsert(args, data, None, Vec::new())
+}
+
+fn parse_batch_item(item: &Value, default_collection: Option<&str>) -> Result<UpsertItem> {
+    let kind = required(item, "kind")?;
+    let mut parsed = match kind {
+        "lesson" | "concept" | "term" | "article" | "worked_example" => parse_knowledge_item(item)?,
+        "resource" => parse_resource_item(item)?,
+        "topic" => parse_topic_item(item)?,
+        "path" => parse_path_item(item)?,
+        "question" => parse_question_item(item)?,
+        "assessment" => parse_assessment_item(item)?,
+        other => return Err(Error::Invalid(format!("unknown item kind '{other}'"))),
+    };
+    if parsed.collection.is_none() {
+        parsed.collection = default_collection.map(str::to_owned);
+    }
+    Ok(parsed)
 }
 
 impl Application {
-    async fn propose_content(&self, user: &str, args: &Value) -> Result<Value> {
-        let package_id = required(args, "package_id")?;
-        if !valid_id(package_id) {
-            return Err(Error::Invalid("invalid package_id".into()));
-        }
-        let entry: Entry = serde_json::from_value(required_field(args, "entry")?)?;
-        entry.document.validate().map_err(Error::Invalid)?;
-        let related_ids = bundle_affected_ids(std::slice::from_ref(&entry), None);
-        let payload = json!({
-            "package_id": package_id,
-            "entries": [&entry],
-            "entry": &entry,
-            "rationale": optional(args, "rationale"),
-            "citations": optional_string_list(args, "citations")?
-        });
-        let target = self
-            .store
-            .get_doc(&entry.document.id)
-            .await
-            .ok()
-            .map(|(_, d)| d.id);
-        let source = serde_json::from_value(required_field(args, "source")?)?;
-        self.store
-            .session(
-                user,
-                SessionInput {
-                    title: format!("Content draft: {}", entry.document.title),
-                    summary: entry.document.summary.clone(),
-                    source,
-                    idempotency_key: optional(args, "idempotency_key").map(str::to_owned),
-                    artifacts: vec![ArtifactInput {
-                        target_id: target,
-                        related_ids,
-                        kind: "content_draft".into(),
-                        title: entry.document.title,
-                        body: entry.document.body,
-                        payload,
-                    }],
-                    evidence: vec![],
-                },
-            )
-            .await
-    }
-
-    async fn propose_content_bundle(&self, user: &str, args: Value) -> Result<Value> {
-        let bundle: DraftBundleInput = serde_json::from_value(args)?;
-        if !valid_id(&bundle.package_id) || bundle.title.trim().is_empty() {
-            return Err(Error::Invalid("invalid draft bundle metadata".into()));
-        }
-        if bundle.entries.is_empty() {
-            return Err(Error::Invalid(
-                "content bundle requires at least one entry".into(),
-            ));
-        }
-        for entry in &bundle.entries {
-            entry.document.validate().map_err(Error::Invalid)?;
-        }
-        if let Some(bp) = &bundle.branch_proposal {
-            let (_, path_doc) = self.store.get_doc(&bp.path_id).await?;
-            if !matches!(path_doc.data, Content::Path { .. }) {
-                return Err(Error::Invalid(
-                    "branch_proposal path_id must be a path".into(),
-                ));
+    async fn execute_authoring(
+        &self,
+        user: &str,
+        operation: &str,
+        args: &Value,
+    ) -> Result<Option<Value>> {
+        let store = &self.store;
+        let result = match operation {
+            "save_knowledge" => {
+                let prov = build_provenance(user, args, "direct_write")?;
+                store
+                    .upsert_items(vec![parse_knowledge_item(args)?], &prov)
+                    .await?
             }
-            if !valid_id(&bp.branch.id) || bp.branch.topics.is_empty() {
-                return Err(Error::Invalid("invalid branch_proposal".into()));
+            "save_resource" => {
+                let prov = build_provenance(user, args, "direct_write")?;
+                store
+                    .upsert_items(vec![parse_resource_item(args)?], &prov)
+                    .await?
             }
-        }
-        let related_ids = bundle_affected_ids(&bundle.entries, bundle.branch_proposal.as_ref());
-        let mut target = None;
-        for id in &related_ids {
-            if self.store.get_doc(id).await.is_ok() {
-                target = Some(id.clone());
-                break;
+            "save_topic" => {
+                let prov = build_provenance(user, args, "direct_write")?;
+                store
+                    .upsert_items(vec![parse_topic_item(args)?], &prov)
+                    .await?
             }
-        }
-        let payload = json!({
-            "package_id": bundle.package_id,
-            "package_title": bundle.package_title,
-            "package_version": bundle.package_version,
-            "rationale": bundle.rationale,
-            "citations": bundle.citations,
-            "entries": bundle.entries,
-            "branch_proposal": bundle.branch_proposal
-        });
-        let summary = if bundle.rationale.trim().is_empty() {
-            format!("{} linked content entries", bundle.entries.len())
-        } else {
-            bundle.rationale.clone()
+            "save_path" => {
+                let prov = build_provenance(user, args, "direct_write")?;
+                store
+                    .upsert_items(vec![parse_path_item(args)?], &prov)
+                    .await?
+            }
+            "save_question" => {
+                let prov = build_provenance(user, args, "direct_write")?;
+                store
+                    .upsert_items(vec![parse_question_item(args)?], &prov)
+                    .await?
+            }
+            "save_assessment" => {
+                let prov = build_provenance(user, args, "direct_write")?;
+                store
+                    .upsert_items(vec![parse_assessment_item(args)?], &prov)
+                    .await?
+            }
+            "save_branch" => self.exec_save_branch(user, args).await?,
+            "batch_save" => self.exec_batch_save(user, args).await?,
+            _ => return Ok(None),
         };
+        Ok(Some(result))
+    }
+
+    async fn exec_save_branch(&self, user: &str, args: &Value) -> Result<Value> {
+        let path_id = required(args, "path_id")?;
+        let scope = optional(args, "scope").unwrap_or("personal");
+        let branch_id = optional(args, "branch_id")
+            .or_else(|| optional(args, "id"))
+            .ok_or_else(|| Error::Invalid("branch_id (or id) required".into()))?;
+        let branch = Branch {
+            id: branch_id.to_owned(),
+            title: required(args, "title")?.to_owned(),
+            description: optional(args, "description").unwrap_or("").to_owned(),
+            from_topic: optional(args, "from_topic").map(str::to_owned),
+            rejoin_topic: optional(args, "rejoin_topic").map(str::to_owned),
+            topics: serde_json::from_value(required_field(args, "topics")?)?,
+        };
+        let prov = build_provenance(user, args, "direct_write")?;
         self.store
-            .session(
+            .save_branch(SaveBranchRequest {
                 user,
-                SessionInput {
-                    title: format!("Content draft bundle: {}", bundle.title),
-                    summary: summary.clone(),
-                    source: bundle.source,
-                    idempotency_key: bundle.idempotency_key,
-                    artifacts: vec![ArtifactInput {
-                        target_id: target,
-                        related_ids,
-                        kind: "content_draft".into(),
-                        title: bundle.title,
-                        body: summary,
-                        payload,
-                    }],
-                    evidence: vec![],
-                },
-            )
+                path_id,
+                branch,
+                scope,
+                expected_revision: optional_i32(args, "expected_revision"),
+                provenance: &prov,
+            })
             .await
     }
 
-    async fn propose_path_change(&self, user: &str, args: &Value) -> Result<Value> {
-        let path_id = required(args, "path_id")?;
-        let (_, path) = self.store.get_doc(path_id).await?;
-        if !matches!(path.data, Content::Path { .. }) {
-            return Err(Error::Invalid("not a path".into()));
+    async fn exec_batch_save(&self, user: &str, args: &Value) -> Result<Value> {
+        let raw_items = args
+            .get("items")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error::Invalid("items array required".into()))?;
+        let default_col = optional(args, "collection");
+        let mut items = Vec::with_capacity(raw_items.len());
+        for raw in raw_items {
+            items.push(parse_batch_item(raw, default_col)?);
         }
-        let branch: Branch = serde_json::from_value(required_field(args, "branch")?)?;
-        let source = serde_json::from_value(required_field(args, "source")?)?;
-        let mut related_ids = branch.topics.clone();
-        related_ids.push(path_id.to_owned());
-        self.store
-            .session(
-                user,
-                SessionInput {
-                    title: "Curriculum proposal".into(),
-                    summary: branch.description.clone(),
-                    source,
-                    idempotency_key: optional(args, "idempotency_key").map(str::to_owned),
-                    artifacts: vec![ArtifactInput {
-                        target_id: Some(path_id.into()),
-                        related_ids,
-                        kind: "path_proposal".into(),
-                        title: branch.title.clone(),
-                        body: branch.description.clone(),
-                        payload: serde_json::to_value(branch)?,
-                    }],
-                    evidence: vec![],
-                },
-            )
-            .await
+        let prov = build_provenance(user, args, "batch_write")?;
+        self.store.upsert_items(items, &prov).await
     }
 
     async fn execute_assessment(
@@ -198,7 +285,7 @@ impl Application {
         let store = &self.store;
         let result = match operation {
             "start_assessment" => store.start_attempt(user, required(args, "id")?).await?,
-            "start_review_attempt" => {
+            "start_review" => {
                 let limit = args
                     .get("limit")
                     .and_then(Value::as_u64)
@@ -209,14 +296,14 @@ impl Application {
                         user,
                         ReviewAttemptInput {
                             title: optional(args, "title").map(str::to_owned),
-                            target_ids: optional_string_list(args, "target_ids")?,
-                            question_ids: optional_string_list(args, "question_ids")?,
+                            target_ids: optional_typed(args, "target_ids")?,
+                            question_ids: optional_typed(args, "question_ids")?,
                             limit,
                         },
                     )
                     .await?
             }
-            "get_assessment" => {
+            "get_attempt" => {
                 store
                     .attempt(user, required_uuid(args, "attempt_id")?)
                     .await?
@@ -254,7 +341,7 @@ impl Application {
         Ok(Some(result))
     }
 
-    async fn execute_session_ops(
+    async fn execute_learner(
         &self,
         user: &str,
         operation: &str,
@@ -262,7 +349,17 @@ impl Application {
     ) -> Result<Option<Value>> {
         let store = &self.store;
         let result = match operation {
-            "record_learning_session" => store.session(user, serde_json::from_value(args)?).await?,
+            "record_activity" => {
+                store
+                    .activity(
+                        user,
+                        required(&args, "id")?,
+                        required(&args, "event")?,
+                        optional(&args, "path_id"),
+                    )
+                    .await?
+            }
+            "record_session" => store.session(user, serde_json::from_value(args)?).await?,
             "list_sessions" => {
                 let limit = args
                     .get("limit")
@@ -270,6 +367,17 @@ impl Application {
                     .map(|v| v as usize)
                     .unwrap_or(30);
                 store.sessions(user, limit).await?
+            }
+            "save_note" => store.save_note(user, serde_json::from_value(args)?).await?,
+            "list_notes" => {
+                store
+                    .list_notes(
+                        user,
+                        optional(&args, "target_id"),
+                        optional(&args, "kind"),
+                        optional(&args, "status"),
+                    )
+                    .await?
             }
             "correct_evidence" => {
                 let source: Source = serde_json::from_value(required_field(&args, "source")?)?;
@@ -283,51 +391,7 @@ impl Application {
                     )
                     .await?
             }
-            _ => return Ok(None),
-        };
-        Ok(Some(result))
-    }
-
-    async fn execute_learner(
-        &self,
-        user: &str,
-        operation: &str,
-        args: Value,
-    ) -> Result<Option<Value>> {
-        if let Some(res) = self
-            .execute_session_ops(user, operation, args.clone())
-            .await?
-        {
-            return Ok(Some(res));
-        }
-        let store = &self.store;
-        let result = match operation {
-            "get_learning_path" => store.path(user, required(&args, "id")?).await?,
-            "get_learning_context" => store.learning_context(user, required(&args, "id")?).await?,
             "get_learner_profile" => store.profile(user, optional(&args, "target_id")).await?,
-            "record_activity" => {
-                store
-                    .activity(
-                        user,
-                        required(&args, "id")?,
-                        required(&args, "event")?,
-                        optional(&args, "path_id"),
-                    )
-                    .await?
-            }
-            "list_annotations" => store.artifacts(user, optional(&args, "target_id")).await?,
-            "manage_annotations" => {
-                store
-                    .edit_artifact(
-                        user,
-                        required_uuid(&args, "id")?,
-                        optional(&args, "title"),
-                        optional(&args, "body"),
-                        optional(&args, "status"),
-                    )
-                    .await?
-            }
-            "get_recommendations" => store.recommendations(user).await?,
             _ => return Ok(None),
         };
         Ok(Some(result))
@@ -335,7 +399,9 @@ impl Application {
 
     pub async fn execute(&self, user: &str, operation: &str, args: Value) -> Result<Value> {
         match operation {
-            "search_knowledge" => {
+            "orient" => return self.store.orient(user).await,
+            "guide" => return guide::guide(optional(&args, "topic")),
+            "search" => {
                 return self
                     .store
                     .search(
@@ -345,25 +411,23 @@ impl Application {
                     )
                     .await;
             }
-            "list_content_inventory" => {
+            "read" => {
+                let include_personal = args
+                    .get("include_personal")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
                 return self
                     .store
-                    .inventory(optional(&args, "package_id"), optional(&args, "kind"))
+                    .read(user, required(&args, "id")?, include_personal)
                     .await;
             }
-            "get_content" => return self.store.get(required(&args, "id")?).await,
-            "propose_content" => return self.propose_content(user, &args).await,
-            "propose_content_bundle" => return self.propose_content_bundle(user, args).await,
-            "propose_path_change" => return self.propose_path_change(user, &args).await,
-            "apply_path_change" => {
-                return self
-                    .store
-                    .apply_branch(user, required_uuid(&args, "proposal_id")?)
-                    .await;
-            }
+            "get_path" => return self.store.path(user, required(&args, "id")?).await,
             _ => {}
         }
 
+        if let Some(res) = self.execute_authoring(user, operation, &args).await? {
+            return Ok(res);
+        }
         if let Some(res) = self.execute_assessment(user, operation, &args).await? {
             return Ok(res);
         }

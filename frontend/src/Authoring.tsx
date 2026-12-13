@@ -1,380 +1,112 @@
-import { useCallback, useRef, useState } from "react";
-import { ClipboardCopy, Download, FileJson, Upload } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { contentApi, operation } from "./api";
-import { useAction, useLoad } from "./hooks";
-import { Badge, Empty, ErrorMessage, Loading, PageHeading, Panel } from "./components";
-import { buildStagedPackage } from "./drafts";
-import { DraftsPanel } from "./DraftBundlePanel";
-import type { Artifact, ContentPackage, DraftPublishResult, PackageSummary } from "./types";
+import { useLoad } from "./hooks";
+import { ErrorMessage, Loading, PageHeading } from "./components";
+import { KnowledgeForm, ResourceForm, TopicForm } from "./DomainForms";
+import { AssessmentForm, BranchForm, QuestionForm } from "./AssessmentForms";
+import { BulkTransferTab } from "./BulkTransferTab";
+import type { ContentDetail, Context } from "./types";
 
-const TEMPLATE: ContentPackage = {
-  schema_version: 1,
-  id: "new-subject",
-  title: "New subject",
-  version: "0.1.0",
-  entries: [
-    {
-      document: {
-        id: "new-subject:introduction",
-        title: "Introduction",
-        summary: "",
-        body: "# Introduction\n\nWrite the explanation here.",
-        tags: [],
-        links: [],
-        data: { type: "concept" },
-      },
-    },
-  ],
+type AuthorTab = "knowledge" | "topic" | "resource" | "question" | "assessment" | "branch" | "bulk";
+
+const TABS: { id: AuthorTab; label: string }[] = [
+  { id: "knowledge", label: "Knowledge" },
+  { id: "topic", label: "Topic" },
+  { id: "resource", label: "Resource" },
+  { id: "question", label: "Question" },
+  { id: "assessment", label: "Assessment" },
+  { id: "branch", label: "Branch" },
+  { id: "bulk", label: "Bulk & Backup" },
+];
+
+function tabForContentType(kind: string): AuthorTab {
+  if (kind === "topic") {
+    return "topic";
+  }
+  if (kind === "resource") {
+    return "resource";
+  }
+  if (kind === "question") {
+    return "question";
+  }
+  if (kind === "assessment") {
+    return "assessment";
+  }
+  if (kind === "path") {
+    return "branch";
+  }
+  return "knowledge";
+}
+
+async function loadEditableItem(editId: string): Promise<ContentDetail> {
+  const res = await operation<Context>("read", { id: editId, include_personal: false });
+  if (res.content.document.data.type !== "question" || !res.content.package_id) {
+    return res.content;
+  }
+  // Load full question with answer key via explicit authoring export so ordinary read() stays redacted.
+  const pkg = await contentApi.export(res.content.package_id);
+  const full = pkg.entries.find((e) => e.document.id === editId);
+  return full ? { ...res.content, document: full.document } : res.content;
+}
+
+const TAB_RENDERERS: Record<AuthorTab, (initial?: ContentDetail | null) => ReactNode> = {
+  knowledge: (initial) => (
+    <KnowledgeForm key={`k-${initial?.document.id ?? "new"}`} initial={initial} />
+  ),
+  topic: (initial) => <TopicForm key={`t-${initial?.document.id ?? "new"}`} initial={initial} />,
+  resource: (initial) => (
+    <ResourceForm key={`r-${initial?.document.id ?? "new"}`} initial={initial} />
+  ),
+  question: (initial) => (
+    <QuestionForm key={`q-${initial?.document.id ?? "new"}`} initial={initial} />
+  ),
+  assessment: (initial) => (
+    <AssessmentForm key={`a-${initial?.document.id ?? "new"}`} initial={initial} />
+  ),
+  branch: (initial) => {
+    const pathId = initial?.document.data.type === "path" ? initial.document.id : undefined;
+    return <BranchForm key={`b-${pathId ?? "new"}`} initialPathId={pathId} />;
+  },
+  bulk: () => <BulkTransferTab />,
 };
 
-function downloadJson(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = name;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
-
-function PublishedPackagesPanel({
-  loading,
-  packages,
-  pending,
-  onEdit,
-  onDownload,
-}: {
-  loading: boolean;
-  packages: PackageSummary[];
-  pending: boolean;
-  onEdit: (id: string) => void;
-  onDownload: (id: string) => void;
-}) {
-  return (
-    <Panel
-      title="Published packages"
-      subtitle="Load a revision-aware package into the editor or download it for agent authoring."
-    >
-      {loading && <Loading />}
-      {!loading && packages.length === 0 && <Empty>No published packages.</Empty>}
-      {!loading &&
-        packages.map((p) => (
-          <div className="package-row" key={p.id}>
-            <FileJson size={23} />
-            <div className="grow">
-              <strong>{p.title}</strong>
-              <div className="micro">
-                {p.id} · {p.version}
-                {p.item_count !== undefined ? ` · ${p.item_count} items` : ""}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="button small secondary"
-              disabled={pending}
-              onClick={() => onEdit(p.id)}
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              className="button small quiet"
-              aria-label={`Download ${p.title}`}
-              disabled={pending}
-              onClick={() => onDownload(p.id)}
-            >
-              <Download size={17} />
-            </button>
-          </div>
-        ))}
-    </Panel>
-  );
-}
-
-function EditorToolbar({ onTextChange }: { onTextChange: (next: string) => void }) {
-  const fileInput = useRef<HTMLInputElement>(null);
-  return (
-    <div className="actions">
-      <button
-        type="button"
-        className="button small secondary"
-        onClick={() => onTextChange(JSON.stringify(TEMPLATE, null, 2))}
-      >
-        New template
-      </button>
-      <button
-        type="button"
-        className="button small secondary"
-        onClick={() => fileInput.current?.click()}
-      >
-        <Upload size={15} /> Load file
-      </button>
-      <input
-        type="file"
-        ref={fileInput}
-        accept="application/json,.json"
-        hidden
-        onChange={async (e) => {
-          const selected = e.target.files?.[0];
-          if (selected) {
-            onTextChange(await selected.text());
-          }
-          e.target.value = "";
-        }}
-      />
-    </div>
-  );
-}
-
-function EditorActions({
-  text,
-  confirmed,
-  pending,
-  onPublish,
-  onCopy,
-}: {
-  text: string;
-  confirmed: boolean;
-  pending: boolean;
-  onPublish: () => void;
-  onCopy: () => void;
-}) {
-  const empty = !text.trim();
-  return (
-    <div className="actions">
-      <button
-        type="button"
-        className="button primary"
-        disabled={empty || !confirmed || pending}
-        onClick={onPublish}
-      >
-        Validate and publish
-      </button>
-      <button
-        type="button"
-        className="button secondary"
-        disabled={empty}
-        onClick={() => downloadJson("pathiel-package.json", text)}
-      >
-        <Download size={15} /> Download draft
-      </button>
-      <button type="button" className="button quiet" disabled={empty} onClick={onCopy}>
-        <ClipboardCopy size={15} /> Copy JSON
-      </button>
-    </div>
-  );
-}
-
-function PackageEditorPanel({
-  text,
-  confirmed,
-  pending,
-  result,
-  onTextChange,
-  onConfirmChange,
-  onPublish,
-  onCopy,
-}: {
-  text: string;
-  confirmed: boolean;
-  pending: boolean;
-  result: string;
-  onTextChange: (next: string) => void;
-  onConfirmChange: (next: boolean) => void;
-  onPublish: () => void;
-  onCopy: () => void;
-}) {
-  return (
-    <Panel
-      title="Content package editor"
-      subtitle="The server validates IDs, relationships, question formats and revision conflicts atomically."
-      actions={<EditorToolbar onTextChange={onTextChange} />}
-    >
-      <div className="authoring-warning">
-        <strong>Canonical content editor</strong>
-        <p>
-          Package exports include assessment answer keys. This is an intentional authoring surface,
-          not an ordinary learner or tutor retrieval interface. Do not publish notes, private
-          transcripts or secrets.
-        </p>
-      </div>
-      <textarea
-        className="json-editor"
-        spellCheck={false}
-        value={text}
-        onChange={(e) => onTextChange(e.target.value)}
-        placeholder="Paste a content package JSON document here…"
-        rows={24}
-        aria-label="Content package JSON"
-      />
-      <label className="check-label">
-        <input
-          type="checkbox"
-          checked={confirmed}
-          onChange={(e) => onConfirmChange(e.target.checked)}
-        />{" "}
-        I have reviewed this package and intend to publish these educational revisions.
-      </label>
-      <EditorActions
-        text={text}
-        confirmed={confirmed}
-        pending={pending}
-        onPublish={onPublish}
-        onCopy={onCopy}
-      />
-      {result && (
-        <div className="inline-result" role="status">
-          <Badge tone="success">Result</Badge> {result}
-        </div>
-      )}
-    </Panel>
-  );
-}
-
-function useDraftMutations(
-  action: ReturnType<typeof useAction>,
-  reload: () => void,
-  onStaged: (pkg: ContentPackage) => void,
-  onBranchAccepted: () => void
-) {
-  const [lastPublished, setLastPublished] = useState<DraftPublishResult | null>(null);
-  const stageDraft = useCallback(
-    (artifact: Artifact) => {
-      action.run(() => buildStagedPackage(artifact), onStaged);
-    },
-    [action, onStaged]
-  );
-  const acceptBranch = useCallback(
-    (proposalId: string) => {
-      action.run(
-        () => operation("apply_path_change", { proposal_id: proposalId }),
-        () => {
-          setLastPublished((prev) => (prev ? { ...prev, branch_proposal_id: null } : null));
-          onBranchAccepted();
-          reload();
-        }
-      );
-    },
-    [action, onBranchAccepted, reload]
-  );
-  return { lastPublished, setLastPublished, stageDraft, acceptBranch };
-}
-
-function useAuthoringActions(reload: () => void) {
-  const action = useAction();
-  const [text, setText] = useState("");
-  const [result, setResult] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
-
-  const updateText = useCallback((next: string) => {
-    setText(next);
-    setConfirmed(false);
-    setResult("");
-  }, []);
-  const handleStaged = useCallback((pkg: ContentPackage) => {
-    setText(JSON.stringify(pkg, null, 2));
-    setConfirmed(false);
-    setResult("Draft staged in editor. Review the revision and contents before publishing.");
-  }, []);
-  const handleBranchAccepted = useCallback(
-    () => setResult("Staged personal branch added to your learning path."),
-    []
-  );
-  const drafts = useDraftMutations(action, reload, handleStaged, handleBranchAccepted);
-
-  const loadPackage = useCallback(
-    (id: string) => {
-      action.run(
-        () => contentApi.export(id),
-        (pkg) => updateText(JSON.stringify(pkg, null, 2))
-      );
-    },
-    [action, updateText]
-  );
-  const downloadPackage = useCallback(
-    (id: string) => {
-      action.run(
-        () => contentApi.export(id),
-        (val) => downloadJson(`${id}.json`, JSON.stringify(val, null, 2))
-      );
-    },
-    [action]
-  );
-  const publish = useCallback(() => {
-    setResult("");
-    action.run(
-      async () => contentApi.import(JSON.parse(text) as ContentPackage),
-      (res) => {
-        setResult(`${res.package_id}: ${res.changed} changed, ${res.unchanged} unchanged.`);
-        setConfirmed(false);
-        reload();
-      }
-    );
-  }, [action, reload, text]);
-  const copyJson = useCallback(() => {
-    action.run(() => navigator.clipboard.writeText(text));
-  }, [action, text]);
-
-  return {
-    text,
-    result,
-    confirmed,
-    pending: action.pending,
-    error: action.error,
-    setConfirmed,
-    updateText,
-    loadPackage,
-    downloadPackage,
-    publish,
-    copyJson,
-    ...drafts,
-  };
+function ActiveAuthorTab({ tab, initial }: { tab: AuthorTab; initial?: ContentDetail | null }) {
+  return TAB_RENDERERS[tab](initial);
 }
 
 export function AuthoringPage() {
-  const state = useLoad(
-    () => Promise.all([contentApi.packages(), operation<Artifact[]>("list_annotations")]),
-    "authoring"
+  const [params] = useSearchParams();
+  const editId = params.get("edit") ?? "";
+  const loaded = useLoad(
+    () => (editId ? loadEditableItem(editId) : Promise.resolve(null)),
+    `author-edit:${editId}`
   );
-  const editor = useAuthoringActions(state.reload);
-  const [packages, artifacts] = state.data ?? [[], []];
-  const openDrafts = artifacts.filter((a) => a.kind === "content_draft" && a.status === "open");
+  const [selectedTab, setSelectedTab] = useState<AuthorTab | null>(null);
+  const inferredTab = loaded.data ? tabForContentType(loaded.data.document.data.type) : "knowledge";
+  const tab = selectedTab ?? inferredTab;
 
   return (
     <>
       <PageHeading
-        eyebrow="Content administration"
+        eyebrow="Domain authoring"
         title="Authoring"
-        description="Review tutor draft bundles or import, revise and export subject-independent educational packages. Personal learner state is never included in content exports."
+        description="Create or revise knowledge items, topics, resources, questions, assessments, and branches directly — at full parity with MCP."
       />
-      <ErrorMessage error={state.error ?? editor.error} />
-      <div className="split-layout">
-        <PublishedPackagesPanel
-          loading={state.loading}
-          packages={packages}
-          pending={editor.pending}
-          onEdit={editor.loadPackage}
-          onDownload={editor.downloadPackage}
-        />
-        <DraftsPanel
-          drafts={openDrafts}
-          pending={editor.pending}
-          lastPublished={editor.lastPublished}
-          onStage={editor.stageDraft}
-          onPublished={editor.setLastPublished}
-          onAcceptBranch={editor.acceptBranch}
-          onChanged={state.reload}
-        />
+      <div className="tabs">
+        {TABS.map((t) => (
+          <button
+            type="button"
+            key={t.id}
+            className={tab === t.id ? "active" : ""}
+            onClick={() => setSelectedTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
-      <PackageEditorPanel
-        text={editor.text}
-        confirmed={editor.confirmed}
-        pending={editor.pending}
-        result={editor.result}
-        onTextChange={editor.updateText}
-        onConfirmChange={editor.setConfirmed}
-        onPublish={editor.publish}
-        onCopy={editor.copyJson}
-      />
+      <ErrorMessage error={loaded.error} />
+      {loaded.loading ? <Loading /> : <ActiveAuthorTab tab={tab} initial={loaded.data} />}
     </>
   );
 }

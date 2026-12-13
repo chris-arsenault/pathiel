@@ -309,42 +309,84 @@ pub struct EvidenceInput {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertItem {
+    #[serde(default)]
+    pub collection: Option<String>,
+    #[serde(default)]
+    pub expected_revision: Option<i32>,
+    pub document: Document,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NoteEntryInput {
+    #[serde(default)]
+    pub target_id: Option<String>,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveNoteInput {
+    #[serde(default)]
+    pub id: Option<uuid::Uuid>,
+    #[serde(default)]
+    pub target_id: Option<String>,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub body: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub source: Option<Source>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionInput {
     pub title: String,
+    #[serde(default)]
     pub summary: String,
     pub source: Source,
     #[serde(default)]
     pub idempotency_key: Option<String>,
+    #[serde(default)]
+    pub notes: Vec<NoteEntryInput>,
+    #[serde(default)]
+    pub gotchas: Vec<NoteEntryInput>,
+    #[serde(default)]
+    pub open_questions: Vec<NoteEntryInput>,
+    #[serde(default)]
+    pub recommendations: Vec<NoteEntryInput>,
     #[serde(default)]
     pub artifacts: Vec<ArtifactInput>,
     #[serde(default)]
     pub evidence: Vec<EvidenceInput>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BranchProposalInput {
-    pub path_id: String,
-    pub branch: Branch,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DraftBundleInput {
-    pub package_id: String,
-    #[serde(default)]
-    pub package_title: Option<String>,
-    #[serde(default)]
-    pub package_version: Option<String>,
-    pub title: String,
-    #[serde(default)]
-    pub rationale: String,
-    #[serde(default)]
-    pub citations: Vec<String>,
-    pub entries: Vec<Entry>,
-    #[serde(default)]
-    pub branch_proposal: Option<BranchProposalInput>,
-    pub source: Source,
-    #[serde(default)]
-    pub idempotency_key: Option<String>,
+impl SessionInput {
+    pub fn collect_artifacts(&self) -> Vec<ArtifactInput> {
+        let mut all = self.artifacts.clone();
+        let mut push = |kind: &str, items: &[NoteEntryInput]| {
+            for item in items {
+                all.push(ArtifactInput {
+                    target_id: item.target_id.clone(),
+                    related_ids: Vec::new(),
+                    kind: kind.to_owned(),
+                    title: item.title.clone(),
+                    body: item.body.clone(),
+                    payload: json!({}),
+                });
+            }
+        };
+        push("note", &self.notes);
+        push("gotcha", &self.gotchas);
+        push("question", &self.open_questions);
+        push("recommendation", &self.recommendations);
+        all
+    }
 }
 
 pub fn valid_id(s: &str) -> bool {
@@ -509,32 +551,6 @@ fn extract_markdown_links(body: &str, links: &mut BTreeSet<Link>) {
             });
         }
     }
-}
-
-pub fn bundle_affected_ids(
-    entries: &[Entry],
-    branch_proposal: Option<&BranchProposalInput>,
-) -> Vec<String> {
-    let mut ids = BTreeSet::new();
-    for entry in entries {
-        ids.insert(entry.document.id.clone());
-        for link in entry.document.references() {
-            ids.insert(link.target_id);
-        }
-    }
-    if let Some(proposal) = branch_proposal {
-        ids.insert(proposal.path_id.clone());
-        if let Some(from) = &proposal.branch.from_topic {
-            ids.insert(from.clone());
-        }
-        if let Some(rejoin) = &proposal.branch.rejoin_topic {
-            ids.insert(rejoin.clone());
-        }
-        for topic in &proposal.branch.topics {
-            ids.insert(topic.clone());
-        }
-    }
-    ids.into_iter().collect()
 }
 
 pub fn validate_answer_for_question(doc: &Document, answer: &Value) -> Result<(), String> {

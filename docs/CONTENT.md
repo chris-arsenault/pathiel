@@ -33,9 +33,10 @@ All document IDs are stable globally unique strings (lowercase letters/digits, `
 
 - A new document is revision 1; omit `expected_revision` or use null. Existing unchanged documents do not create new revisions.
 - An edited existing document must supply its current revision as `expected_revision`. Stale edits fail atomically. Export includes the revision to use as the base for editing.
-- Every published revision records `provenance` (`actor`, `kind`, optional `provider`, `rationale`, `citations`, `draft_id`) on `content_revisions`.
-- Publication validates the package or draft bundle, duplicate identities, document-specific constraints, reference existence, selected reference kinds, objective references, branch sequence cycles, and prerequisite cycles. All changed revisions and link projections publish in one transaction.
-- Authorized authoring agents and the web authoring workspace publish directly to PostgreSQL through the shared content service (`POST /api/packages/import` or `POST /api/drafts/{id}/publish`) independently of application releases.
+- Every published revision records `provenance` (`actor`, `kind`, optional `provider`, `rationale`, `citations`) on `content_revisions`.
+- Publication validates the item or batch, duplicate identities, document-specific constraints, reference existence, selected reference kinds, objective references, branch sequence cycles, and prerequisite cycles. All changed revisions and link projections publish in one transaction.
+- Both the web authoring workspace and authenticated MCP agents write directly to PostgreSQL through the same domain-native `Application` operations (`save_knowledge`, `save_resource`, `save_topic`, `save_path`, `save_branch`, `save_question`, `save_assessment`, and transactional `batch_save`) independently of application releases. There is no draft or approval queue.
+- Collection/package ownership (`collection`, stored in `content_packages`) is optional on domain writes: when omitted, existing items keep their collection, new items match an existing collection by namespace prefix (e.g. `dl:` → `deep-learning`), or default to `"library"`. Portable JSON package import/export (`POST /api/packages/import`, `GET /api/packages/{id}`) remains available for bulk transfer and backup.
 - An omitted document is not deleted. No content deletion is supplied in this implementation; this prevents accidental removal of referenced educational history.
 - Package version is descriptive authoring metadata, not the conflict-control mechanism; per-document expected revision protects concurrent edits.
 - To restore into a **new** database from an export, explicitly reset entry `expected_revision` fields to null before import. Current exports carry published revisions only, not full historical database state.
@@ -105,20 +106,23 @@ Targets attach evidence to a concept/term/topic, optionally a topic objective, a
 
 Assessment modes: diagnostic, practice, quiz, test, review. Each attempt pins the published assessment and every question revision at start. Deterministic grading occurs at submit (or after answering in practice/review). Practice/review answers lock once revealed. Rubric evaluation is separate, post-submission, with self-assessment or tutor provenance. Do not treat all evidence as equivalent. The current rule-based learner profile is an initial heuristic, not a validated psychometric model.
 
-## External tutoring
+## External tutoring and agent parity
 
-The MCP `record_learning_session` operation takes a title, summary, source, artifacts and evidence. Use the actual conversation's provenance and concrete outcomes, not invented learner performance. The current tool schemas are defined in `backend/src/mcp.rs` and the application boundary in `backend/src/application.rs`.
+Pathiel's MCP surface operates at full parity with the web application over the same domain units:
 
-Example (illustrative, not actual learner history):
+- **Orientation & JIT guidance**: Call `orient` at session start for active paths, recent sessions, review gaps, pending rubric evaluations, and open questions/gotchas. Call `guide(topic?)` on demand for detailed authoring, curriculum, assessment, or evidence rules.
+- **Reading & discovery**: Use `search`, `read(id, include_personal?)`, and `get_path(id)` (answer keys are always redacted on ordinary reads).
+- **Direct domain authoring**: Use `save_knowledge`, `save_resource`, `save_topic`, `save_path`, `save_branch` (`scope: "personal" | "canonical"`), `save_question`, `save_assessment`, or transactional `batch_save` for multi-item updates. Every edit commits immediately with revision checking and provenance.
+- **Assessments & learner memory**: Use `start_assessment`, `start_review`, `get_attempt`, `list_attempts`, `record_answer`, `submit_assessment`, `evaluate_answer`, `record_activity`, `record_session` (with `idempotency_key`), `save_note`, `correct_evidence`, and `get_learner_profile`. Use actual conversation provenance and concrete outcomes, never invented learner performance.
+
+Example `record_session` payload (illustrative, not actual learner history):
 
 ```json
 {
   "title": "A discussion of competing objectives",
   "summary": "Distinguished gradient magnitude from direction.",
   "source": {"kind": "tutor_observation", "provider": "ChatGPT", "reference": "conversation reference when available"},
-  "artifacts": [{"target_id":"dl:gradient-interference", "kind":"gotcha", "title":"Gradient direction", "body":"Local gradient conflict does not prove global incompatibility.", "payload":{}}],
-  "evidence": [{"target_id":"dl:gradient-interference", "objective_id":"local", "outcome":"difficulty", "dimension":"derivation", "detail":"Learner confused the sign of the first-order change; revisit the derivation."}]
+  "gotchas": [{"target_id": "dl:multitask-interference", "title": "Gradient direction", "body": "Local gradient conflict does not prove global incompatibility."}],
+  "evidence": [{"target_id": "dl:multitask-interference", "objective_id": "obj-grad-conflict", "outcome": "difficulty", "dimension": "derivation", "detail": "Confused the sign of the first-order change; revisit the derivation."}]
 }
 ```
-
-An agent may propose a single canonical entry through `propose_content` or a linked multi-document bundle (lessons, concepts, resources, questions, assessments, and an optional branch proposal) through `propose_content_bundle`, or propose a personal curriculum branch through `propose_path_change`. Proposals are staged as private drafts linked to every affected content ID so they surface in context while studying, without mutating canonical knowledge. The web authoring workspace reviews and publishes an entire draft bundle atomically in one explicit batch operation (`POST /api/drafts/{id}/publish`), recording provenance and marking the draft accepted. Canonical publishing, authoring export, and direct branch acceptance remain deliberately excluded from MCP tutor tools.

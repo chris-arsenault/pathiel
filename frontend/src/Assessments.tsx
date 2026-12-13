@@ -80,7 +80,7 @@ export function AssessmentsPage() {
   const state = useLoad(
     () =>
       Promise.all([
-        operation<Summary[]>("search_knowledge", { kind: "assessment" }),
+        operation<Summary[]>("search", { kind: "assessment" }),
         operation<Attempt[]>("list_attempts"),
       ]),
     "assessments"
@@ -101,7 +101,7 @@ export function AssessmentsPage() {
 
   const startTargetedReview = useCallback(() => {
     action.run(
-      () => operation<AttemptDetail>("start_review_attempt", { limit: 6 }),
+      () => operation<AttemptDetail>("start_review", { limit: 6 }),
       (a) => nav(attemptHref(a.attempt.id))
     );
   }, [action, nav]);

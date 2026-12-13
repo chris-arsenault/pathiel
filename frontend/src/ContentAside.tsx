@@ -79,7 +79,7 @@ export function ContentAside({
   onSelectTab: (next: ContentTab) => void;
 }) {
   const { prerequisites, related, backlinks } = buildAsideLinks(ctx);
-  const openNotes = ctx.annotations.filter((a) => a.status === "open");
+  const openNotes = ctx.notes.filter((a) => a.status === "open");
   const relatedTitle = (target: string) =>
     ctx.related.find((r) => r.id === target)?.title ?? target;
 
@@ -98,7 +98,7 @@ export function ContentAside({
         links={backlinks}
       />
       {tab !== "notes" && openNotes.length > 0 && (
-        <Panel title="Your annotations">
+        <Panel title="Your notes">
           {openNotes.slice(0, 5).map((a) => (
             <div key={a.id} className="annotation-preview">
               <Badge>{displayKind(a.kind)}</Badge>
@@ -107,7 +107,7 @@ export function ContentAside({
             </div>
           ))}
           <button type="button" className="button quiet small" onClick={() => onSelectTab("notes")}>
-            All annotations
+            All notes
           </button>
         </Panel>
       )}

@@ -5,7 +5,6 @@ import { displayKind, itemHref, operation, pathHref } from "./api";
 import { useLoad } from "./hooks";
 import {
   Badge,
-  ContentRow,
   DateText,
   Empty,
   ErrorMessage,
@@ -21,13 +20,12 @@ import type {
   Artifact,
   ArtifactKind,
   ArtifactStatus,
-  Profile,
-  Recommendations,
+  OrientData,
+  OrientPath,
   SessionSummary,
-  Summary,
 } from "./types";
 
-function overviewHero(paths: Summary[], recent?: Activity) {
+function overviewHero(paths: OrientPath[], recent?: Activity) {
   if (recent) {
     return {
       heading: "Pick up where you left off",
@@ -46,21 +44,31 @@ function overviewHero(paths: Summary[], recent?: Activity) {
   }
   return {
     heading: "Begin a new learning path",
-    copy: "Import an educational package to establish your first curriculum.",
-    cta: "Import content",
+    copy: "Create a learning path or import curriculum material from the authoring workspace.",
+    cta: "Open authoring",
     to: "/authoring",
   };
 }
 
-function OverviewPanels({
-  paths,
-  profile,
-  recs,
-}: {
-  paths: Summary[];
-  profile: Profile;
-  recs: Recommendations;
-}) {
+function OrientPathRow({ path }: { path: OrientPath }) {
+  return (
+    <Link className="content-row" to={pathHref(path.id)}>
+      <div className="content-row-icon">
+        <BookOpen size={18} />
+      </div>
+      <div className="content-row-text">
+        <div className="row-title">{path.title}</div>
+        {path.summary && <p>{path.summary}</p>}
+        <div className="micro">
+          {path.completed_topics} of {path.total_topics} topics completed
+        </div>
+      </div>
+      <ArrowRight size={16} className="muted" />
+    </Link>
+  );
+}
+
+function OverviewPanels({ data }: { data: OrientData }) {
   return (
     <>
       <div className="split-layout">
@@ -72,10 +80,10 @@ function OverviewPanels({
             </Link>
           }
         >
-          {paths.length > 0 ? (
-            paths.map((p) => <ContentRow key={p.id} item={p} />)
+          {data.paths.length > 0 ? (
+            data.paths.map((p) => <OrientPathRow key={p.id} path={p} />)
           ) : (
-            <Empty>No curriculum imported yet.</Empty>
+            <Empty>No learning paths yet.</Empty>
           )}
         </Panel>
         <Panel
@@ -87,8 +95,8 @@ function OverviewPanels({
             </Link>
           }
         >
-          {recs.gaps.length > 0 ? (
-            recs.gaps
+          {data.review_gaps.length > 0 ? (
+            data.review_gaps
               .slice(0, 4)
               .map((r) => (
                 <UnderstandingRow
@@ -104,8 +112,8 @@ function OverviewPanels({
         </Panel>
       </div>
       <Panel title="Recent learning activity">
-        {profile.activity.length > 0 ? (
-          profile.activity.slice(0, 8).map((a) => (
+        {data.recent_activity.length > 0 ? (
+          data.recent_activity.slice(0, 8).map((a) => (
             <div key={a.id} className="activity-row">
               <Badge>{displayKind(a.event)}</Badge>
               <Link to={itemHref(a.item_id)}>
@@ -125,15 +133,7 @@ function OverviewPanels({
 }
 
 export function OverviewPage() {
-  const state = useLoad(
-    () =>
-      Promise.all([
-        operation<Summary[]>("search_knowledge", { kind: "path" }),
-        operation<Profile>("get_learner_profile"),
-        operation<Recommendations>("get_recommendations"),
-      ]),
-    "overview"
-  );
+  const state = useLoad(() => operation<OrientData>("orient"), "overview");
 
   if (state.loading) {
     return <Loading />;
@@ -142,24 +142,26 @@ export function OverviewPage() {
     return <ErrorMessage error={state.error ?? "Workspace unavailable"} />;
   }
 
-  const [paths, profile, recs] = state.data;
+  const data = state.data;
   const hero = overviewHero(
-    paths,
-    profile.activity.find((a) => a.event === "opened")
+    data.paths,
+    data.recent_activity.find((a) => a.event === "opened")
   );
-  const openRecsCount = recs.artifacts.filter(
-    (a) => a.kind === "recommendation" || a.kind === "path_proposal"
-  ).length;
   const metrics = [
-    { label: "Learning paths", value: paths.length, icon: BookOpen, to: "/paths" },
+    { label: "Learning paths", value: data.paths.length, icon: BookOpen, to: "/paths" },
     {
       label: "Understanding records",
-      value: profile.understanding.length,
+      value: data.understanding_count,
       icon: Brain,
       to: "/review",
     },
-    { label: "Open recommendations", value: openRecsCount, icon: NotebookPen, to: "/notebook" },
-    { label: "Review priorities", value: recs.gaps.length, icon: RotateCcw, to: "/review" },
+    {
+      label: "Open notes & questions",
+      value: data.open_notes.length,
+      icon: NotebookPen,
+      to: "/notebook",
+    },
+    { label: "Review priorities", value: data.review_gaps.length, icon: RotateCcw, to: "/review" },
   ];
 
   return (
@@ -191,20 +193,13 @@ export function OverviewPage() {
           </Link>
         ))}
       </div>
-      <OverviewPanels paths={paths} profile={profile} recs={recs} />
+      <OverviewPanels data={data} />
     </>
   );
 }
 
-const ARTIFACT_KINDS: ArtifactKind[] = [
-  "note",
-  "gotcha",
-  "question",
-  "recommendation",
-  "path_proposal",
-  "content_draft",
-];
-const ARTIFACT_STATUSES: ArtifactStatus[] = ["open", "resolved", "dismissed", "accepted"];
+const ARTIFACT_KINDS: ArtifactKind[] = ["note", "gotcha", "question", "recommendation"];
+const ARTIFACT_STATUSES: ArtifactStatus[] = ["open", "resolved", "dismissed"];
 
 function NotebookToolbar({
   query,
@@ -346,7 +341,7 @@ export function NotebookPage() {
   const state = useLoad(
     () =>
       Promise.all([
-        operation<Artifact[]>("list_annotations"),
+        operation<Artifact[]>("list_notes"),
         operation<SessionSummary[]>("list_sessions", { limit: 30 }),
       ]),
     "notebook"

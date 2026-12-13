@@ -177,14 +177,14 @@ function ReadTab({
 function NotesTab({ id, ctx, onReload }: { id: string; ctx: Context; onReload: () => void }) {
   return (
     <>
-      <Panel title="Add personal annotation">
+      <Panel title="Add personal note">
         <AnnotationForm targetId={id} onSaved={onReload} />
       </Panel>
       <Panel title="Personal notes and tutor outcomes">
-        {ctx.annotations.length > 0 ? (
-          ctx.annotations.map((a) => <ArtifactCard key={a.id} item={a} onChange={onReload} />)
+        {ctx.notes.length > 0 ? (
+          ctx.notes.map((a) => <ArtifactCard key={a.id} item={a} onChange={onReload} />)
         ) : (
-          <Empty>No personal annotations for this entry.</Empty>
+          <Empty>No personal notes for this entry.</Empty>
         )}
       </Panel>
     </>
@@ -252,7 +252,7 @@ function ContentMainTabs({
             onClick={() => onSelectTab(v)}
           >
             {displayKind(v)}
-            {v === "notes" ? ` (${ctx.annotations.length})` : ""}
+            {v === "notes" ? ` (${ctx.notes.length})` : ""}
           </button>
         ))}
       </div>
@@ -270,7 +270,10 @@ export function ContentPage() {
   const { id = "" } = useParams();
   const [params] = useSearchParams();
   const path = params.get("path");
-  const state = useLoad(() => operation<Context>("get_learning_context", { id }), `context:${id}`);
+  const state = useLoad(
+    () => operation<Context>("read", { id, include_personal: true }),
+    `context:${id}`
+  );
   const action = useAction();
   const nav = useNavigate();
   const [tabState, setTabState] = useState<{ itemId: string; tab: ContentTab }>({

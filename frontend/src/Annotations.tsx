@@ -7,7 +7,7 @@ import { Badge, DateText, ErrorMessage } from "./components";
 import { Markdown } from "./MarkdownView";
 import type { Artifact, ArtifactKind, ArtifactStatus } from "./types";
 
-const ANNOTATION_KINDS: ArtifactKind[] = ["note", "gotcha", "question", "recommendation"];
+const NOTE_KINDS: ArtifactKind[] = ["note", "gotcha", "question", "recommendation"];
 
 export function AnnotationForm({ targetId, onSaved }: { targetId?: string; onSaved: () => void }) {
   const [kind, setKind] = useState<ArtifactKind>("note");
@@ -20,11 +20,12 @@ export function AnnotationForm({ targetId, onSaved }: { targetId?: string; onSav
     e.preventDefault();
     action.run(
       () =>
-        operation("record_learning_session", {
-          title: `Personal ${displayKind(kind).toLowerCase()}`,
-          summary: "",
-          source: { kind: "self_report" },
-          artifacts: [{ target_id: target || null, kind, title, body, payload: {} }],
+        operation("save_note", {
+          target_id: target || null,
+          kind,
+          title,
+          body,
+          source: { kind: "self_report", provider: "web" },
         }),
       () => {
         setTitle("");
@@ -40,7 +41,7 @@ export function AnnotationForm({ targetId, onSaved }: { targetId?: string; onSav
         <label>
           Type
           <select value={kind} onChange={(e) => setKind(e.target.value as ArtifactKind)}>
-            {ANNOTATION_KINDS.map((v) => (
+            {NOTE_KINDS.map((v) => (
               <option key={v} value={v}>
                 {displayKind(v)}
               </option>
@@ -82,29 +83,6 @@ export function AnnotationForm({ targetId, onSaved }: { targetId?: string; onSav
       </button>
     </form>
   );
-}
-
-function ArtifactPayloadDetails({ item }: { item: Artifact }) {
-  if (item.payload == null) {
-    return null;
-  }
-  if (item.kind === "path_proposal") {
-    return (
-      <details>
-        <summary>Branch proposal</summary>
-        <pre>{JSON.stringify(item.payload, null, 2)}</pre>
-      </details>
-    );
-  }
-  if (item.kind === "content_draft") {
-    return (
-      <details>
-        <summary>Draft content record</summary>
-        <pre>{JSON.stringify(item.payload, null, 2)}</pre>
-      </details>
-    );
-  }
-  return null;
 }
 
 function ArtifactEditForm({
@@ -150,17 +128,12 @@ function ArtifactActions({
   pending,
   onEdit,
   onStatus,
-  onAccept,
 }: {
   item: Artifact;
   pending: boolean;
   onEdit: () => void;
   onStatus: (status: ArtifactStatus) => void;
-  onAccept: () => void;
 }) {
-  if (item.status === "accepted") {
-    return null;
-  }
   if (item.status !== "open") {
     return (
       <div className="actions">
@@ -196,16 +169,6 @@ function ArtifactActions({
       >
         Dismiss
       </button>
-      {item.kind === "path_proposal" && (
-        <button
-          type="button"
-          className="button small primary"
-          disabled={pending}
-          onClick={onAccept}
-        >
-          Accept branch
-        </button>
-      )}
     </div>
   );
 }
@@ -241,7 +204,7 @@ export function ArtifactCard({
   const cancelEdit = useCallback(() => setEditing(false), []);
   const saveEdit = useCallback(() => {
     action.run(
-      () => operation("manage_annotations", { id: item.id, title, body }),
+      () => operation("save_note", { id: item.id, title, body }),
       () => {
         setEditing(false);
         onChange();
@@ -251,14 +214,10 @@ export function ArtifactCard({
 
   const changeStatus = useCallback(
     (status: ArtifactStatus) => {
-      action.run(() => operation("manage_annotations", { id: item.id, status }), onChange);
+      action.run(() => operation("save_note", { id: item.id, status }), onChange);
     },
     [action, item.id, onChange]
   );
-
-  const acceptBranch = useCallback(() => {
-    action.run(() => operation("apply_path_change", { proposal_id: item.id }), onChange);
-  }, [action, item.id, onChange]);
 
   return (
     <article className={`artifact-card ${compact ? "compact" : ""}`}>
@@ -284,7 +243,6 @@ export function ArtifactCard({
           Linked content <ArrowUpRight size={13} />
         </Link>
       )}
-      <ArtifactPayloadDetails item={item} />
       <ErrorMessage error={action.error} />
       {!editing && (
         <ArtifactActions
@@ -292,7 +250,6 @@ export function ArtifactCard({
           pending={action.pending}
           onEdit={startEdit}
           onStatus={changeStatus}
-          onAccept={acceptBranch}
         />
       )}
     </article>

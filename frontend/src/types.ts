@@ -117,9 +117,8 @@ export type ContentDetail = {
   links: LinkRef[];
 };
 export type Source = { kind: string; provider?: string; reference?: string; excerpt?: string };
-export type ArtifactKind =
-  "note" | "gotcha" | "question" | "recommendation" | "path_proposal" | "content_draft";
-export type ArtifactStatus = "open" | "resolved" | "dismissed" | "accepted";
+export type ArtifactKind = "note" | "gotcha" | "question" | "recommendation";
+export type ArtifactStatus = "open" | "resolved" | "dismissed";
 export type Artifact = {
   id: string;
   target_id: string | null;
@@ -174,8 +173,25 @@ export type Context = {
   content: ContentDetail;
   related: Related[];
   profile: Profile;
-  annotations: Artifact[];
-  drafts?: Artifact[];
+  notes: Artifact[];
+};
+export type OrientPath = {
+  id: string;
+  title: string;
+  summary: string;
+  completed_topics: number;
+  total_topics: number;
+  next_topic?: { id: string; title: string } | null;
+};
+export type OrientData = {
+  paths: OrientPath[];
+  review_gaps: Understanding[];
+  pending_evaluations: PendingEvaluation[];
+  recommended_assessments: Summary[];
+  open_notes: Artifact[];
+  recent_sessions: SessionSummary[];
+  recent_activity: Activity[];
+  understanding_count: number;
 };
 export type PathUnderstanding = {
   target_id: string;
@@ -256,24 +272,6 @@ export type SessionSummary = {
   }[];
 };
 export type PackageEntry = { expected_revision?: number | null; document: Document };
-export type DraftBundlePayload = {
-  package_id?: string;
-  package_title?: string | null;
-  package_version?: string | null;
-  rationale?: string | null;
-  citations?: string[];
-  entry?: PackageEntry;
-  entries?: PackageEntry[];
-  branch_proposal?: { path_id: string; branch: Branch } | null;
-};
-export type DraftPublishResult = {
-  published: boolean;
-  draft_id: string;
-  package_id: string;
-  changed: number;
-  unchanged: number;
-  branch_proposal_id?: string | null;
-};
 export type ContentPackage = {
   schema_version: number;
   id: string;
