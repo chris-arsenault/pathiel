@@ -13,5 +13,6 @@
 /infrastructure/terraform/*.tfstate
 /infrastructure/terraform/*.tfstate.*
 .ahara-tf-patterns/
+.sulion-paste/
 *.log
 .DS_Store
