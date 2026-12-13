@@ -1,19 +1,82 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight } from "lucide-react";
-import { displayKind, itemHref, operation } from "./api";
-import { useAction } from "./hooks";
-import { Badge, DateText, ErrorMessage } from "./components";
+import {
+  Check,
+  CircleHelp,
+  Lightbulb,
+  StickyNote,
+  TriangleAlert,
+  type LucideIcon,
+} from "lucide-react";
+import { itemHref, operation } from "./api";
+import { useAction, useCloseThen, useToggle } from "./hooks";
+import { DateText, ErrorMessage, Segmented } from "./components";
+import { ContentPicker } from "./ContentPicker";
+import { NOTE_KIND_LABEL, sourceLabel, useLibrary } from "./library";
 import { Markdown } from "./MarkdownView";
+import { Menu } from "./Menu";
 import type { Artifact, ArtifactKind, ArtifactStatus } from "./types";
 
-const NOTE_KINDS: ArtifactKind[] = ["note", "gotcha", "question", "recommendation"];
+const NOTE_ICON: Record<ArtifactKind, LucideIcon> = {
+  note: StickyNote,
+  gotcha: TriangleAlert,
+  question: CircleHelp,
+  recommendation: Lightbulb,
+};
 
-export function AnnotationForm({ targetId, onSaved }: { targetId?: string; onSaved: () => void }) {
+export function NoteKind({ kind }: { kind: ArtifactKind }) {
+  const Icon = NOTE_ICON[kind] ?? StickyNote;
+  return (
+    <span className={`note-kind note-kind-${kind}`}>
+      <Icon size={13} aria-hidden="true" />
+      {NOTE_KIND_LABEL[kind] ?? kind}
+    </span>
+  );
+}
+
+const KIND_OPTIONS = (["note", "gotcha", "question"] as const).map((k) => ({
+  value: k as ArtifactKind,
+  label: NOTE_KIND_LABEL[k],
+}));
+
+function ComposerActions({
+  label,
+  disabled,
+  onCancel,
+}: {
+  label: string;
+  disabled: boolean;
+  onCancel?: () => void;
+}) {
+  return (
+    <div className="composer-actions">
+      {onCancel && (
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>
+          Cancel
+        </button>
+      )}
+      <button type="submit" className="btn btn-primary" disabled={disabled}>
+        {label}
+      </button>
+    </div>
+  );
+}
+
+/** Write a personal note. With `targetId` it attaches to that item; otherwise the learner may pick one. */
+export function NoteComposer({
+  targetId,
+  onSaved,
+  onCancel,
+}: {
+  targetId?: string;
+  onSaved: () => void;
+  onCancel?: () => void;
+}) {
   const [kind, setKind] = useState<ArtifactKind>("note");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [target, setTarget] = useState(targetId ?? "");
+  const [target, setTarget] = useState<string[]>(targetId ? [targetId] : []);
+  const library = useLibrary();
   const action = useAction();
 
   function submit(e: FormEvent) {
@@ -21,9 +84,9 @@ export function AnnotationForm({ targetId, onSaved }: { targetId?: string; onSav
     action.run(
       () =>
         operation("save_note", {
-          target_id: target || null,
+          target_id: target[0] ?? null,
           kind,
-          title,
+          title: title.trim(),
           body,
           source: { kind: "self_report", provider: "web" },
         }),
@@ -36,222 +99,149 @@ export function AnnotationForm({ targetId, onSaved }: { targetId?: string; onSav
   }
 
   return (
-    <form className="stack-form" onSubmit={submit}>
-      <div className="form-row">
-        <label>
-          Type
-          <select value={kind} onChange={(e) => setKind(e.target.value as ArtifactKind)}>
-            {NOTE_KINDS.map((v) => (
-              <option key={v} value={v}>
-                {displayKind(v)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {!targetId && (
-          <label>
-            Linked content ID (optional)
-            <input
-              value={target}
-              onChange={(e) => setTarget(e.target.value)}
-              placeholder="Subject or topic ID"
-            />
-          </label>
-        )}
-      </div>
-      <label>
-        Title
-        <input required value={title} onChange={(e) => setTitle(e.target.value)} />
-      </label>
-      <label>
-        Note
-        <textarea
-          required
-          rows={3}
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          placeholder="Write in Markdown…"
+    <form className="composer" onSubmit={submit}>
+      <Segmented label="Kind" value={kind} options={KIND_OPTIONS} onChange={setKind} />
+      <input
+        aria-label="Title"
+        placeholder={kind === "question" ? "What don’t you understand yet?" : "Title"}
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        required
+      />
+      <textarea
+        aria-label="Body"
+        rows={3}
+        placeholder="Markdown and $math$ supported"
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        required
+      />
+      {!targetId && (
+        <ContentPicker
+          label="About (optional)"
+          options={library.items}
+          value={target}
+          onChange={setTarget}
         />
-      </label>
+      )}
       <ErrorMessage error={action.error} />
-      <button
-        type="submit"
-        className="button primary"
+      <ComposerActions
+        label={`Save ${NOTE_KIND_LABEL[kind].toLowerCase()}`}
         disabled={action.pending || !title.trim() || !body.trim()}
-      >
-        Save {displayKind(kind).toLowerCase()}
-      </button>
+        onCancel={onCancel}
+      />
     </form>
   );
 }
 
-function ArtifactEditForm({
-  title,
-  body,
-  pending,
-  onTitleChange,
-  onBodyChange,
-  onSave,
+function NoteEditor({
+  item,
+  onDone,
   onCancel,
 }: {
-  title: string;
-  body: string;
-  pending: boolean;
-  onTitleChange: (next: string) => void;
-  onBodyChange: (next: string) => void;
-  onSave: () => void;
+  item: Artifact;
+  onDone: () => void;
   onCancel: () => void;
 }) {
-  return (
-    <div className="stack-form">
-      <input aria-label="Title" value={title} onChange={(e) => onTitleChange(e.target.value)} />
-      <textarea
-        aria-label="Body"
-        rows={4}
-        value={body}
-        onChange={(e) => onBodyChange(e.target.value)}
-      />
-      <div className="actions">
-        <button type="button" className="button primary" disabled={pending} onClick={onSave}>
-          Save changes
-        </button>
-        <button type="button" className="button secondary" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function ArtifactActions({
-  item,
-  pending,
-  onEdit,
-  onStatus,
-}: {
-  item: Artifact;
-  pending: boolean;
-  onEdit: () => void;
-  onStatus: (status: ArtifactStatus) => void;
-}) {
-  if (item.status !== "open") {
-    return (
-      <div className="actions">
-        <button
-          type="button"
-          className="button small secondary"
-          disabled={pending}
-          onClick={() => onStatus("open")}
-        >
-          Reopen
-        </button>
-      </div>
-    );
-  }
-  return (
-    <div className="actions">
-      <button type="button" className="button small secondary" onClick={onEdit}>
-        Edit
-      </button>
-      <button
-        type="button"
-        className="button small secondary"
-        disabled={pending}
-        onClick={() => onStatus("resolved")}
-      >
-        Resolve
-      </button>
-      <button
-        type="button"
-        className="button small quiet"
-        disabled={pending}
-        onClick={() => onStatus("dismissed")}
-      >
-        Dismiss
-      </button>
-    </div>
-  );
-}
-
-function ArtifactMeta({ item }: { item: Artifact }) {
-  return (
-    <div className="artifact-meta">
-      <Badge>{displayKind(item.kind)}</Badge>
-      <span className="micro">
-        {item.source.provider ?? displayKind(item.source.kind)} ·{" "}
-        <DateText value={item.created_at} />
-      </span>
-      <Badge tone={item.status === "open" ? "" : "success"}>{displayKind(item.status)}</Badge>
-    </div>
-  );
-}
-
-export function ArtifactCard({
-  item,
-  onChange,
-  compact = false,
-}: {
-  item: Artifact;
-  onChange: () => void;
-  compact?: boolean;
-}) {
-  const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(item.title);
   const [body, setBody] = useState(item.body);
   const action = useAction();
+  const save = () => action.run(() => operation("save_note", { id: item.id, title, body }), onDone);
+  return (
+    <div className="composer">
+      <input aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
+      <textarea aria-label="Body" rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
+      <ErrorMessage error={action.error} />
+      <div className="composer-actions">
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="btn btn-primary" disabled={action.pending} onClick={save}>
+          Save changes
+        </button>
+      </div>
+    </div>
+  );
+}
 
-  const startEdit = useCallback(() => setEditing(true), []);
-  const cancelEdit = useCallback(() => setEditing(false), []);
-  const saveEdit = useCallback(() => {
-    action.run(
-      () => operation("save_note", { id: item.id, title, body }),
-      () => {
-        setEditing(false);
-        onChange();
-      }
+function NoteMeta({ item, showTarget }: { item: Artifact; showTarget: boolean }) {
+  const { titleOf } = useLibrary();
+  const parts: ReactNode[] = [];
+  if (showTarget && item.target_id) {
+    parts.push(
+      <Link key="t" to={itemHref(item.target_id)}>
+        {titleOf(item.target_id)}
+      </Link>
     );
-  }, [action, body, item.id, onChange, title]);
+  }
+  parts.push(<span key="s">{sourceLabel(item.source)}</span>);
+  parts.push(<DateText key="d" value={item.created_at} />);
+  if (item.status !== "open") {
+    parts.push(<span key="st">{item.status === "resolved" ? "Resolved" : "Dismissed"}</span>);
+  }
+  return (
+    <div className="note-meta">
+      {parts.map((p, i) => (
+        <span key={i}>{p}</span>
+      ))}
+    </div>
+  );
+}
 
-  const changeStatus = useCallback(
-    (status: ArtifactStatus) => {
-      action.run(() => operation("save_note", { id: item.id, status }), onChange);
-    },
+/** One personal annotation. Resolve is the visible action; the rest live in its menu. */
+export function NoteItem({
+  item,
+  onChange,
+  showTarget = true,
+}: {
+  item: Artifact;
+  onChange: () => void;
+  showTarget?: boolean;
+}) {
+  const editor = useToggle();
+  const afterEdit = useCloseThen(editor.close, onChange);
+  const action = useAction();
+  const setStatus = useCallback(
+    (status: ArtifactStatus) =>
+      action.run(() => operation("save_note", { id: item.id, status }), onChange),
     [action, item.id, onChange]
   );
+  const open = item.status === "open";
+  const menu = open
+    ? [
+        { label: "Edit", onSelect: () => editor.open() },
+        { label: "Dismiss", onSelect: () => setStatus("dismissed") },
+      ]
+    : [{ label: "Reopen", onSelect: () => setStatus("open") }];
 
   return (
-    <article className={`artifact-card ${compact ? "compact" : ""}`}>
-      <ArtifactMeta item={item} />
-      {editing ? (
-        <ArtifactEditForm
-          title={title}
-          body={body}
-          pending={action.pending}
-          onTitleChange={setTitle}
-          onBodyChange={setBody}
-          onSave={saveEdit}
-          onCancel={cancelEdit}
-        />
+    <article className={`note ${open ? "" : "closed"}`} id={item.id}>
+      <header className="note-header">
+        <NoteKind kind={item.kind} />
+        <div className="note-actions">
+          {open && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={action.pending}
+              onClick={() => setStatus("resolved")}
+            >
+              <Check size={14} /> Resolve
+            </button>
+          )}
+          <Menu label={`More actions for ${item.title}`} items={menu} />
+        </div>
+      </header>
+      {editor.on ? (
+        <NoteEditor item={item} onCancel={editor.close} onDone={afterEdit} />
       ) : (
         <>
-          <h3>{item.title}</h3>
+          <h3 className="note-title">{item.title}</h3>
           <Markdown>{item.body}</Markdown>
         </>
       )}
-      {item.target_id && (
-        <Link className="text-link" to={itemHref(item.target_id)}>
-          Linked content <ArrowUpRight size={13} />
-        </Link>
-      )}
+      <NoteMeta item={item} showTarget={showTarget} />
       <ErrorMessage error={action.error} />
-      {!editing && (
-        <ArtifactActions
-          item={item}
-          pending={action.pending}
-          onEdit={startEdit}
-          onStatus={changeStatus}
-        />
-      )}
     </article>
   );
 }

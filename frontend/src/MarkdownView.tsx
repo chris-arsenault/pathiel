@@ -6,12 +6,19 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeHighlight from "rehype-highlight";
 import DOMPurify from "dompurify";
-import { ExternalLink } from "lucide-react";
 import { itemHref } from "./api";
 import { youtubeEmbed } from "./media";
 import type { ResourceData } from "./types";
 import "katex/dist/katex.min.css";
-import "highlight.js/styles/github.css";
+
+const MERMAID_THEME = {
+  fontFamily: "IBM Plex Sans, sans-serif",
+  fontSize: "14px",
+  primaryColor: "#ffffff",
+  primaryBorderColor: "#8f99a8",
+  primaryTextColor: "#1e2227",
+  lineColor: "#5f6670",
+};
 
 const REMARK_PLUGINS = [remarkGfm, remarkMath];
 const REHYPE_PLUGINS = [rehypeKatex, rehypeHighlight];
@@ -37,7 +44,8 @@ function MermaidDiagram({ code }: { code: string }) {
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
-          theme: "neutral",
+          theme: "base",
+          themeVariables: MERMAID_THEME,
           flowchart: { htmlLabels: false },
         });
         const result = await mermaid.render(`pathiel-diagram-${id}`, code);
@@ -129,21 +137,19 @@ export function ResourcePlayer({
   end?: number | null;
 }) {
   const src = youtubeEmbed(resource.url, start, end);
+  if (!src) {
+    return null;
+  }
   return (
-    <div className="resource-player">
-      {src && (
-        <iframe
-          title={title}
-          src={src}
-          loading="lazy"
-          referrerPolicy="strict-origin-when-cross-origin"
-          allow="encrypted-media; picture-in-picture; fullscreen"
-          allowFullScreen
-        />
-      )}
-      <a className="button secondary" href={resource.url} target="_blank" rel="noopener noreferrer">
-        Open original resource <ExternalLink size={14} />
-      </a>
+    <div className="player">
+      <iframe
+        title={title}
+        src={src}
+        loading="lazy"
+        referrerPolicy="strict-origin-when-cross-origin"
+        allow="encrypted-media; picture-in-picture; fullscreen"
+        allowFullScreen
+      />
     </div>
   );
 }

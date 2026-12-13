@@ -1,27 +1,37 @@
-import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowRight, GitBranch } from "lucide-react";
-import { attemptHref, displayKind, itemHref, operation, pathHref } from "./api";
+import { useCallback, useEffect } from "react";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ArrowRight, ExternalLink } from "lucide-react";
+import { attemptHref, operation, pathHref } from "./api";
 import { useAction, useLoad } from "./hooks";
-import {
-  Badge,
-  ContentRow,
-  Empty,
-  ErrorMessage,
-  Loading,
-  Panel,
-  UnderstandingRow,
-} from "./components";
-import { AnnotationForm, ArtifactCard } from "./Annotations";
+import { Empty, ErrorMessage, Loading } from "./components";
+import { useCrumbs } from "./crumbs";
+import { invalidateLibrary, kindLabel, KIND_PLURAL } from "./library";
 import { Markdown, ResourcePlayer } from "./MarkdownView";
-import { ContentAside, type ContentTab } from "./ContentAside";
-import { ContentHeader } from "./ContentHeader";
-import { ResourcesTab } from "./ContentResources";
-import type { AttemptDetail, Context, Summary, TopicData } from "./types";
+import { ContentAside } from "./ContentAside";
+import { ContentHeader, type StudyMark } from "./ContentHeader";
+import { Sources } from "./ContentResources";
+import { Checks, Materials, Objectives, PathPosition } from "./ContentSections";
+import type {
+  AttemptDetail,
+  Context,
+  ContentKind,
+  Document,
+  PathDetail,
+  RevisionProvenance,
+  TopicData,
+} from "./types";
 
-const TABS: readonly ContentTab[] = ["read", "resources", "notes", "understanding"];
+function provenanceText(revision: number, p?: RevisionProvenance): string {
+  let by = "";
+  if (p?.provider) {
+    by = `by ${p.provider}`;
+  } else if (p?.kind === "import") {
+    by = "imported";
+  }
+  return [`Revision ${revision}`, by].filter(Boolean).join(" · ");
+}
 
-function StartAssessment({ id, title }: { id: string; title: string }) {
+function StartAssessment({ id, mode }: { id: string; mode: string }) {
   const nav = useNavigate();
   const action = useAction();
   const start = () =>
@@ -29,305 +39,156 @@ function StartAssessment({ id, title }: { id: string; title: string }) {
       () => operation<AttemptDetail>("start_assessment", { id }),
       (d) => nav(attemptHref(d.attempt.id))
     );
-
   return (
-    <div className="assessment-start">
-      <div>
-        <Link className="row-title" to={itemHref(id)}>
-          {title}
-        </Link>
-        <ErrorMessage error={action.error} />
-      </div>
-      <button
-        type="button"
-        className="button secondary small"
-        disabled={action.pending}
-        onClick={start}
-      >
-        Begin <ArrowRight size={14} />
+    <div className="doc-section">
+      <button type="button" className="btn btn-primary" disabled={action.pending} onClick={start}>
+        Start {mode} <ArrowRight size={15} />
       </button>
+      <ErrorMessage error={action.error} />
     </div>
   );
 }
 
-function DocumentExtras({
-  doc,
-  pending,
-  onStartAssessment,
-}: {
-  doc: Context["content"]["document"];
-  pending: boolean;
-  onStartAssessment: () => void;
-}) {
-  if (doc.data.type === "term" && doc.data.aliases.length > 0) {
-    return (
-      <p>
-        <strong>Aliases:</strong> {doc.data.aliases.join(", ")}
-      </p>
-    );
-  }
+function KindExtras({ ctx }: { ctx: Context }) {
+  const doc = ctx.content.document;
   if (doc.data.type === "resource") {
+    const data = doc.data;
     return (
-      <>
-        <div className="micro">
-          {doc.data.authors.join(", ")}
-          {doc.data.publication ? ` · ${doc.data.publication}` : ""}
-        </div>
-        <ResourcePlayer resource={doc.data} title={doc.title} />
-      </>
-    );
-  }
-  if (doc.data.type === "path") {
-    return (
-      <Link className="button primary" to={pathHref(doc.id)}>
-        <GitBranch size={16} />
-        Open curriculum
-      </Link>
+      <div className="doc-section resource-meta">
+        <p className="source-cite">
+          {[data.authors.join(", "), data.publication].filter(Boolean).join(" · ")}
+        </p>
+        <ResourcePlayer resource={data} title={doc.title} />
+        <a className="btn btn-secondary" href={data.url} target="_blank" rel="noopener noreferrer">
+          Open original <ExternalLink size={14} />
+        </a>
+      </div>
     );
   }
   if (doc.data.type === "assessment") {
-    return (
-      <button
-        type="button"
-        className="button primary"
-        disabled={pending}
-        onClick={onStartAssessment}
-      >
-        Start {displayKind(doc.data.mode).toLowerCase()} <ArrowRight size={16} />
-      </button>
-    );
+    return <StartAssessment id={doc.id} mode={doc.data.mode} />;
   }
   return null;
 }
 
-function objectiveState(ctx: Context, objectiveId: string): string | null {
-  const hit = ctx.profile.understanding.find((u) => u.objective_id === objectiveId);
-  return hit ? hit.state : null;
-}
-
-function ReadTab({
-  ctx,
-  topic,
-  pending,
-  onStartAssessment,
-}: {
-  ctx: Context;
-  topic: TopicData | null;
-  pending: boolean;
-  onStartAssessment: () => void;
-}) {
-  const doc = ctx.content.document;
-  const related = (target: string) => ctx.related.find((r) => r.id === target);
-  const materialItems: Pick<Summary, "id" | "kind" | "title" | "summary">[] = (
-    topic?.materials ?? []
-  ).map((itemId) => related(itemId) ?? { id: itemId, kind: "lesson", title: itemId, summary: "" });
-
-  return (
-    <>
-      <Panel className="reading-panel">
-        {topic && topic.objectives.length > 0 && (
-          <div className="objectives">
-            <h2>Learning objectives</h2>
-            <ul>
-              {topic.objectives.map((o) => {
-                const state = objectiveState(ctx, o.id);
-                return (
-                  <li key={o.id}>
-                    {o.text}{" "}
-                    {state && (
-                      <Badge tone={state === "demonstrated" ? "success" : "warning"}>
-                        {displayKind(state)}
-                      </Badge>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
-        {doc.body ? (
-          <Markdown>{doc.body}</Markdown>
-        ) : (
-          <Empty>This entry has no written material yet.</Empty>
-        )}
-        <DocumentExtras doc={doc} pending={pending} onStartAssessment={onStartAssessment} />
-      </Panel>
-      {materialItems.length > 0 && (
-        <Panel title="Readings and lessons">
-          {materialItems.map((item) => (
-            <ContentRow key={item.id} item={item} />
-          ))}
-        </Panel>
-      )}
-      {topic && topic.assessments.length > 0 && (
-        <Panel title="Assess your understanding">
-          {topic.assessments.map((assessmentId) => (
-            <StartAssessment
-              key={assessmentId}
-              id={assessmentId}
-              title={related(assessmentId)?.title ?? assessmentId}
-            />
-          ))}
-        </Panel>
-      )}
-    </>
+function usePathContext(pathId: string | null) {
+  return useLoad(
+    () => (pathId ? operation<PathDetail>("get_path", { id: pathId }) : Promise.resolve(null)),
+    `path-context:${pathId ?? ""}`
   );
 }
 
-function NotesTab({ id, ctx, onReload }: { id: string; ctx: Context; onReload: () => void }) {
+function itemCrumbs(doc: Document | undefined, path: PathDetail | null) {
+  if (path) {
+    return [
+      { label: path.document.title, to: pathHref(path.document.id) },
+      doc && { label: doc.title },
+    ];
+  }
+  return [
+    { label: "Knowledge", to: "/knowledge" },
+    doc && {
+      label: KIND_PLURAL[doc.data.type as ContentKind],
+      to: `/knowledge?kind=${doc.data.type}`,
+    },
+    doc && { label: doc.title },
+  ];
+}
+
+function ReadingBody({ document, topic }: { document: Document; topic: TopicData | null }) {
+  if (document.body) {
+    return <Markdown>{document.body}</Markdown>;
+  }
+  if (topic) {
+    return null;
+  }
+  return <Empty>This {kindLabel(document.data.type).toLowerCase()} has no text yet.</Empty>;
+}
+
+function Reading({ ctx, path }: { ctx: Context; path: PathDetail | null }) {
+  const document = ctx.content.document;
+  const topic = document.data.type === "topic" ? document.data : null;
   return (
-    <>
-      <Panel title="Add personal note">
-        <AnnotationForm targetId={id} onSaved={onReload} />
-      </Panel>
-      <Panel title="Personal notes and tutor outcomes">
-        {ctx.notes.length > 0 ? (
-          ctx.notes.map((a) => <ArtifactCard key={a.id} item={a} onChange={onReload} />)
-        ) : (
-          <Empty>No personal notes for this entry.</Empty>
-        )}
-      </Panel>
-    </>
+    <article className="reading">
+      {topic && <Objectives ctx={ctx} topic={topic} />}
+      <ReadingBody document={document} topic={topic} />
+      <KindExtras ctx={ctx} />
+      {topic && (
+        <>
+          <Materials ctx={ctx} topic={topic} />
+          <Sources ctx={ctx} topic={topic} />
+          <Checks ctx={ctx} topic={topic} />
+        </>
+      )}
+      {path && <PathPosition path={path} topicId={document.id} />}
+      <footer className="doc-footer">
+        {provenanceText(ctx.content.revision, ctx.content.provenance)}
+      </footer>
+    </article>
   );
 }
 
-function UnderstandingTab({ ctx }: { ctx: Context }) {
-  return (
-    <Panel
-      title="Learning evidence"
-      subtitle="Your recorded understanding, separate from reading activity"
-    >
-      {ctx.profile.understanding.length > 0 ? (
-        ctx.profile.understanding.map((u) => (
-          <UnderstandingRow
-            key={`${u.target_id}-${u.objective_id ?? ""}-${u.dimension}`}
-            item={u}
-          />
-        ))
-      ) : (
-        <Empty>
-          No understanding evidence yet. Try an assessment or discuss this topic with a tutor.
-        </Empty>
-      )}
-      <div className="evidence-list">
-        {ctx.profile.evidence.map((e) => (
-          <div key={e.id} className="evidence-item">
-            <Badge>{displayKind(e.outcome)}</Badge>
-            <span>{e.detail}</span>
-            <span className="micro">{e.source.provider ?? displayKind(e.source.kind)}</span>
-          </div>
-        ))}
-      </div>
-    </Panel>
+/** Record opening the item once, and mark it studied, skipped or bookmarked on request. */
+function useStudyMarks(id: string, pathId: string | null, reload: () => void) {
+  const action = useAction();
+  useEffect(() => {
+    operation("record_activity", { id, event: "opened", path_id: pathId }).catch(() => undefined);
+  }, [id, pathId]);
+  const mark = useCallback(
+    (event: StudyMark) => {
+      action.run(
+        () => operation("record_activity", { id, event, path_id: pathId }),
+        () => {
+          invalidateLibrary();
+          reload();
+        }
+      );
+    },
+    [action, id, pathId, reload]
   );
-}
-
-function ContentMainTabs({
-  id,
-  ctx,
-  topic,
-  tab,
-  pending,
-  onSelectTab,
-  onStartAssessment,
-  onReload,
-}: {
-  id: string;
-  ctx: Context;
-  topic: TopicData | null;
-  tab: ContentTab;
-  pending: boolean;
-  onSelectTab: (next: ContentTab) => void;
-  onStartAssessment: () => void;
-  onReload: () => void;
-}) {
-  return (
-    <div className="reading-main">
-      <div className="tabs reading-tabs">
-        {TABS.map((v) => (
-          <button
-            type="button"
-            key={v}
-            className={tab === v ? "active" : ""}
-            onClick={() => onSelectTab(v)}
-          >
-            {displayKind(v)}
-            {v === "notes" ? ` (${ctx.notes.length})` : ""}
-          </button>
-        ))}
-      </div>
-      {tab === "read" && (
-        <ReadTab ctx={ctx} topic={topic} pending={pending} onStartAssessment={onStartAssessment} />
-      )}
-      {tab === "resources" && <ResourcesTab ctx={ctx} topic={topic} />}
-      {tab === "notes" && <NotesTab id={id} ctx={ctx} onReload={onReload} />}
-      {tab === "understanding" && <UnderstandingTab ctx={ctx} />}
-    </div>
-  );
+  return { mark, pending: action.pending, error: action.error };
 }
 
 export function ContentPage() {
   const { id = "" } = useParams();
   const [params] = useSearchParams();
-  const path = params.get("path");
+  const pathId = params.get("path");
   const state = useLoad(
     () => operation<Context>("read", { id, include_personal: true }),
     `context:${id}`
   );
-  const action = useAction();
-  const nav = useNavigate();
-  const [tabState, setTabState] = useState<{ itemId: string; tab: ContentTab }>({
-    itemId: id,
-    tab: "read",
-  });
-  const tab: ContentTab = tabState.itemId === id ? tabState.tab : "read";
-  const setTab = useCallback((next: ContentTab) => setTabState({ itemId: id, tab: next }), [id]);
-
-  useEffect(() => {
-    operation("record_activity", { id, event: "opened", path_id: path }).catch(() => undefined);
-  }, [id, path]);
-
-  const startAssessment = useCallback(() => {
-    action.run(
-      () => operation<AttemptDetail>("start_assessment", { id }),
-      (d) => nav(attemptHref(d.attempt.id))
-    );
-  }, [action, id, nav]);
-
-  const mark = useCallback(
-    (event: string) => {
-      action.run(() => operation("record_activity", { id, event, path_id: path }), state.reload);
-    },
-    [action, id, path, state.reload]
-  );
+  const path = usePathContext(pathId).data ?? null;
+  const study = useStudyMarks(id, pathId, state.reload);
+  useCrumbs(...itemCrumbs(state.data?.content.document, path));
 
   if (state.loading) {
     return <Loading />;
   }
   if (!state.data) {
-    return <ErrorMessage error={state.error ?? "Content unavailable"} />;
+    return <ErrorMessage error={state.error ?? "Couldn’t load this item."} />;
   }
-
   const ctx = state.data;
-  const topic = ctx.content.document.data.type === "topic" ? ctx.content.document.data : null;
+  const document = ctx.content.document;
+  if (document.data.type === "path") {
+    return <Navigate to={pathHref(document.id)} replace />;
+  }
+  const topic = document.data.type === "topic" ? document.data : null;
 
   return (
-    <>
-      <ContentHeader ctx={ctx} topic={topic} path={path} pending={action.pending} onMark={mark} />
-      <ErrorMessage error={action.error} />
+    <div className="page page-reading">
+      <ContentHeader
+        ctx={ctx}
+        topic={topic}
+        pathId={pathId}
+        pathTitle={path?.document.title}
+        pending={study.pending}
+        onMark={study.mark}
+      />
+      <ErrorMessage error={study.error} />
       <div className="reading-layout">
-        <ContentMainTabs
-          id={id}
-          ctx={ctx}
-          topic={topic}
-          tab={tab}
-          pending={action.pending}
-          onSelectTab={setTab}
-          onStartAssessment={startAssessment}
-          onReload={state.reload}
-        />
-        <ContentAside ctx={ctx} topic={topic} tab={tab} onSelectTab={setTab} />
+        <Reading ctx={ctx} path={path} />
+        <ContentAside ctx={ctx} topic={topic} onReload={state.reload} />
       </div>
-    </>
+    </div>
   );
 }

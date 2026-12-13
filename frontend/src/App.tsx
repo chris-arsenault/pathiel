@@ -1,7 +1,15 @@
-import { useCallback, useState, type FormEvent } from "react";
-import { BrowserRouter, Link, NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  BookOpen,
+  BrowserRouter,
+  Link,
+  NavLink,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
+import {
+  ChevronRight,
   ClipboardCheck,
   FileJson,
   GitBranch,
@@ -9,7 +17,7 @@ import {
   LibraryBig,
   LogIn,
   LogOut,
-  Menu,
+  Menu as MenuIcon,
   NotebookPen,
   RotateCcw,
   Search,
@@ -20,10 +28,13 @@ import { KnowledgePage } from "./Knowledge";
 import { ContentPage } from "./ContentPage";
 import { AssessmentsPage } from "./Assessments";
 import { AttemptPage } from "./AssessmentAttempt";
-import { OverviewPage, NotebookPage } from "./Learner";
+import { OverviewPage } from "./Overview";
+import { NotebookPage } from "./Notebook";
 import { ReviewPage } from "./ReviewPage";
 import { AuthoringPage } from "./Authoring";
-import { ErrorMessage, Loading, Panel } from "./components";
+import { Empty, ErrorMessage, Loading } from "./components";
+import { CrumbProvider } from "./CrumbProvider";
+import { useCrumbTrail } from "./crumbs";
 import { useAuth, type AuthState } from "./useAuth";
 
 const NAV_ITEMS = [
@@ -38,60 +49,40 @@ const NAV_ITEMS = [
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   `nav-link ${isActive ? "active" : ""}`;
 
-function SidebarFooter({ auth, onSignOut }: { auth: AuthState; onSignOut: () => void }) {
-  if (auth.status === "signedIn") {
-    return (
-      <div className="sidebar-bottom">
-        <span className="local-dot" />
-        <div className="grow">
-          <strong>{auth.username}</strong>
-          <small>Ahara account</small>
-        </div>
-        <button
-          type="button"
-          className="button small quiet"
-          aria-label="Sign out"
-          onClick={onSignOut}
-        >
+function RailFooter({ auth, onSignOut }: { auth: AuthState; onSignOut: () => void }) {
+  const signedIn = auth.status === "signedIn";
+  return (
+    <div className="rail-footer">
+      <span className="avatar" aria-hidden="true">
+        {signedIn ? auth.username.slice(0, 1).toUpperCase() : "L"}
+      </span>
+      <span className="grow truncate">{signedIn ? auth.username : "Local workspace"}</span>
+      {signedIn && (
+        <button type="button" className="icon-button" aria-label="Sign out" onClick={onSignOut}>
           <LogOut size={15} />
         </button>
-      </div>
-    );
-  }
-  return (
-    <div className="sidebar-bottom">
-      <span className="local-dot" />
-      <div>
-        <strong>Local workspace</strong>
-        <small>Development mode</small>
-      </div>
+      )}
     </div>
   );
 }
 
-function Sidebar({
-  menu,
+function Rail({
+  open,
   auth,
   onClose,
   onSignOut,
 }: {
-  menu: boolean;
+  open: boolean;
   auth: AuthState;
   onClose: () => void;
   onSignOut: () => void;
 }) {
   return (
-    <aside className={`sidebar ${menu ? "mobile-open" : ""}`}>
+    <aside className={`rail ${open ? "open" : ""}`}>
       <Link className="brand" to="/" onClick={onClose}>
-        <span className="brand-mark">
-          <BookOpen size={24} strokeWidth={1.7} />
-        </span>
-        <span>
-          <strong>Pathiel</strong>
-          <small>Learning workspace</small>
-        </span>
+        Pathiel
       </Link>
-      <div className="nav-group">
+      <nav className="nav-group" aria-label="Workspace">
         <div className="nav-label">Workspace</div>
         {NAV_ITEMS.map((item) => (
           <NavLink
@@ -101,36 +92,96 @@ function Sidebar({
             onClick={onClose}
             className={navLinkClass}
           >
-            <item.icon size={19} />
+            <item.icon size={17} />
             {item.label}
           </NavLink>
         ))}
-      </div>
-      <div className="nav-group">
+      </nav>
+      <nav className="nav-group" aria-label="Content">
         <div className="nav-label">Content</div>
         <NavLink to="/authoring" className={navLinkClass} onClick={onClose}>
-          <FileJson size={19} />
+          <FileJson size={17} />
           Authoring
         </NavLink>
-      </div>
-      <SidebarFooter auth={auth} onSignOut={onSignOut} />
+      </nav>
+      <RailFooter auth={auth} onSignOut={onSignOut} />
     </aside>
+  );
+}
+
+function Breadcrumbs() {
+  const crumbs = useCrumbTrail();
+  return (
+    <nav className="crumbs" aria-label="Location">
+      {crumbs.map((c, i) => (
+        <Fragment key={`${c.label}-${i}`}>
+          {i > 0 && <ChevronRight size={14} className="crumb-sep" aria-hidden="true" />}
+          {c.to && i < crumbs.length - 1 ? (
+            <Link to={c.to}>{c.label}</Link>
+          ) : (
+            <span aria-current={i === crumbs.length - 1 ? "page" : undefined}>{c.label}</span>
+          )}
+        </Fragment>
+      ))}
+    </nav>
+  );
+}
+
+function GlobalSearch() {
+  const [query, setQuery] = useState("");
+  const navigate = useNavigate();
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      const typing = target.closest("input, textarea, select, [contenteditable]");
+      if (e.key === "/" && !typing) {
+        e.preventDefault();
+        input.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    navigate(`/knowledge?q=${encodeURIComponent(query.trim())}`);
+    setQuery("");
+    input.current?.blur();
+  }
+
+  return (
+    <form className="global-search" role="search" onSubmit={onSubmit}>
+      <Search size={15} aria-hidden="true" />
+      <input
+        ref={input}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search the library"
+        aria-label="Search the library"
+      />
+      <kbd aria-hidden="true">/</kbd>
+    </form>
   );
 }
 
 function SignInGate({ error, onSignIn }: { error: string | null; onSignIn: () => void }) {
   return (
-    <main className="main-content">
-      <Panel title="Sign in to Pathiel" subtitle="Uses your shared Ahara account">
-        <ErrorMessage error={error} />
-        <div className="actions">
-          <button type="button" className="button primary" onClick={onSignIn}>
-            <LogIn size={16} /> Sign in with Ahara
-          </button>
-        </div>
-      </Panel>
+    <main className="sign-in">
+      <div className="brand">Pathiel</div>
+      <p>Sign in with your Ahara account to continue.</p>
+      <ErrorMessage error={error} />
+      <button type="button" className="btn btn-primary" onClick={onSignIn}>
+        <LogIn size={16} /> Sign in
+      </button>
     </main>
   );
+}
+
+function NotFound() {
+  return <Empty action={<Link to="/">Go to overview</Link>}>This page doesn’t exist.</Empty>;
 }
 
 function WorkspaceRoutes() {
@@ -146,76 +197,57 @@ function WorkspaceRoutes() {
       <Route path="/notebook" element={<NotebookPage />} />
       <Route path="/review" element={<ReviewPage />} />
       <Route path="/authoring" element={<AuthoringPage />} />
-      <Route
-        path="*"
-        element={
-          <div className="empty">
-            <BookOpen />
-            <h2>Page not found</h2>
-            <Link to="/">Return to overview</Link>
-          </div>
-        }
-      />
+      <Route path="*" element={<NotFound />} />
     </Routes>
   );
 }
 
+function ScrollReset() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
+}
+
 function Shell() {
-  const [query, setQuery] = useState("");
   const [menu, setMenu] = useState(false);
-  const navigate = useNavigate();
   const { auth, signIn, signOut } = useAuth();
   const closeMenu = useCallback(() => setMenu(false), []);
 
-  function onSearch(e: FormEvent) {
-    e.preventDefault();
-    navigate(`/knowledge?q=${encodeURIComponent(query)}`);
-  }
-
   if (auth.status === "loading") {
-    return (
-      <main className="main-content">
-        <Loading />
-      </main>
-    );
+    return <Loading />;
   }
   if (auth.status === "signedOut") {
     return <SignInGate error={auth.error} onSignIn={signIn} />;
   }
 
   return (
-    <div className="app-shell">
-      <Sidebar menu={menu} auth={auth} onClose={closeMenu} onSignOut={signOut} />
+    <div className="app">
+      <ScrollReset />
+      <Rail open={menu} auth={auth} onClose={closeMenu} onSignOut={signOut} />
       {menu && (
         <button
           type="button"
-          className="mobile-overlay"
+          className="rail-scrim"
           aria-label="Close navigation"
           onClick={closeMenu}
         />
       )}
-      <div className="main-shell">
+      <div className="workspace">
         <header className="topbar">
           <button
             type="button"
-            className="mobile-toggle button quiet"
-            aria-label="Navigation"
+            className="icon-button rail-toggle"
+            aria-label={menu ? "Close navigation" : "Open navigation"}
             onClick={() => setMenu((open) => !open)}
           >
-            {menu ? <X size={23} /> : <Menu size={23} />}
+            {menu ? <X size={18} /> : <MenuIcon size={18} />}
           </button>
-          <form className="global-search" onSubmit={onSearch}>
-            <Search size={18} />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search the knowledge library…"
-              aria-label="Global knowledge search"
-            />
-          </form>
-          <div className="topbar-label">Personal learning system</div>
+          <Breadcrumbs />
+          <GlobalSearch />
         </header>
-        <main className="main-content">
+        <main className="main">
           <WorkspaceRoutes />
         </main>
       </div>
@@ -226,7 +258,9 @@ function Shell() {
 export default function App() {
   return (
     <BrowserRouter>
-      <Shell />
+      <CrumbProvider>
+        <Shell />
+      </CrumbProvider>
     </BrowserRouter>
   );
 }

@@ -1,19 +1,15 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
-import { ContentRow, ErrorMessage, PageHeading, UnderstandingRow } from "./components";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ErrorMessage, PageHeader, StateLabel } from "./components";
 import { AuthoringPage } from "./Authoring";
 import { ContentHeader } from "./ContentHeader";
+import { ContentPicker } from "./ContentPicker";
 import { DiagnosticSummary } from "./AssessmentFeedback";
-import { SessionsPanel } from "./SessionsPanel";
-import type { AttemptDetail, Context, SessionSummary, Summary, Understanding } from "./types";
-
-const SAMPLE_TOPIC: Pick<Summary, "id" | "kind" | "title" | "summary"> = {
-  id: "dl:moe",
-  kind: "topic",
-  title: "Mixture of Experts",
-  summary: "Conditional computation",
-};
+import { SessionsTimeline } from "./SessionsPanel";
+import { CrumbProvider } from "./CrumbProvider";
+import { groupByTarget } from "./understandingData";
+import type { AttemptDetail, Context, SessionSummary, TopicData, Understanding } from "./types";
 
 const SAMPLE_UNDERSTANDING: Understanding = {
   target_id: "dl:moe",
@@ -79,7 +75,21 @@ const SAMPLE_DIAGNOSTIC: AttemptDetail = {
 };
 
 const SAMPLE_SESSIONS: SessionSummary[] = [SAMPLE_SESSION];
-const NOOP = () => undefined;
+
+const PICKER_OPTIONS = [
+  { id: "dl:softmax", title: "Softmax", kind: "concept" },
+  { id: "dl:attention", title: "Attention", kind: "topic" },
+];
+const NONE: string[] = [];
+
+const SAMPLE_TOPIC_DATA: TopicData = {
+  type: "topic",
+  objectives: [],
+  materials: [],
+  resources: [],
+  assessments: [],
+  depth: "core",
+};
 
 const SAMPLE_CONTEXT: Context = {
   content: {
@@ -103,11 +113,23 @@ const SAMPLE_CONTEXT: Context = {
   notes: [],
 };
 
+beforeEach(() => {
+  // Views load titles and the authoring index over HTTP; answer with an empty library.
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("[]", { headers: { "content-type": "application/json" } }))
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("core UI components", () => {
-  it("renders PageHeading and ErrorMessage", () => {
+  it("renders PageHeader and ErrorMessage", () => {
     render(
       <>
-        <PageHeading eyebrow="Curriculum" title="Deep learning" description="Graduate path" />
+        <PageHeader title="Deep learning" meta="12 topics" />
         <ErrorMessage error="Something failed" />
       </>
     );
@@ -115,50 +137,85 @@ describe("core UI components", () => {
     expect(screen.getByRole("alert").textContent).toContain("Something failed");
   });
 
-  it("links ContentRow and renders UnderstandingRow state", () => {
-    render(
-      <MemoryRouter>
-        <ContentRow item={SAMPLE_TOPIC} />
-        <UnderstandingRow item={SAMPLE_UNDERSTANDING} />
-      </MemoryRouter>
-    );
-    expect(screen.getByText("Conditional computation")).toBeTruthy();
-    expect(screen.getByText("Demonstrated")).toBeTruthy();
-    expect(screen.getByText("Conflicting")).toBeTruthy();
-    expect(screen.getByText("Demonstrated through evaluated derivation.")).toBeTruthy();
+  it("names understanding states in learner terms and groups records per target", () => {
+    render(<StateLabel state="review_needed" />);
+    expect(screen.getByText("Review due")).toBeTruthy();
+
+    const weaker: Understanding = {
+      ...SAMPLE_UNDERSTANDING,
+      dimension: "recall",
+      state: "developing",
+    };
+    const groups = groupByTarget([SAMPLE_UNDERSTANDING, weaker]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].state).toBe("developing");
+    expect(groups[0].records).toHaveLength(2);
   });
 
-  it("renders DiagnosticSummary and SessionsPanel", () => {
+  it("renders DiagnosticSummary and the tutor session timeline", () => {
     render(
       <MemoryRouter>
         <DiagnosticSummary detail={SAMPLE_DIAGNOSTIC} />
-        <SessionsPanel sessions={SAMPLE_SESSIONS} />
+        <SessionsTimeline sessions={SAMPLE_SESSIONS} />
       </MemoryRouter>
     );
     expect(screen.getByText(/1 question flagged gaps/i)).toBeTruthy();
     expect(screen.getByText("MoE Routing Deep Dive")).toBeTruthy();
     expect(screen.getByText("Claude")).toBeTruthy();
+    expect(screen.getByText(/Confused load-balance term sign/)).toBeTruthy();
   });
+});
 
-  it("renders domain authoring tabs and inline Edit without draft UI", () => {
+describe("authoring and reading controls", () => {
+  it("offers studying and editing from the content header, never raw identifiers", () => {
+    const onMark = vi.fn();
     render(
       <MemoryRouter>
-        <AuthoringPage />
         <ContentHeader
           ctx={SAMPLE_CONTEXT}
-          topic={null}
-          path={null}
+          topic={SAMPLE_TOPIC_DATA}
+          pathId={null}
           pending={false}
-          onMark={NOOP}
+          onMark={onMark}
         />
       </MemoryRouter>
     );
-    expect(screen.getByRole("button", { name: "Knowledge" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Branch" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Bulk & Backup" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Edit/i }).getAttribute("href")).toBe(
-      "/authoring?edit=dl%3Amoe"
+    expect(screen.getByRole("heading", { name: "Mixture of Experts" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Mark as studied/ }));
+    expect(onMark).toHaveBeenCalledWith("completed");
+    fireEvent.click(screen.getByRole("button", { name: /More/ }));
+    expect(screen.getByRole("menuitem", { name: "Edit content" })).toBeTruthy();
+    expect(screen.queryByText("dl:moe")).toBeNull();
+  });
+
+  it("picks content by title", () => {
+    const onChange = vi.fn();
+    render(
+      <ContentPicker
+        label="Prerequisites"
+        options={PICKER_OPTIONS}
+        value={NONE}
+        onChange={onChange}
+        multiple
+      />
     );
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "soft" } });
+    fireEvent.mouseDown(screen.getByRole("option", { name: /Softmax/ }));
+    expect(onChange).toHaveBeenCalledWith(["dl:softmax"]);
+  });
+
+  it("opens the authoring studio with a New menu and no draft workflow", () => {
+    render(
+      <MemoryRouter>
+        <CrumbProvider>
+          <AuthoringPage />
+        </CrumbProvider>
+      </MemoryRouter>
+    );
+    expect(screen.getByRole("button", { name: "Import & export" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /New/ }));
+    expect(screen.getByRole("menuitem", { name: "Learning path" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Branch on a path" })).toBeTruthy();
     expect(screen.queryByText(/Private draft/i)).toBeNull();
     expect(screen.queryByText(/Publish draft/i)).toBeNull();
   });

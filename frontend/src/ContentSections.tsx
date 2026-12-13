@@ -1,0 +1,175 @@
+import { useCallback, useMemo } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowLeft, ArrowRight } from "lucide-react";
+import { attemptHref, itemHref, operation } from "./api";
+import { useAction, useLoad } from "./hooks";
+import { DateText, ErrorMessage, KindIcon, StateLabel } from "./components";
+import { kindLabel, MODE_LABEL, useLibrary, weakestState } from "./library";
+import type { Attempt, AttemptDetail, Context, PathDetail, TopicData } from "./types";
+
+export function Objectives({ ctx, topic }: { ctx: Context; topic: TopicData }) {
+  if (topic.objectives.length === 0) {
+    return null;
+  }
+  return (
+    <section className="doc-section objectives" aria-labelledby="objectives-heading">
+      <h2 id="objectives-heading">Objectives</h2>
+      <ul>
+        {topic.objectives.map((o) => {
+          const states = ctx.profile.understanding
+            .filter((u) => u.objective_id === o.id)
+            .map((u) => u.state);
+          return (
+            <li key={o.id}>
+              <span className="objective-text">{o.text}</span>
+              <StateLabel state={weakestState(states)} />
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export function Materials({ ctx, topic }: { ctx: Context; topic: TopicData }) {
+  const { byId } = useLibrary();
+  if (topic.materials.length === 0) {
+    return null;
+  }
+  const info = (id: string) => ctx.related.find((r) => r.id === id) ?? byId.get(id);
+  return (
+    <section className="doc-section" aria-labelledby="materials-heading">
+      <h2 id="materials-heading">Study materials</h2>
+      <ol className="materials">
+        {topic.materials.map((id) => {
+          const item = info(id);
+          return (
+            <li key={id}>
+              <KindIcon kind={item?.kind ?? "lesson"} />
+              <div className="row-main">
+                <Link className="row-title" to={itemHref(id)}>
+                  {item?.title ?? id}
+                </Link>
+                {item?.summary && <span className="row-sub">{item.summary}</span>}
+              </div>
+              <span className="row-meta">{kindLabel(item?.kind ?? "")}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+function CheckRow({ id, title, attempts }: { id: string; title: string; attempts: Attempt[] }) {
+  const nav = useNavigate();
+  const action = useAction();
+  const mine = attempts.filter((a) => a.assessment_id === id);
+  const open = mine.find((a) => !a.submitted_at);
+  const last = mine.find((a) => a.submitted_at);
+  const start = useCallback(() => {
+    action.run(
+      () => operation<AttemptDetail>("start_assessment", { id }),
+      (d) => nav(attemptHref(d.attempt.id))
+    );
+  }, [action, id, nav]);
+  return (
+    <li>
+      <KindIcon kind="assessment" />
+      <div className="row-main">
+        <Link className="row-title" to={itemHref(id)}>
+          {title}
+        </Link>
+        <span className="row-sub">
+          {last?.submitted_at ? (
+            <>
+              {MODE_LABEL[last.mode]} · last taken <DateText value={last.submitted_at} />
+            </>
+          ) : (
+            (open && "In progress") || "Not taken yet"
+          )}
+        </span>
+        <ErrorMessage error={action.error} />
+      </div>
+      {open ? (
+        <Link className="btn btn-secondary btn-sm" to={attemptHref(open.id)}>
+          Resume
+        </Link>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          disabled={action.pending}
+          onClick={start}
+        >
+          {last ? "Retake" : "Start"}
+        </button>
+      )}
+    </li>
+  );
+}
+
+export function Checks({ ctx, topic }: { ctx: Context; topic: TopicData }) {
+  const attempts = useLoad(() => operation<Attempt[]>("list_attempts"), "attempts");
+  const taken = useMemo(() => attempts.data ?? [], [attempts.data]);
+  if (topic.assessments.length === 0) {
+    return null;
+  }
+  const title = (id: string) => ctx.related.find((r) => r.id === id)?.title ?? id;
+  return (
+    <section className="doc-section" aria-labelledby="checks-heading">
+      <h2 id="checks-heading">Check your understanding</h2>
+      <ul className="materials">
+        {topic.assessments.map((id) => (
+          <CheckRow key={id} id={id} title={title(id)} attempts={taken} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Previous and next topic on the path the learner arrived from, so a tangent never loses the route. */
+export function PathPosition({ path, topicId }: { path: PathDetail; topicId: string }) {
+  const order = [
+    ...path.document.data.primary,
+    ...path.document.data.branches.flatMap((b) => b.topics),
+    ...path.personal_branches.flatMap((b) => b.topics),
+  ];
+  const index = order.indexOf(topicId);
+  if (index < 0) {
+    return null;
+  }
+  const title = (id: string) => path.topics.find((t) => t.id === id)?.title ?? id;
+  const href = (id: string) => `${itemHref(id)}?path=${encodeURIComponent(path.document.id)}`;
+  const prev = order[index - 1];
+  const next = order[index + 1];
+  return (
+    <nav className="path-position" aria-label="Position in path">
+      {prev ? (
+        <Link to={href(prev)} className="pos-link">
+          <ArrowLeft size={15} />
+          <span>
+            <small>Previous</small>
+            {title(prev)}
+          </span>
+        </Link>
+      ) : (
+        <span />
+      )}
+      <span className="pos-count">
+        {index + 1} of {order.length}
+      </span>
+      {next ? (
+        <Link to={href(next)} className="pos-link next">
+          <span>
+            <small>Next</small>
+            {title(next)}
+          </span>
+          <ArrowRight size={15} />
+        </Link>
+      ) : (
+        <span />
+      )}
+    </nav>
+  );
+}

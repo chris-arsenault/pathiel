@@ -1,12 +1,24 @@
 import { useCallback, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { CheckCircle2, ChevronLeft, ChevronRight } from "lucide-react";
-import { displayKind, operation } from "./api";
+import { useParams } from "react-router-dom";
+import { Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { operation } from "./api";
 import { useAction, useLoad } from "./hooks";
-import { Badge, Empty, ErrorMessage, Loading, PageHeading, Panel } from "./components";
+import { DateText, Empty, ErrorMessage, Loading, PageHeader } from "./components";
+import { useCrumbs } from "./crumbs";
 import { Markdown } from "./MarkdownView";
 import { AnswerFeedback, DiagnosticSummary } from "./AssessmentFeedback";
+import { MODE_LABEL, verdict } from "./library";
 import type { Answer, Attempt, AttemptDetail, AttemptQuestion } from "./types";
+
+const QUESTION_KIND: Record<string, string> = {
+  single_choice: "Choose one",
+  multiple_choice: "Choose all that apply",
+  short_answer: "Short answer",
+  mathematical: "Derivation",
+  scenario: "Scenario",
+  explanation: "Explanation",
+  practical: "Practical exercise",
+};
 
 function selectedChoices(value: Answer): string[] {
   if (Array.isArray(value)) {
@@ -19,10 +31,9 @@ function toggleChoice(selected: string[], choiceId: string, multi: boolean): Ans
   if (!multi) {
     return choiceId;
   }
-  if (selected.includes(choiceId)) {
-    return selected.filter((x) => x !== choiceId);
-  }
-  return [...selected, choiceId];
+  return selected.includes(choiceId)
+    ? selected.filter((x) => x !== choiceId)
+    : [...selected, choiceId];
 }
 
 function AnswerEditor({
@@ -42,43 +53,31 @@ function AnswerEditor({
     const selected = selectedChoices(value);
     return (
       <fieldset className="choices" disabled={disabled}>
-        <legend className="sr-only">{multi ? "Select all that apply" : "Select one answer"}</legend>
-        {data.choices.map((c) => {
-          const inputId = `choice-${question.question.id}-${c.id}`;
-          return (
-            <label
-              key={c.id}
-              htmlFor={inputId}
-              className={`choice ${selected.includes(c.id) ? "selected" : ""}`}
-            >
-              <input
-                id={inputId}
-                type={multi ? "checkbox" : "radio"}
-                name={question.question.id}
-                checked={selected.includes(c.id)}
-                onChange={() => onChange(toggleChoice(selected, c.id, multi))}
-              />
-              <span className="sr-only">{c.id}</span>
-              <div>
-                <Markdown>{c.text}</Markdown>
-              </div>
-            </label>
-          );
-        })}
+        <legend className="sr-only">{QUESTION_KIND[data.question_kind]}</legend>
+        {data.choices.map((c) => (
+          <label key={c.id} className={`choice ${selected.includes(c.id) ? "selected" : ""}`}>
+            <input
+              type={multi ? "checkbox" : "radio"}
+              name={question.question.id}
+              checked={selected.includes(c.id)}
+              onChange={() => onChange(toggleChoice(selected, c.id, multi))}
+            />
+            <Markdown>{c.text}</Markdown>
+          </label>
+        ))}
       </fieldset>
     );
   }
   return (
-    <label className="answer-editor">
-      Your answer
-      <textarea
-        value={typeof value === "string" ? value : ""}
-        onChange={(e) => onChange(e.target.value)}
-        rows={data.question_kind === "short_answer" ? 4 : 9}
-        placeholder="Explain your reasoning. Markdown and mathematical notation are supported."
-        disabled={disabled}
-      />
-    </label>
+    <textarea
+      className="answer"
+      aria-label="Your answer"
+      value={typeof value === "string" ? value : ""}
+      onChange={(e) => onChange(e.target.value)}
+      rows={data.question_kind === "short_answer" ? 3 : 10}
+      placeholder="Write your reasoning. Markdown and $math$ are supported."
+      disabled={disabled}
+    />
   );
 }
 
@@ -86,58 +85,108 @@ function isAnswerFilled(value: Answer): boolean {
   return Array.isArray(value) ? value.length > 0 : Boolean(value.trim());
 }
 
-function QuestionActions({
-  locked,
-  canSave,
-  saveLabel,
-  hasAnswer,
-  hasNext,
-  disableNext,
-  onSave,
-  onNext,
-}: {
-  locked: boolean;
-  canSave: boolean;
-  saveLabel: string;
-  hasAnswer: boolean;
-  hasNext: boolean;
-  disableNext: boolean;
-  onSave: () => void;
-  onNext: () => void;
-}) {
-  return (
-    <div className="actions">
-      {!locked && (
-        <button type="button" className="button primary" disabled={!canSave} onClick={onSave}>
-          {saveLabel}
-        </button>
-      )}
-      {hasAnswer && (
-        <span className="micro success">
-          <CheckCircle2 size={14} /> Answer recorded
-        </span>
-      )}
-      {hasNext && (
-        <button type="button" className="button secondary" disabled={disableNext} onClick={onNext}>
-          Next <ChevronRight size={15} />
-        </button>
-      )}
-    </div>
-  );
-}
-
-function workspaceFlags(attempt: Attempt, q: AttemptQuestion, value: Answer, pending: boolean) {
+function flagsFor(attempt: Attempt, q: AttemptQuestion, value: Answer, pending: boolean) {
   const submitted = Boolean(attempt.submitted_at);
-  const immediateMode = attempt.mode === "practice" || attempt.mode === "review";
-  const locked = submitted || (immediateMode && q.answer !== null);
+  const immediate = attempt.mode === "practice" || attempt.mode === "review";
+  const locked = submitted || (immediate && q.answer !== null);
   const changed = JSON.stringify(value) !== JSON.stringify(q.answer);
   return {
     submitted,
     locked,
+    changed,
     canSave: isAnswerFilled(value) && changed && !pending,
-    saveLabel: immediateMode ? "Check answer" : "Save answer",
-    disableNext: (!locked && changed) || q.answer === null,
+    saveLabel: immediate ? "Check answer" : "Save answer",
   };
+}
+
+function SaveState({
+  label,
+  canSave,
+  changed,
+  answered,
+  onSave,
+}: {
+  label: string;
+  canSave: boolean;
+  changed: boolean;
+  answered: boolean;
+  onSave: () => void;
+}) {
+  let note = null;
+  if (answered) {
+    note = changed ? (
+      <span className="saved-note">Unsaved changes</span>
+    ) : (
+      <span className="saved-note">
+        <Check size={14} /> Saved
+      </span>
+    );
+  }
+  return (
+    <>
+      <button type="button" className="btn btn-primary" disabled={!canSave} onClick={onSave}>
+        {label}
+      </button>
+      {note}
+    </>
+  );
+}
+
+function Stepper({
+  index,
+  count,
+  onMove,
+}: {
+  index: number;
+  count: number;
+  onMove: (delta: number) => void;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-ghost"
+        disabled={index === 0}
+        onClick={() => onMove(-1)}
+      >
+        <ChevronLeft size={15} /> Previous
+      </button>
+      <button
+        type="button"
+        className="btn btn-ghost"
+        disabled={index === count - 1}
+        onClick={() => onMove(1)}
+      >
+        Next <ChevronRight size={15} />
+      </button>
+    </>
+  );
+}
+
+function SubmitButton({
+  detail,
+  pending,
+  onSubmit,
+}: {
+  detail: AttemptDetail;
+  pending: boolean;
+  onSubmit: () => void;
+}) {
+  if (detail.attempt.submitted_at) {
+    return null;
+  }
+  const count = detail.questions.length;
+  const answered = detail.questions.filter((q) => q.answer !== null).length;
+  return (
+    <button
+      type="button"
+      className="btn btn-primary"
+      disabled={answered !== count || pending}
+      onClick={onSubmit}
+    >
+      {answered === count ? "Submit" : `Answer all ${count} to submit`}
+    </button>
+  );
 }
 
 function QuestionWorkspace({
@@ -146,20 +195,19 @@ function QuestionWorkspace({
   count,
   attempt,
   onUpdated,
-  onNext,
+  onMove,
 }: {
   q: AttemptQuestion;
   index: number;
   count: number;
   attempt: Attempt;
   onUpdated: (a: AttemptDetail) => void;
-  onNext: () => void;
+  onMove: (delta: number) => void;
 }) {
-  const defaultEmpty: Answer = q.question.data.question_kind === "multiple_choice" ? [] : "";
-  const [value, setValue] = useState<Answer>(q.answer ?? defaultEmpty);
+  const empty: Answer = q.question.data.question_kind === "multiple_choice" ? [] : "";
+  const [value, setValue] = useState<Answer>(q.answer ?? empty);
   const action = useAction();
-  const flags = workspaceFlags(attempt, q, value, action.pending);
-
+  const f = flagsFor(attempt, q, value, action.pending);
   const save = useCallback(() => {
     action.run(
       () =>
@@ -173,153 +221,105 @@ function QuestionWorkspace({
   }, [action, attempt.id, onUpdated, q.question.id, value]);
 
   return (
-    <Panel className="question-panel">
-      <div className="question-header">
-        <div className="eyebrow">
-          Question {index + 1} of {count}
-        </div>
-        <Badge>{displayKind(q.question.data.question_kind)}</Badge>
+    <section className="question" aria-labelledby="question-title">
+      <div className="question-kicker">
+        Question {index + 1} of {count} · {QUESTION_KIND[q.question.data.question_kind]}
       </div>
-      <h2>{q.question.title}</h2>
+      <h2 id="question-title" className="question-title">
+        {q.question.title}
+      </h2>
       <Markdown>{q.question.body}</Markdown>
       <AnswerEditor
         question={q}
         value={value}
         onChange={setValue}
-        disabled={flags.locked || action.pending}
+        disabled={f.locked || action.pending}
       />
       <ErrorMessage error={action.error} />
-      <QuestionActions
-        locked={flags.locked}
-        canSave={flags.canSave}
-        saveLabel={flags.saveLabel}
-        hasAnswer={q.answer !== null}
-        hasNext={index < count - 1}
-        disableNext={flags.disableNext}
-        onSave={save}
-        onNext={onNext}
-      />
-      <AnswerFeedback
-        q={q}
-        attemptId={attempt.id}
-        submitted={flags.submitted}
-        onUpdated={onUpdated}
-      />
-      <div className="micro">Content revision {q.revision}</div>
-    </Panel>
+      <div className="question-bar">
+        {!f.locked && (
+          <SaveState
+            label={f.saveLabel}
+            canSave={f.canSave}
+            changed={f.changed}
+            answered={q.answer !== null}
+            onSave={save}
+          />
+        )}
+        <span className="grow" />
+        <Stepper index={index} count={count} onMove={onMove} />
+      </div>
+      <AnswerFeedback q={q} attemptId={attempt.id} submitted={f.submitted} onUpdated={onUpdated} />
+    </section>
   );
 }
 
-function AttemptSidebar({
+function QuestionNav({
   detail,
   index,
-  pending,
   onSelect,
-  onSubmit,
 }: {
   detail: AttemptDetail;
   index: number;
-  pending: boolean;
-  onSelect: (idx: number) => void;
-  onSubmit: () => void;
+  onSelect: (i: number) => void;
 }) {
-  const count = detail.questions.length;
-  const answered = detail.questions.filter((q) => q.answer !== null).length;
-  const evaluated = detail.questions.filter((q) => q.evaluation !== null);
-  const average = evaluated.length
-    ? evaluated.reduce((s, q) => s + (q.evaluation?.score ?? 0), 0) / evaluated.length
-    : null;
-
   return (
-    <aside>
-      <Panel title="Questions">
-        <div className="progress-caption">
-          <span>
-            {answered} of {count} answered
-          </span>
-        </div>
-        <progress max={Math.max(count, 1)} value={answered} />
-        <div className="question-nav">
-          {detail.questions.map((x, i) => (
-            <button
-              type="button"
-              className={`${i === index ? "active" : ""} ${x.answer !== null ? "answered" : ""}`}
-              key={x.question.id}
-              onClick={() => onSelect(i)}
-            >
-              <span>{i + 1}</span>
-              <span>{x.question.title}</span>
-              {x.answer !== null && <CheckCircle2 size={14} />}
-            </button>
-          ))}
-        </div>
-        {!detail.attempt.submitted_at && (
-          <button
-            type="button"
-            className="button primary full-width"
-            disabled={answered !== count || pending}
-            onClick={onSubmit}
-          >
-            Submit assessment
-          </button>
-        )}
-        {detail.attempt.submitted_at && (
-          <div className="result-summary">
-            <strong>{average === null ? "Pending" : `${Math.round(average * 100)}%`}</strong>
-            <span>
-              Across {evaluated.length} evaluated of {count} questions
-            </span>
-          </div>
-        )}
-      </Panel>
-    </aside>
+    <nav className="question-nav" aria-label="Questions">
+      <ol>
+        {detail.questions.map((x, i) => {
+          const v = verdict(x);
+          return (
+            <li key={x.question.id}>
+              <button
+                type="button"
+                aria-current={i === index ? "step" : undefined}
+                onClick={() => onSelect(i)}
+              >
+                <span
+                  className={["qn-mark", x.answer !== null && "answered", v && `v-${v.tone}`]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  {i + 1}
+                </span>
+                <span className="truncate">{x.question.title}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }
 
-function AttemptMain({
-  detail,
-  index,
-  onUpdated,
-  onPrev,
-  onNext,
-}: {
-  detail: AttemptDetail;
-  index: number;
-  onUpdated: (a: AttemptDetail) => void;
-  onPrev: () => void;
-  onNext: () => void;
-}) {
-  const count = detail.questions.length;
-  const current = detail.questions[Math.min(index, count - 1)];
-  if (!current) {
-    return <Empty>No questions in this attempt.</Empty>;
+function AttemptMeta({ detail }: { detail: AttemptDetail }) {
+  const answered = detail.questions.filter((q) => q.answer !== null).length;
+  const mode = MODE_LABEL[detail.attempt.mode];
+  if (detail.attempt.submitted_at) {
+    return (
+      <>
+        {mode} · submitted <DateText value={detail.attempt.submitted_at} />
+      </>
+    );
   }
   return (
     <>
-      <QuestionWorkspace
-        key={current.question.id}
-        q={current}
-        index={index}
-        count={count}
-        attempt={detail.attempt}
-        onUpdated={onUpdated}
-        onNext={onNext}
-      />
-      <div className="pagination">
-        <button type="button" className="button secondary" disabled={index === 0} onClick={onPrev}>
-          <ChevronLeft size={16} /> Previous
-        </button>
-        <button
-          type="button"
-          className="button secondary"
-          disabled={index === count - 1}
-          onClick={onNext}
-        >
-          Next <ChevronRight size={16} />
-        </button>
-      </div>
+      {mode} · {answered} of {detail.questions.length} answered
     </>
   );
+}
+
+function attemptTitle(detail: AttemptDetail | null): string {
+  return detail?.attempt.title || "Review session";
+}
+
+function useStepper(count: number) {
+  const [index, setIndex] = useState(0);
+  const move = useCallback(
+    (d: number) => setIndex((i) => Math.max(0, Math.min(count - 1, i + d))),
+    [count]
+  );
+  return { index, setIndex, move };
 }
 
 export function AttemptPage() {
@@ -328,69 +328,52 @@ export function AttemptPage() {
     () => operation<AttemptDetail>("get_attempt", { attempt_id: id }),
     `attempt:${id}`
   );
-  const [index, setIndex] = useState(0);
+  const title = attemptTitle(state.data);
+  useCrumbs({ label: "Assessments", to: "/assessments" }, state.data && { label: title });
+  const count = state.data?.questions.length ?? 0;
+  const { index, setIndex, move } = useStepper(count);
   const action = useAction();
-
-  const handleSubmit = useCallback(() => {
+  const submit = useCallback(() => {
     action.run(
       () => operation<AttemptDetail>("submit_assessment", { attempt_id: id }),
       state.setData
     );
   }, [action, id, state.setData]);
 
-  const count = state.data?.questions.length ?? 0;
-  const handlePrev = useCallback(() => setIndex((i) => Math.max(i - 1, 0)), []);
-  const handleNext = useCallback(
-    () => setIndex((i) => Math.min(i + 1, Math.max(count - 1, 0))),
-    [count]
-  );
-
   if (state.loading) {
     return <Loading />;
   }
   if (!state.data) {
-    return <ErrorMessage error={state.error ?? "Attempt unavailable"} />;
+    return <ErrorMessage error={state.error ?? "Couldn’t load this attempt."} />;
   }
+  const detail = state.data;
+  const current = detail.questions[Math.min(index, count - 1)];
 
-  const submitted = Boolean(state.data.attempt.submitted_at);
-  const headingTitle =
-    state.data.attempt.title || (submitted ? "Assessment results" : "Assessment attempt");
   return (
-    <>
-      <div className="breadcrumbs">
-        <Link to="/assessments">Assessments</Link>
-        <span>/</span>
-        <span>{headingTitle}</span>
-      </div>
-      <PageHeading
-        eyebrow={displayKind(state.data.attempt.mode)}
-        title={headingTitle}
-        description={
-          submitted
-            ? "Review feedback and identify concepts that require more work."
-            : "Work through the questions. Save your own reasoning before reviewing explanations."
-        }
+    <div className="page page-wide">
+      <PageHeader
+        title={title}
+        meta={<AttemptMeta detail={detail} />}
+        actions={<SubmitButton detail={detail} pending={action.pending} onSubmit={submit} />}
       />
-      <DiagnosticSummary detail={state.data} />
+      <DiagnosticSummary detail={detail} />
       <ErrorMessage error={action.error} />
-      <div className="attempt-layout">
-        <AttemptSidebar
-          detail={state.data}
-          index={index}
-          pending={action.pending}
-          onSelect={setIndex}
-          onSubmit={handleSubmit}
-        />
-        <div className="grow">
-          <AttemptMain
-            detail={state.data}
+      <div className="attempt">
+        <QuestionNav detail={detail} index={index} onSelect={setIndex} />
+        {current ? (
+          <QuestionWorkspace
+            key={current.question.id}
+            q={current}
             index={index}
+            count={count}
+            attempt={detail.attempt}
             onUpdated={state.setData}
-            onPrev={handlePrev}
-            onNext={handleNext}
+            onMove={move}
           />
-        </div>
+        ) : (
+          <Empty>This attempt has no questions.</Empty>
+        )}
       </div>
-    </>
+    </div>
   );
 }

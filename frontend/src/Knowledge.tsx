@@ -1,151 +1,228 @@
-import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { Search } from "lucide-react";
-import { displayKind, operation } from "./api";
-import { useLoad } from "./hooks";
-import { ContentRow, Empty, ErrorMessage, Loading, PageHeading, Panel } from "./components";
-import type { Summary } from "./types";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Search, X } from "lucide-react";
+import { itemHref, operation, pathHref } from "./api";
+import { useLoad, useParamSetter } from "./hooks";
+import { Empty, ErrorMessage, KindIcon, Loading, PageHeader, Tag } from "./components";
+import { useCrumbs } from "./crumbs";
+import { KIND_PLURAL, kindLabel } from "./library";
+import type { ContentKind, Summary } from "./types";
 
-const KINDS = [
-  "",
+const KIND_ORDER: ContentKind[] = [
   "topic",
   "lesson",
   "concept",
-  "term",
-  "article",
   "worked_example",
+  "article",
+  "term",
   "resource",
   "assessment",
+  "path",
 ];
 
-function updateQueryParams(
-  prev: URLSearchParams,
-  query: string,
-  kind: string,
-  tag: string
-): URLSearchParams {
-  const next = new URLSearchParams(prev);
-  if (query) {
-    next.set("q", query);
+function setParam(params: URLSearchParams, key: string, value: string): URLSearchParams {
+  const next = new URLSearchParams(params);
+  if (value) {
+    next.set(key, value);
   } else {
-    next.delete("q");
-  }
-  if (kind) {
-    next.set("kind", kind);
-  } else {
-    next.delete("kind");
-  }
-  if (tag) {
-    next.set("tag", tag);
-  } else {
-    next.delete("tag");
+    next.delete(key);
   }
   return next;
 }
 
-function KnowledgeToolbar({
-  query,
-  tag,
+function emptyText(query: string, tag: string, kind: string): string {
+  if (!query && !tag && !kind) {
+    return "The library is empty. Add content from Authoring.";
+  }
+  const parts = ["Nothing matches"];
+  if (query) {
+    parts.push(`“${query}”`);
+  }
+  if (kind) {
+    parts.push(`among ${kindLabel(kind).toLowerCase()}s`);
+  }
+  return `${parts.join(" ")}.`;
+}
+
+function ResultRow({ item }: { item: Summary }) {
+  const href = item.kind === "path" ? pathHref(item.id) : itemHref(item.id);
+  return (
+    <li className="row">
+      <KindIcon kind={item.kind} />
+      <div className="row-main">
+        <Link className="row-title" to={href}>
+          {item.title}
+        </Link>
+        {item.summary && <span className="row-sub truncate">{item.summary}</span>}
+      </div>
+      <span className="row-tags">
+        {(item.tags ?? []).slice(0, 3).map((t) => (
+          <Tag key={t}>{t}</Tag>
+        ))}
+      </span>
+    </li>
+  );
+}
+
+function Facets({
+  counts,
+  total,
   kind,
-  onQuery,
-  onTag,
   onKind,
 }: {
-  query: string;
-  tag: string;
+  counts: Map<string, number>;
+  total: number;
   kind: string;
-  onQuery: (next: string) => void;
-  onTag: (next: string) => void;
-  onKind: (next: string) => void;
+  onKind: (k: string) => void;
 }) {
+  const kinds = KIND_ORDER.filter((k) => counts.get(k));
   return (
-    <div className="search-toolbar">
-      <div className="search-input">
-        <Search size={20} />
-        <input
-          value={query}
-          onChange={(e) => onQuery(e.target.value)}
-          placeholder="Search concepts, papers, lessons…"
-          aria-label="Search knowledge"
-        />
-      </div>
-      <input
-        value={tag}
-        onChange={(e) => onTag(e.target.value)}
-        placeholder="Filter by tag…"
-        aria-label="Filter by tag"
-      />
-      <select aria-label="Content type" value={kind} onChange={(e) => onKind(e.target.value)}>
-        {KINDS.map((k) => (
-          <option key={k} value={k}>
-            {k ? displayKind(k) : "All content types"}
-          </option>
-        ))}
-      </select>
+    <div className="facets" role="group" aria-label="Filter by type">
+      <button type="button" aria-pressed={!kind} onClick={() => onKind("")}>
+        All <span className="count">{total}</span>
+      </button>
+      {kinds.map((k) => (
+        <button type="button" key={k} aria-pressed={kind === k} onClick={() => onKind(k)}>
+          {KIND_PLURAL[k]} <span className="count">{counts.get(k)}</span>
+        </button>
+      ))}
     </div>
   );
 }
 
-export function KnowledgePage() {
-  const [params, setParams] = useSearchParams();
-  const [query, setQuery] = useState(params.get("q") ?? "");
-  const [kind, setKind] = useState(params.get("kind") ?? "");
-  const [tag, setTag] = useState(params.get("tag") ?? "");
-  const [committed, setCommitted] = useState(query);
-  const [committedTag, setCommittedTag] = useState(tag);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setCommitted(query);
-      setCommittedTag(tag.trim().toLowerCase());
-      setParams((prev) => updateQueryParams(prev, query, kind, tag.trim().toLowerCase()), {
-        replace: true,
-      });
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [query, kind, tag, setParams]);
-
-  const state = useLoad(
-    () =>
-      operation<Summary[]>("search", {
-        query: committed,
-        kind: kind || null,
-        tag: committedTag || null,
-      }),
-    `search:${committed}:${kind}:${committedTag}`
-  );
-  const results = state.data ?? [];
-
+function Grouped({ items }: { items: Summary[] }) {
   return (
     <>
-      <PageHeading
-        eyebrow="Reference library"
-        title="Knowledge"
-        description="Search the internal body of knowledge, course material, terminology, papers and external resources."
-      />
-      <KnowledgeToolbar
-        query={query}
-        tag={tag}
-        kind={kind}
-        onQuery={setQuery}
-        onTag={setTag}
-        onKind={setKind}
-      />
+      {KIND_ORDER.map((k) => {
+        const group = items.filter((i) => i.kind === k);
+        if (group.length === 0) {
+          return null;
+        }
+        return (
+          <section key={k} className="result-group" aria-label={KIND_PLURAL[k]}>
+            <h2 className="group-title">
+              {KIND_PLURAL[k]} <span className="count">{group.length}</span>
+            </h2>
+            <ul className="list">
+              {group.map((i) => (
+                <ResultRow key={i.id} item={i} />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+function useDebounced(value: string, ms: number): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return debounced;
+}
+
+/**
+ * The search box's text, kept in step with `?q=`: typing updates the URL after a pause, and a
+ * query arriving from elsewhere (the global search) replaces the text without fighting the input.
+ */
+function useLibraryQuery() {
+  const [params, setParams] = useSearchParams();
+  const urlQuery = params.get("q") ?? "";
+  const [query, setQuery] = useState(urlQuery);
+  const [seenUrlQuery, setSeenUrlQuery] = useState(urlQuery);
+  const committed = useDebounced(query.trim(), 250);
+  if (urlQuery !== seenUrlQuery) {
+    setSeenUrlQuery(urlQuery);
+    if (urlQuery !== committed) {
+      setQuery(urlQuery);
+    }
+  }
+  useEffect(() => {
+    setParams((prev) => setParam(prev, "q", committed), { replace: true });
+  }, [committed, setParams]);
+  return { query, setQuery, committed };
+}
+
+function TagFilter({ tag, onClear }: { tag: string; onClear: () => void }) {
+  if (!tag) {
+    return null;
+  }
+  return (
+    <div className="active-filters">
+      Tagged <Tag>{tag}</Tag>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={onClear}>
+        <X size={13} /> Clear
+      </button>
+    </div>
+  );
+}
+
+function Results({ items, ranked, empty }: { items: Summary[]; ranked: boolean; empty: string }) {
+  if (items.length === 0) {
+    return <Empty>{empty}</Empty>;
+  }
+  if (!ranked) {
+    return <Grouped items={items} />;
+  }
+  return (
+    <ul className="list">
+      {items.map((i) => (
+        <ResultRow key={i.id} item={i} />
+      ))}
+    </ul>
+  );
+}
+
+function countByKind(items: Summary[]): Map<string, number> {
+  const m = new Map<string, number>();
+  items.forEach((i) => m.set(i.kind, (m.get(i.kind) ?? 0) + 1));
+  return m;
+}
+
+export function KnowledgePage() {
+  useCrumbs();
+  const [params] = useSearchParams();
+  const kind = params.get("kind") ?? "";
+  const tag = params.get("tag") ?? "";
+  const { query, setQuery, committed } = useLibraryQuery();
+  const setKind = useParamSetter("kind");
+  const setTag = useParamSetter("tag");
+  const clearTag = useCallback(() => setTag(""), [setTag]);
+  const state = useLoad(
+    () => operation<Summary[]>("search", { query: committed, tag: tag || null }),
+    `search:${committed}:${tag}`
+  );
+  const all = useMemo(() => state.data ?? [], [state.data]);
+  const counts = useMemo(() => countByKind(all), [all]);
+  const shown = kind ? all.filter((i) => i.kind === kind) : all;
+
+  return (
+    <div className="page">
+      <PageHeader title="Knowledge" />
+      <div className="library-search">
+        <Search size={17} aria-hidden="true" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search concepts, lessons, sources…"
+          aria-label="Search the library"
+        />
+      </div>
+      <Facets counts={counts} total={all.length} kind={kind} onKind={setKind} />
+      <TagFilter tag={tag} onClear={clearTag} />
       <ErrorMessage error={state.error} />
       {state.loading ? (
-        <Loading />
+        <Loading label="Searching" />
       ) : (
-        <Panel
-          title={committed ? `Results for “${committed}”` : "Browse knowledge"}
-          subtitle={`${results.length} results`}
-        >
-          {results.length > 0 ? (
-            results.map((item) => <ContentRow key={item.id} item={item} />)
-          ) : (
-            <Empty>No matching content. Try another query or import a package.</Empty>
-          )}
-        </Panel>
+        <Results
+          items={shown}
+          ranked={Boolean(committed)}
+          empty={emptyText(committed, tag, kind)}
+        />
       )}
-    </>
+    </div>
   );
 }

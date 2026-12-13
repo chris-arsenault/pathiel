@@ -1,369 +1,332 @@
-import { useState, type FormEvent } from "react";
-import { operation } from "./api";
-import { useAction } from "./hooks";
-import { Panel } from "./components";
-import { FormFooter, TextAreaField, TextField } from "./FormFields";
-import { formatSaved, parseObjectives, splitList, type SaveResp } from "./formUtils";
-import type { ContentDetail, ResourceUse } from "./types";
+import { ContentPicker } from "./ContentPicker";
+import { EditorFooter, IdentityFields, SelectField, TextAreaField, TextField } from "./FormFields";
+import {
+  baseFields,
+  carried,
+  dataOf,
+  envelope,
+  submitLabel,
+  useDraft,
+  useEditorSave,
+  useIdentity,
+  optionsWith,
+  type Saved,
+} from "./formState";
+import {
+  keepLinks,
+  linkTargets,
+  splitList,
+  type IndexEntry,
+  type StudioIndex,
+} from "./authoringIndex";
+import type { Document, PathData, ResourceData } from "./types";
 
-const VALID_KNOWLEDGE_KINDS = ["lesson", "concept", "term", "article", "worked_example"];
-const EMPTY_KNOWLEDGE = {
-  id: "",
-  kind: "concept",
-  title: "",
-  summary: "",
-  body: "",
-  tags: "",
-  aliases: "",
-  rationale: "",
+export type EditorProps = {
+  index: StudioIndex;
+  existing: IndexEntry | null;
+  onSaved: (s: Saved) => void;
 };
 
-function initKnowledge(initial?: ContentDetail | null) {
-  if (!initial) {
-    return EMPTY_KNOWLEDGE;
-  }
-  const doc = initial.document;
-  const kind = VALID_KNOWLEDGE_KINDS.includes(doc.data.type) ? doc.data.type : "concept";
+const KNOWLEDGE_KINDS = [
+  { value: "concept", label: "Concept (one idea or mechanism)" },
+  { value: "lesson", label: "Lesson (structured instruction)" },
+  { value: "worked_example", label: "Worked example (step-by-step solution)" },
+  { value: "article", label: "Article (extended treatment)" },
+  { value: "term", label: "Term (short definition)" },
+] as const;
+type KnowledgeKind = (typeof KNOWLEDGE_KINDS)[number]["value"];
+const TOPIC_KINDS = ["topic"];
+const READING_KINDS = ["topic", "lesson", "concept", "term", "article", "worked_example"];
+
+function LinkPickers({
+  options,
+  prereqs,
+  related,
+  onPrereqs,
+  onRelated,
+}: {
+  options: StudioIndex["options"];
+  prereqs: string[];
+  related: string[];
+  onPrereqs: (ids: string[]) => void;
+  onRelated: (ids: string[]) => void;
+}) {
+  return (
+    <>
+      <ContentPicker
+        label="Prerequisites"
+        options={options}
+        kinds={READING_KINDS}
+        value={prereqs}
+        onChange={onPrereqs}
+        multiple
+      />
+      <ContentPicker
+        label="Related"
+        options={options}
+        kinds={READING_KINDS}
+        value={related}
+        onChange={onRelated}
+        multiple
+      />
+    </>
+  );
+}
+
+function initialKnowledge(doc: Document | undefined, initialKind?: string) {
+  const start = doc?.data.type ?? initialKind ?? "concept";
+  const kind = KNOWLEDGE_KINDS.find((k) => k.value === start)?.value ?? "concept";
   return {
-    id: doc.id,
-    kind,
-    title: doc.title,
-    summary: doc.summary,
-    body: doc.body,
-    tags: doc.tags.join(", "),
-    aliases: doc.data.type === "term" ? doc.data.aliases.join(", ") : "",
+    ...baseFields(doc),
+    kind: kind as KnowledgeKind,
+    aliases: doc?.data.type === "term" ? doc.data.aliases.join(", ") : "",
+    prereqs: linkTargets(doc?.links, "prerequisite"),
+    related: linkTargets(doc?.links, "related"),
     rationale: "",
   };
 }
 
-function buildKnowledgePayload(form: typeof EMPTY_KNOWLEDGE, initial?: ContentDetail | null) {
-  return {
-    id: form.id.trim(),
-    kind: form.kind,
-    title: form.title.trim(),
-    summary: form.summary,
-    body: form.body,
-    tags: splitList(form.tags),
-    aliases: form.kind === "term" ? splitList(form.aliases) : [],
-    expected_revision: initial && initial.document.id === form.id.trim() ? initial.revision : null,
-    rationale: form.rationale.trim() || null,
-    provider: "web",
-  };
-}
+export function KnowledgeForm({
+  index,
+  existing,
+  onSaved,
+  initialKind,
+}: EditorProps & { initialKind?: string }) {
+  const doc = existing?.document;
+  const { draft: d, field } = useDraft(() => initialKnowledge(doc, initialKind));
+  const identity = useIdentity(index, existing, d.title);
+  const others = index.options.filter((o) => o.id !== identity.id);
 
-export function KnowledgeForm({ initial }: { initial?: ContentDetail | null }) {
-  const [form, setForm] = useState(() => initKnowledge(initial));
-  const [saved, setSaved] = useState("");
-  const action = useAction();
-  const bind = (key: keyof typeof EMPTY_KNOWLEDGE) => (val: string) =>
-    setForm((f) => ({ ...f, [key]: val }));
-
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSaved("");
-    action.run(
-      () => operation<SaveResp>("save_knowledge", buildKnowledgePayload(form, initial)),
-      (res) => setSaved(formatSaved(res))
-    );
-  }
+  const save = useEditorSave(
+    "save_knowledge",
+    () => ({
+      ...envelope(identity, existing),
+      kind: d.kind,
+      title: d.title.trim(),
+      summary: d.summary,
+      body: d.body,
+      tags: splitList(d.tags),
+      aliases: d.kind === "term" ? splitList(d.aliases) : [],
+      links: [
+        ...keepLinks(doc?.links, ["prerequisite", "related"]),
+        ...d.prereqs.map((target_id) => ({ target_id, relation: "prerequisite" })),
+        ...d.related.map((target_id) => ({ target_id, relation: "related" })),
+      ],
+      rationale: d.rationale.trim() || null,
+    }),
+    onSaved
+  );
 
   return (
-    <Panel
-      title="Knowledge item"
-      subtitle="Create or revise a lesson, concept, term, article, or worked example directly."
-    >
-      <form className="stack-form" onSubmit={onSubmit}>
-        <div className="form-row">
-          <TextField
-            label="Stable ID"
-            required
-            placeholder="dl:new-concept"
-            value={form.id}
-            onChange={bind("id")}
-          />
-          <label>
-            Kind
-            <select value={form.kind} onChange={(e) => bind("kind")(e.target.value)}>
-              <option value="lesson">Lesson</option>
-              <option value="concept">Concept</option>
-              <option value="term">Term</option>
-              <option value="article">Article</option>
-              <option value="worked_example">Worked example</option>
-            </select>
-          </label>
-        </div>
-        <TextField label="Title" required value={form.title} onChange={bind("title")} />
-        <TextField label="Summary" value={form.summary} onChange={bind("summary")} />
-        <TextAreaField
-          label="Body (Markdown, KaTeX, Mermaid, pathiel: links)"
-          rows={10}
-          value={form.body}
-          onChange={bind("body")}
+    <form className="editor" onSubmit={save.submit}>
+      <TextField label="Title" required value={d.title} onChange={field("title")} />
+      <SelectField label="Kind" value={d.kind} options={KNOWLEDGE_KINDS} onChange={field("kind")} />
+      <TextField
+        label="Summary"
+        value={d.summary}
+        onChange={field("summary")}
+        hint="One sentence shown in lists and search."
+      />
+      {d.kind === "term" && (
+        <TextField
+          label="Also called"
+          value={d.aliases}
+          onChange={field("aliases")}
+          hint="Comma-separated."
         />
-        <div className="form-row">
-          <TextField label="Tags (comma-separated)" value={form.tags} onChange={bind("tags")} />
-          {form.kind === "term" && (
-            <TextField
-              label="Aliases (comma-separated)"
-              value={form.aliases}
-              onChange={bind("aliases")}
-            />
-          )}
-          <TextField
-            label="Revision rationale (optional)"
-            value={form.rationale}
-            onChange={bind("rationale")}
-          />
-        </div>
-        <FormFooter
-          label="Save knowledge item"
-          pending={action.pending}
-          error={action.error}
-          saved={saved}
-        />
-      </form>
-    </Panel>
+      )}
+      <TextAreaField
+        label="Text"
+        rows={18}
+        code
+        value={d.body}
+        onChange={field("body")}
+        hint="Markdown with $math$, ```mermaid diagrams and [links](pathiel:id) to other items."
+      />
+      <LinkPickers
+        options={others}
+        prereqs={d.prereqs}
+        related={d.related}
+        onPrereqs={field("prereqs")}
+        onRelated={field("related")}
+      />
+      <TextField label="Tags" value={d.tags} onChange={field("tags")} hint="Comma-separated." />
+      <IdentityFields identity={identity} index={index} />
+      <EditorFooter
+        label={submitLabel(existing, "Create")}
+        pending={save.pending}
+        error={save.error}
+        rationale={d.rationale}
+        onRationale={field("rationale")}
+      />
+    </form>
   );
 }
 
-type TopicState = {
-  id: string;
-  title: string;
-  summary: string;
-  depth: string;
-  body: string;
-  objectives: string;
-  materials: string;
-  prerequisites: string;
-  assessments: string;
-  resources: ResourceUse[];
-};
+const SOURCE_TYPES = [
+  "paper",
+  "book",
+  "course",
+  "lecture",
+  "video",
+  "article",
+  "repository",
+  "dataset",
+];
 
-const EMPTY_TOPIC: TopicState = {
-  id: "",
-  title: "",
-  summary: "",
-  depth: "graduate",
-  body: "",
-  objectives: "",
-  materials: "",
-  prerequisites: "",
-  assessments: "",
-  resources: [],
-};
-
-function initTopic(initial?: ContentDetail | null): TopicState {
-  const doc = initial?.document;
-  const data = doc?.data;
-  if (!doc || !data || data.type !== "topic") {
-    return EMPTY_TOPIC;
-  }
-  const prereqs = doc.links.filter((l) => l.relation === "prerequisite").map((l) => l.target_id);
-  return {
-    id: doc.id,
-    title: doc.title,
-    summary: doc.summary,
-    depth: data.depth,
-    body: doc.body,
-    objectives: data.objectives.map((o) => `${o.id}: ${o.text}`).join("\n"),
-    materials: data.materials.join(", "),
-    prerequisites: prereqs.join(", "),
-    assessments: data.assessments.join(", "),
-    resources: data.resources,
-  };
-}
-
-function buildTopicPayload(form: TopicState, initial?: ContentDetail | null) {
-  return {
-    id: form.id.trim(),
-    title: form.title.trim(),
-    summary: form.summary,
-    depth: form.depth,
-    body: form.body,
-    objectives: parseObjectives(form.objectives),
-    materials: splitList(form.materials),
-    prerequisites: splitList(form.prerequisites),
-    assessments: splitList(form.assessments),
-    resources: form.resources,
-    expected_revision: initial && initial.document.id === form.id.trim() ? initial.revision : null,
-    provider: "web",
-  };
-}
-
-export function TopicForm({ initial }: { initial?: ContentDetail | null }) {
-  const [form, setForm] = useState(() => initTopic(initial));
-  const [saved, setSaved] = useState("");
-  const action = useAction();
-  const bind = (key: Exclude<keyof TopicState, "resources">) => (val: string) =>
-    setForm((f) => ({ ...f, [key]: val }));
-
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSaved("");
-    action.run(
-      () => operation<SaveResp>("save_topic", buildTopicPayload(form, initial)),
-      (res) => setSaved(formatSaved(res))
-    );
-  }
-
-  return (
-    <Panel
-      title="Topic"
-      subtitle="Create or revise a reusable topic with objectives, materials, and prerequisites."
-    >
-      <form className="stack-form" onSubmit={onSubmit}>
-        <div className="form-row">
-          <TextField
-            label="Topic ID"
-            required
-            placeholder="dl:new-topic"
-            value={form.id}
-            onChange={bind("id")}
-          />
-          <TextField label="Depth" value={form.depth} onChange={bind("depth")} />
-        </div>
-        <TextField label="Title" required value={form.title} onChange={bind("title")} />
-        <TextField label="Summary" value={form.summary} onChange={bind("summary")} />
-        <TextAreaField
-          label="Objectives (one per line as id: objective text)"
-          rows={3}
-          value={form.objectives}
-          onChange={bind("objectives")}
-        />
-        <div className="form-row">
-          <TextField
-            label="Prerequisites (comma-separated)"
-            value={form.prerequisites}
-            onChange={bind("prerequisites")}
-          />
-          <TextField
-            label="Materials (comma-separated)"
-            value={form.materials}
-            onChange={bind("materials")}
-          />
-          <TextField
-            label="Assessments (comma-separated)"
-            value={form.assessments}
-            onChange={bind("assessments")}
-          />
-        </div>
-        <TextAreaField
-          label="Overview body (Markdown)"
-          rows={6}
-          value={form.body}
-          onChange={bind("body")}
-        />
-        <FormFooter
-          label="Save topic"
-          pending={action.pending}
-          error={action.error}
-          saved={saved}
-        />
-      </form>
-    </Panel>
-  );
-}
-
-const EMPTY_RESOURCE = {
-  id: "",
-  title: "",
+const BLANK_RESOURCE: ResourceData = {
+  type: "resource",
   url: "",
-  resourceType: "paper",
-  authors: "",
-  publication: "",
-  summary: "",
+  resource_type: "paper",
+  authors: [],
 };
 
-function initResource(initial?: ContentDetail | null) {
-  const doc = initial?.document;
-  const data = doc?.data;
-  if (!doc || !data || data.type !== "resource") {
-    return EMPTY_RESOURCE;
-  }
+function initialResource(doc: Document | undefined) {
+  const data = dataOf(doc, BLANK_RESOURCE);
   return {
-    id: doc.id,
-    title: doc.title,
+    ...baseFields(doc),
     url: data.url,
-    resourceType: data.resource_type,
+    type: data.resource_type,
     authors: data.authors.join(", "),
     publication: data.publication ?? "",
-    summary: doc.summary,
   };
 }
 
-export function ResourceForm({ initial }: { initial?: ContentDetail | null }) {
-  const [form, setForm] = useState(() => initResource(initial));
-  const [saved, setSaved] = useState("");
-  const action = useAction();
-  const bind = (key: keyof typeof EMPTY_RESOURCE) => (val: string) =>
-    setForm((f) => ({ ...f, [key]: val }));
+export function ResourceForm({ index, existing, onSaved }: EditorProps) {
+  const doc = existing?.document;
+  const { draft: d, field } = useDraft(() => initialResource(doc));
+  const identity = useIdentity(index, existing, d.title);
 
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSaved("");
-    const rev = initial && initial.document.id === form.id.trim() ? initial.revision : null;
-    action.run(
-      () =>
-        operation<SaveResp>("save_resource", {
-          id: form.id.trim(),
-          title: form.title.trim(),
-          url: form.url.trim(),
-          resource_type: form.resourceType.trim(),
-          authors: splitList(form.authors),
-          publication: form.publication.trim() || null,
-          summary: form.summary,
-          expected_revision: rev,
-          provider: "web",
-        }),
-      (res) => setSaved(formatSaved(res))
-    );
-  }
+  const save = useEditorSave(
+    "save_resource",
+    () => ({
+      ...envelope(identity, existing),
+      ...carried(doc),
+      title: d.title.trim(),
+      url: d.url.trim(),
+      resource_type: d.type,
+      authors: splitList(d.authors),
+      publication: d.publication.trim() || null,
+      summary: d.summary,
+    }),
+    onSaved
+  );
 
   return (
-    <Panel
-      title="External resource"
-      subtitle="Add a reusable paper, lecture, course, book, video, or repository."
-    >
-      <form className="stack-form" onSubmit={onSubmit}>
-        <div className="form-row">
-          <TextField
-            label="Resource ID"
-            required
-            placeholder="dl:res-paper"
-            value={form.id}
-            onChange={bind("id")}
-          />
-          <TextField
-            label="Resource type"
-            required
-            value={form.resourceType}
-            onChange={bind("resourceType")}
-          />
-        </div>
-        <TextField label="Title" required value={form.title} onChange={bind("title")} />
+    <form className="editor" onSubmit={save.submit}>
+      <TextField label="Title" required value={d.title} onChange={field("title")} />
+      <TextField
+        label="Link"
+        type="url"
+        required
+        value={d.url}
+        onChange={field("url")}
+        hint="YouTube links play inline on topic pages."
+      />
+      <div className="field-row">
+        <SelectField
+          label="Type"
+          value={d.type}
+          options={optionsWith(SOURCE_TYPES, d.type)}
+          onChange={field("type")}
+        />
         <TextField
-          label="URL (HTTP/S)"
-          required
-          type="url"
-          value={form.url}
-          onChange={bind("url")}
+          label="Published in"
+          value={d.publication}
+          onChange={field("publication")}
+          placeholder="Venue, year"
         />
-        <div className="form-row">
-          <TextField
-            label="Authors (comma-separated)"
-            value={form.authors}
-            onChange={bind("authors")}
-          />
-          <TextField label="Publication" value={form.publication} onChange={bind("publication")} />
-        </div>
-        <TextAreaField label="Summary" rows={3} value={form.summary} onChange={bind("summary")} />
-        <FormFooter
-          label="Save resource"
-          pending={action.pending}
-          error={action.error}
-          saved={saved}
-        />
-      </form>
-    </Panel>
+      </div>
+      <TextField
+        label="Authors"
+        value={d.authors}
+        onChange={field("authors")}
+        hint="Comma-separated."
+      />
+      <TextAreaField label="Summary" rows={3} value={d.summary} onChange={field("summary")} />
+      <IdentityFields identity={identity} index={index} />
+      <EditorFooter
+        label={submitLabel(existing, "Add source")}
+        pending={save.pending}
+        error={save.error}
+      />
+    </form>
+  );
+}
+
+const BLANK_PATH: PathData = { type: "path", goal: "", primary: [], branches: [] };
+
+function initialPath(doc: Document | undefined) {
+  const { goal, primary, branches } = dataOf(doc, BLANK_PATH);
+  return { ...baseFields(doc), goal, primary, branches };
+}
+
+export function PathForm({ index, existing, onSaved }: EditorProps) {
+  const doc = existing?.document;
+  const { draft: d, field } = useDraft(() => initialPath(doc));
+  const identity = useIdentity(index, existing, d.title);
+  const branchCount = d.branches.length;
+
+  const save = useEditorSave(
+    "save_path",
+    () => ({
+      ...envelope(identity, existing),
+      ...carried(doc),
+      title: d.title.trim(),
+      summary: d.summary,
+      goal: d.goal,
+      primary: d.primary,
+      branches: d.branches,
+      body: d.body,
+    }),
+    onSaved
+  );
+
+  return (
+    <form className="editor" onSubmit={save.submit}>
+      <TextField label="Title" required value={d.title} onChange={field("title")} />
+      <TextField
+        label="Summary"
+        value={d.summary}
+        onChange={field("summary")}
+        hint="Who the path is for, in one sentence."
+      />
+      <TextAreaField
+        label="Goal"
+        required
+        rows={3}
+        value={d.goal}
+        onChange={field("goal")}
+        hint="What the learner can do at the end."
+      />
+      <ContentPicker
+        label="Main route"
+        options={index.options}
+        kinds={TOPIC_KINDS}
+        value={d.primary}
+        onChange={field("primary")}
+        multiple
+        placeholder="Add topics in study order"
+      />
+      {branchCount > 0 && (
+        <p className="hint">
+          {branchCount === 1 ? "1 branch is" : `${branchCount} branches are`} kept as they are. Add
+          branches from the path page.
+        </p>
+      )}
+      <TextAreaField
+        label="About this path"
+        rows={6}
+        code
+        value={d.body}
+        onChange={field("body")}
+      />
+      <IdentityFields identity={identity} index={index} />
+      <EditorFooter
+        label={submitLabel(existing, "Create path")}
+        pending={save.pending}
+        error={save.error}
+      />
+    </form>
   );
 }

@@ -1,63 +1,64 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 import {
   AlertCircle,
-  ArrowRight,
+  BookMarked,
   BookOpen,
-  CheckCircle2,
-  Circle,
+  CircleHelp,
+  ClipboardCheck,
+  FileText,
+  Layers,
+  Lightbulb,
   LoaderCircle,
+  Route,
+  Sigma,
+  Type,
+  type LucideIcon,
 } from "lucide-react";
-import { displayKind, itemHref, pathHref } from "./api";
-import type { Summary, Understanding } from "./types";
+import { STATE_LABEL, type UnderstandingState } from "./library";
+import type { ContentKind } from "./types";
 
-export function PageHeading({
-  eyebrow,
+export function PageHeader({
   title,
-  description,
+  meta,
   actions,
 }: {
-  eyebrow?: string;
   title: string;
-  description?: string;
+  meta?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
-    <header className="page-heading">
-      <div>
-        {eyebrow && <div className="eyebrow">{eyebrow}</div>}
+    <header className="page-header">
+      <div className="page-header-text">
         <h1>{title}</h1>
-        {description && <p className="page-description">{description}</p>}
+        {meta && <p className="page-meta">{meta}</p>}
       </div>
-      {actions && <div className="heading-actions">{actions}</div>}
+      {actions && <div className="page-actions">{actions}</div>}
     </header>
   );
 }
 
-export function Panel({
+export function Section({
   title,
-  subtitle,
+  count,
   actions,
   children,
   className = "",
 }: {
-  title?: string;
-  subtitle?: string;
+  title: string;
+  count?: number;
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
   return (
-    <section className={`panel ${className}`}>
-      {(title || actions) && (
-        <header className="panel-heading">
-          <div>
-            {title && <h2>{title}</h2>}
-            {subtitle && <p className="muted">{subtitle}</p>}
-          </div>
-          {actions}
-        </header>
-      )}
+    <section className={`section ${className}`}>
+      <header className="section-header">
+        <h2>
+          {title}
+          {count !== undefined && <span className="count">{count}</span>}
+        </h2>
+        {actions && <div className="section-actions">{actions}</div>}
+      </header>
       {children}
     </section>
   );
@@ -69,107 +70,139 @@ export function ErrorMessage({ error }: { error?: string | null }) {
   }
   return (
     <div className="error-message" role="alert">
-      <AlertCircle size={17} />
-      {error}
+      <AlertCircle size={16} />
+      <span>{error}</span>
     </div>
   );
 }
 
-export function Empty({ children }: { children: ReactNode }) {
+export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="empty">
-      <BookOpen size={22} />
-      <div>{children}</div>
+    <div className="empty-state">
+      <p>{children}</p>
+      {action}
     </div>
   );
 }
 
-export function Loading() {
+export function Loading({ label = "Loading" }: { label?: string }) {
   return (
     <div className="loading" role="status">
-      <LoaderCircle size={20} />
-      Loading workspace…
+      <LoaderCircle size={16} className="spin" />
+      {label}…
     </div>
   );
 }
 
-export function Badge({ children, tone = "" }: { children: ReactNode; tone?: string }) {
-  return <span className={`badge ${tone}`}>{children}</span>;
-}
+const DATE_FORMAT: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+const FULL_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
 
 export function DateText({ value }: { value: string }) {
-  const formatted = new Date(value).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-  return <time dateTime={value}>{formatted}</time>;
-}
-
-export function ContentRow({
-  item,
-}: {
-  item: Pick<Summary, "id" | "kind" | "title" | "summary" | "tags">;
-}) {
-  const destination = item.kind === "path" ? pathHref(item.id) : itemHref(item.id);
-  const tags = item.tags?.slice(0, 4) ?? [];
+  const date = new Date(value);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  const short = date.toLocaleDateString(
+    undefined,
+    sameYear ? DATE_FORMAT : { ...DATE_FORMAT, year: "numeric" }
+  );
   return (
-    <Link className="content-row" to={destination}>
-      <div className="content-row-icon">
-        <BookOpen size={18} />
-      </div>
-      <div className="content-row-text">
-        <div className="row-title">{item.title}</div>
-        {item.summary && <p>{item.summary}</p>}
-        <div className="micro">
-          {displayKind(item.kind)}
-          {tags.length > 0 ? ` · ${tags.join(", ")}` : ""}
-        </div>
-      </div>
-      <ArrowRight size={16} className="muted" />
-    </Link>
+    <Tip text={date.toLocaleString(undefined, FULL_FORMAT)}>
+      <time dateTime={value}>{short}</time>
+    </Tip>
   );
 }
 
-export function StatusIcon({ status }: { status?: string }) {
-  if (status === "completed") {
-    return <CheckCircle2 className="success" size={17} />;
-  }
-  return <Circle className="muted" size={17} />;
-}
-
-function understandingTone(state: Understanding["state"]): string {
-  if (state === "demonstrated") {
-    return "success";
-  }
-  if (state === "developing" || state === "review_needed") {
-    return "warning";
-  }
-  return "";
-}
-
-export function UnderstandingRow({ item }: { item: Understanding }) {
+/** Brief supplementary detail on hover or keyboard focus. Never the only home of essential info. */
+export function Tip({ text, children }: { text: string; children: ReactNode }) {
   return (
-    <div className="understanding-row">
-      <div>
-        <Link to={itemHref(item.target_id)} className="row-title">
-          {item.title}
-        </Link>
-        <div className="micro">
-          {displayKind(item.dimension)}
-          {item.objective_id ? ` · ${item.objective_id}` : ""}
-          {item.evidence_count ? ` · ${item.evidence_count} records` : ""}
-        </div>
-        <p>{item.detail}</p>
-        {item.rationale && <div className="micro">{item.rationale}</div>}
-      </div>
-      <div className="right-stack">
-        <Badge tone={understandingTone(item.state)}>{displayKind(item.state)}</Badge>
-        {item.has_conflict && <Badge tone="warning">Conflicting</Badge>}
-        <span className="micro">
-          <DateText value={item.last_evidence} />
-        </span>
-      </div>
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable so keyboard users reach the tip
+    <span className="tip" tabIndex={0}>
+      {children}
+      <span className="tip-body" role="tooltip">
+        {text}
+      </span>
+    </span>
+  );
+}
+
+const KIND_ICON: Record<ContentKind, LucideIcon> = {
+  path: Route,
+  topic: Layers,
+  lesson: BookOpen,
+  concept: Lightbulb,
+  term: Type,
+  article: FileText,
+  worked_example: Sigma,
+  resource: BookMarked,
+  question: CircleHelp,
+  assessment: ClipboardCheck,
+};
+
+export function KindIcon({ kind, size = 16 }: { kind: string; size?: number }) {
+  const Icon = KIND_ICON[kind as ContentKind] ?? FileText;
+  return <Icon size={size} className={`kind-icon kind-${kind}`} aria-hidden="true" />;
+}
+
+/**
+ * The understanding scale: an empty ring (not assessed), quarter (familiar), half (developing),
+ * full (demonstrated), and a full disc with an alert ring (demonstrated but due for review).
+ */
+export function Glyph({ state, size = 12 }: { state: UnderstandingState; size?: number }) {
+  const r = 5;
+  return (
+    <svg
+      className={`glyph glyph-${state}`}
+      width={size}
+      height={size}
+      viewBox="0 0 12 12"
+      role="img"
+      aria-label={STATE_LABEL[state]}
+    >
+      <circle cx="6" cy="6" r={r} className="glyph-ring" />
+      {state === "familiar" && <path d="M6 6 V1 A5 5 0 0 1 11 6 Z" className="glyph-fill" />}
+      {state === "developing" && <path d="M6 1 A5 5 0 0 1 6 11 Z" className="glyph-fill" />}
+      {(state === "demonstrated" || state === "review_needed") && (
+        <circle cx="6" cy="6" r={r} className="glyph-fill" />
+      )}
+    </svg>
+  );
+}
+
+export function StateLabel({ state }: { state: UnderstandingState }) {
+  return (
+    <span className={`state-label state-${state}`}>
+      <Glyph state={state} />
+      {STATE_LABEL[state]}
+    </span>
+  );
+}
+
+export function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T | "";
+  options: readonly { value: T; label: ReactNode }[];
+  onChange: (next: T) => void;
+}) {
+  return (
+    <div className="segmented" role="group" aria-label={label}>
+      {options.map((o) => (
+        <button
+          type="button"
+          key={o.value}
+          aria-pressed={o.value === value}
+          onClick={() => onChange(o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
     </div>
   );
+}
+
+export function Tag({ children }: { children: ReactNode }) {
+  return <span className="tag">{children}</span>;
 }

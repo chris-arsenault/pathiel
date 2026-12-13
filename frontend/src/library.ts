@@ -1,0 +1,176 @@
+import { useMemo } from "react";
+import { operation } from "./api";
+import { useLoad } from "./hooks";
+import type { ArtifactKind, AttemptQuestion, ContentKind, Summary, Understanding } from "./types";
+
+/**
+ * A cached index of the library (everything `search` returns), used to show titles
+ * wherever the domain hands the UI a bare identifier.
+ */
+let cache: Promise<Summary[]> | null = null;
+
+function loadLibrary(): Promise<Summary[]> {
+  cache ??= operation<Summary[]>("search", {}).catch((err: unknown) => {
+    cache = null;
+    throw err;
+  });
+  return cache;
+}
+
+/** Drop the cached index; views that mount afterwards fetch a fresh one. */
+export function invalidateLibrary(): void {
+  cache = null;
+}
+
+export function humanizeId(id: string): string {
+  const tail = id.split(/[:/]/).at(-1) ?? id;
+  const words = tail.replaceAll(/[-_.]+/g, " ").trim();
+  return words ? words.replace(/^./, (c) => c.toUpperCase()) : id;
+}
+
+export function useLibrary() {
+  const state = useLoad(loadLibrary, "library");
+  return useMemo(() => {
+    const items = state.data ?? [];
+    const byId = new Map(items.map((s) => [s.id, s]));
+    return {
+      items,
+      loading: state.loading,
+      byId,
+      titleOf: (id: string | null | undefined) =>
+        id ? (byId.get(id)?.title ?? humanizeId(id)) : "",
+    };
+  }, [state.data, state.loading]);
+}
+
+export const KIND_LABEL: Record<ContentKind, string> = {
+  path: "Learning path",
+  topic: "Topic",
+  lesson: "Lesson",
+  concept: "Concept",
+  term: "Term",
+  article: "Article",
+  worked_example: "Worked example",
+  resource: "Source",
+  question: "Question",
+  assessment: "Assessment",
+};
+
+export const KIND_PLURAL: Record<ContentKind, string> = {
+  path: "Paths",
+  topic: "Topics",
+  lesson: "Lessons",
+  concept: "Concepts",
+  term: "Terms",
+  article: "Articles",
+  worked_example: "Worked examples",
+  resource: "Sources",
+  question: "Questions",
+  assessment: "Assessments",
+};
+
+export function kindLabel(kind: string): string {
+  return KIND_LABEL[kind as ContentKind] ?? kind.replaceAll("_", " ");
+}
+
+export type UnderstandingState = Understanding["state"] | "none";
+
+export const STATE_LABEL: Record<UnderstandingState, string> = {
+  none: "Not assessed",
+  familiar: "Familiar",
+  developing: "Developing",
+  demonstrated: "Demonstrated",
+  review_needed: "Review due",
+};
+
+const STATE_RANK: Record<UnderstandingState, number> = {
+  review_needed: 0,
+  developing: 1,
+  familiar: 2,
+  demonstrated: 3,
+  none: 4,
+};
+
+/** The state that most needs attention among several records for one target. */
+export function weakestState(states: UnderstandingState[]): UnderstandingState {
+  return states.reduce<UnderstandingState>(
+    (worst, s) => (STATE_RANK[s] < STATE_RANK[worst] ? s : worst),
+    "none"
+  );
+}
+
+export const DIMENSION_LABEL: Record<string, string> = {
+  recognition: "Recognise",
+  recall: "Recall",
+  explanation: "Explain",
+  application: "Apply",
+  derivation: "Derive",
+  implementation: "Implement",
+};
+
+export const OUTCOME_LABEL: Record<string, string> = {
+  success: "Succeeded",
+  difficulty: "Struggled",
+  familiar: "Familiar",
+  correction: "Correction",
+};
+
+const SOURCE_LABEL: Record<string, string> = {
+  self_report: "You",
+  self_assessment: "Self-assessed",
+  deterministic: "Auto-graded",
+  tutor_observation: "Tutor",
+  tutor: "Tutor",
+  import: "Import",
+  authoring: "Authoring",
+};
+
+/** Who recorded something, in the learner's words: a named assistant, "You", or "Auto-graded". */
+export function sourceLabel(source?: { kind?: string; provider?: string | null } | null): string {
+  if (!source) {
+    return "";
+  }
+  if (source.provider && source.provider !== "web" && source.provider !== "cli") {
+    return source.provider;
+  }
+  return SOURCE_LABEL[source.kind ?? ""] ?? (source.kind ?? "").replaceAll("_", " ");
+}
+
+/** Authored topic depth ("core", "specialization", …) as display text. */
+export function depthLabel(depth: string): string {
+  const text = depth.replaceAll("_", " ").trim();
+  return text ? text.replace(/^./, (c) => c.toUpperCase()) : "";
+}
+
+/** Personal note kinds, as the learner sees them. */
+export const NOTE_KIND_LABEL: Record<ArtifactKind, string> = {
+  note: "Note",
+  gotcha: "Gotcha",
+  question: "Open question",
+  recommendation: "Recommendation",
+};
+
+/** Assessment modes, as the learner sees them. */
+export const MODE_LABEL: Record<string, string> = {
+  diagnostic: "Diagnostic",
+  practice: "Practice",
+  quiz: "Quiz",
+  test: "Test",
+  review: "Review session",
+};
+
+export type Verdict = { tone: "correct" | "partial" | "incorrect" | "pending"; label: string };
+
+/** The outcome of one answered question, in words. Null while unanswered or not yet revealed. */
+export function verdict(q: AttemptQuestion): Verdict | null {
+  if (q.evaluation) {
+    const s = q.evaluation.score;
+    if (s >= 0.8) {
+      return { tone: "correct", label: "Correct" };
+    }
+    return s > 0.2
+      ? { tone: "partial", label: `Partly correct (${Math.round(s * 100)}%)` }
+      : { tone: "incorrect", label: "Incorrect" };
+  }
+  return q.answer_key ? { tone: "pending", label: "Awaiting evaluation" } : null;
+}

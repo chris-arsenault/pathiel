@@ -1,133 +1,145 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, ExternalLink } from "lucide-react";
-import { displayKind, itemHref, pathHref } from "./api";
-import { Badge, Panel } from "./components";
-import { Markdown } from "./MarkdownView";
-import type { Context, TopicData } from "./types";
+import { Plus } from "lucide-react";
+import { useCloseThen, useToggle } from "./hooks";
+import { itemHref, pathHref } from "./api";
+import { DateText, KindIcon } from "./components";
+import { NoteComposer, NoteItem } from "./Annotations";
+import { DIMENSION_LABEL, OUTCOME_LABEL, sourceLabel } from "./library";
+import type { Context, Evidence, TopicData } from "./types";
 
-export type ContentTab = "read" | "resources" | "notes" | "understanding";
+type LinkItem = { id: string; title: string; kind: string };
 
-type SideLink = {
-  key: string;
-  to: string;
-  title: string;
-  relation?: string;
-};
+function uniqueLinks(items: LinkItem[], exclude: Set<string>): LinkItem[] {
+  const seen = new Set(exclude);
+  return items.filter((i) => {
+    if (seen.has(i.id)) {
+      return false;
+    }
+    seen.add(i.id);
+    return true;
+  });
+}
 
-function SideLinksPanel({
-  title,
-  subtitle,
-  emptyText,
-  links,
-}: {
-  title: string;
-  subtitle?: string;
-  emptyText: string;
-  links: SideLink[];
-}) {
+function LinkList({ title, items }: { title: string; items: LinkItem[] }) {
+  if (items.length === 0) {
+    return null;
+  }
   return (
-    <Panel title={title} subtitle={subtitle}>
-      {links.length > 0 ? (
-        links.map((item) => (
-          <Link className="side-link" key={item.key} to={item.to}>
-            <span>
-              {item.title}
-              {item.relation && <small>{displayKind(item.relation)}</small>}
-            </span>
-            <ArrowRight size={13} />
-          </Link>
-        ))
-      ) : (
-        <p className="muted small-text">{emptyText}</p>
-      )}
-    </Panel>
+    <div className="margin-group">
+      <h3>{title}</h3>
+      <ul className="link-list">
+        {items.map((i) => (
+          <li key={i.id}>
+            <KindIcon kind={i.kind} size={14} />
+            <Link to={i.kind === "path" ? pathHref(i.id) : itemHref(i.id)}>{i.title}</Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
-function buildAsideLinks(ctx: Context) {
-  const prerequisites: SideLink[] = ctx.related
-    .filter((r) => r.relation === "prerequisite")
-    .map((r) => ({ key: r.id, to: itemHref(r.id), title: r.title }));
-  const related: SideLink[] = ctx.related
-    .filter(
-      (r) => r.relation !== "prerequisite" && r.relation !== "contains" && r.kind !== "resource"
-    )
-    .map((r) => ({
-      key: `${r.id}-${r.relation}`,
-      to: itemHref(r.id),
-      title: r.title,
-      relation: r.relation,
-    }));
-  const backlinks: SideLink[] = ctx.content.backlinks.map((b) => ({
-    key: `${b.id}-${b.relation}`,
-    to: b.kind === "path" ? pathHref(b.id) : itemHref(b.id),
-    title: b.title,
-    relation: b.relation,
-  }));
-  return { prerequisites, related, backlinks };
+/** Items shown elsewhere on the page are not repeated in the margin. */
+function connections(ctx: Context, topic: TopicData | null) {
+  const onPage = new Set<string>([
+    ctx.content.document.id,
+    ...(topic?.materials ?? []),
+    ...(topic?.assessments ?? []),
+    ...(topic?.resources.map((r) => r.resource_id) ?? []),
+  ]);
+  const by = (relations: string[]) =>
+    ctx.related
+      .filter((r) => relations.includes(r.relation))
+      .map(({ id, title, kind }) => ({ id, title, kind }));
+  const prerequisites = uniqueLinks(by(["prerequisite"]), onPage);
+  const related = uniqueLinks(
+    by(["related", "extension"]),
+    new Set([...onPage, ...prerequisites.map((p) => p.id)])
+  );
+  const usedIn = uniqueLinks(ctx.content.backlinks, new Set([ctx.content.document.id]));
+  return { prerequisites, related, usedIn };
+}
+
+function EvidenceList({ evidence }: { evidence: Evidence[] }) {
+  if (evidence.length === 0) {
+    return null;
+  }
+  return (
+    <div className="margin-group">
+      <h3>Evidence</h3>
+      <ul className="evidence-list">
+        {evidence.slice(0, 6).map((e) => (
+          <li key={e.id} className={`evidence outcome-${e.outcome}`}>
+            <span className="evidence-head">
+              {OUTCOME_LABEL[e.outcome] ?? e.outcome} ·{" "}
+              {DIMENSION_LABEL[e.dimension] ?? e.dimension}
+            </span>
+            <span className="evidence-detail">{e.detail}</span>
+            <span className="evidence-meta">
+              {sourceLabel(e.source)} · <DateText value={e.created_at} />
+            </span>
+          </li>
+        ))}
+      </ul>
+      {evidence.length > 6 && (
+        <Link className="text-link" to="/review?view=evidence">
+          All evidence
+        </Link>
+      )}
+    </div>
+  );
+}
+
+function NotesGroup({ ctx, onReload }: { ctx: Context; onReload: () => void }) {
+  const composer = useToggle();
+  const afterSave = useCloseThen(composer.close, onReload);
+  const open = ctx.notes.filter((n) => n.status === "open");
+  return (
+    <div className="margin-group personal">
+      <div className="margin-group-head">
+        <h3>Your notes</h3>
+        {!composer.on && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={composer.open}>
+            <Plus size={14} /> Add
+          </button>
+        )}
+      </div>
+      {composer.on && (
+        <NoteComposer
+          targetId={ctx.content.document.id}
+          onCancel={composer.close}
+          onSaved={afterSave}
+        />
+      )}
+      {open.map((n) => (
+        <NoteItem key={n.id} item={n} onChange={onReload} showTarget={false} />
+      ))}
+      {open.length === 0 && !composer.on && (
+        <p className="margin-empty">
+          Notes, gotchas and questions from you or a tutor appear here.
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function ContentAside({
   ctx,
   topic,
-  tab,
-  onSelectTab,
+  onReload,
 }: {
   ctx: Context;
   topic: TopicData | null;
-  tab: ContentTab;
-  onSelectTab: (next: ContentTab) => void;
+  onReload: () => void;
 }) {
-  const { prerequisites, related, backlinks } = buildAsideLinks(ctx);
-  const openNotes = ctx.notes.filter((a) => a.status === "open");
-  const relatedTitle = (target: string) =>
-    ctx.related.find((r) => r.id === target)?.title ?? target;
-
+  const { prerequisites, related, usedIn } = connections(ctx, topic);
   return (
-    <aside className="reading-aside">
-      <SideLinksPanel
-        title="Prerequisites"
-        emptyText="No explicit prerequisites."
-        links={prerequisites}
-      />
-      <SideLinksPanel title="Related knowledge" emptyText="No related entries." links={related} />
-      <SideLinksPanel
-        title="Backlinks"
-        subtitle="Where this knowledge is used"
-        emptyText="No backlinks yet."
-        links={backlinks}
-      />
-      {tab !== "notes" && openNotes.length > 0 && (
-        <Panel title="Your notes">
-          {openNotes.slice(0, 5).map((a) => (
-            <div key={a.id} className="annotation-preview">
-              <Badge>{displayKind(a.kind)}</Badge>
-              <strong>{a.title}</strong>
-              <Markdown>{a.body}</Markdown>
-            </div>
-          ))}
-          <button type="button" className="button quiet small" onClick={() => onSelectTab("notes")}>
-            All notes
-          </button>
-        </Panel>
-      )}
-      {topic && topic.resources.length > 0 && tab !== "resources" && (
-        <Panel title="Resources">
-          {topic.resources.map((r, i) => (
-            <Link key={`${r.resource_id}-${i}`} className="side-link" to={itemHref(r.resource_id)}>
-              {relatedTitle(r.resource_id)}
-              <ExternalLink size={13} />
-            </Link>
-          ))}
-          <button
-            type="button"
-            className="button quiet small"
-            onClick={() => onSelectTab("resources")}
-          >
-            View resource details
-          </button>
-        </Panel>
-      )}
+    <aside className="margin" aria-label="Notes and connections">
+      <NotesGroup ctx={ctx} onReload={onReload} />
+      <EvidenceList evidence={ctx.profile.evidence} />
+      <LinkList title="Prerequisites" items={prerequisites} />
+      <LinkList title="Related" items={related} />
+      <LinkList title="Used in" items={usedIn} />
     </aside>
   );
 }

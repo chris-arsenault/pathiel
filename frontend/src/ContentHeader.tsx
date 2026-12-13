@@ -1,69 +1,94 @@
-import { Link } from "react-router-dom";
-import { BookMarked, Check, Pencil, SkipForward } from "lucide-react";
-import { displayKind, pathHref } from "./api";
-import { Badge, PageHeading } from "./components";
-import type { Context, RevisionProvenance, TopicData } from "./types";
+import { Link, useNavigate } from "react-router-dom";
+import { Bookmark, Check } from "lucide-react";
+import { pathHref } from "./api";
+import { DateText, KindIcon, Tag } from "./components";
+import { depthLabel, kindLabel } from "./library";
+import { Menu, type MenuItem } from "./Menu";
+import type { Activity, Context, TopicData } from "./types";
 
-function provenanceLabel(revision: number, provenance?: RevisionProvenance): string {
-  const parts = [`Revision ${revision}`];
-  if (provenance?.kind) {
-    parts.push(displayKind(provenance.kind));
-  }
-  if (provenance?.provider) {
-    parts.push(provenance.provider);
-  }
-  return parts.join(" · ");
+export type StudyMark = "completed" | "skipped" | "bookmarked";
+
+function lastEvent(activity: Activity[], event: Activity["event"]): Activity | undefined {
+  return activity.find((a) => a.event === event);
 }
 
-function ContentActions({
-  docId,
-  isTopic,
-  completed,
+function StudyAction({
+  activity,
   pending,
   onMark,
 }: {
-  docId: string;
-  isTopic: boolean;
-  completed: boolean;
+  activity: Activity[];
   pending: boolean;
-  onMark: (event: string) => void;
+  onMark: (event: StudyMark) => void;
 }) {
+  const studied = lastEvent(activity, "completed");
+  if (studied) {
+    return (
+      <span className="study-state" role="status">
+        <Check size={15} /> Studied <DateText value={studied.occurred_at} />
+      </span>
+    );
+  }
   return (
-    <div className="actions">
-      <Link className="button quiet" to={`/authoring?edit=${encodeURIComponent(docId)}`}>
-        <Pencil size={15} />
-        Edit
-      </Link>
-      <button
-        type="button"
-        className="button secondary"
-        disabled={pending}
-        onClick={() => onMark("bookmarked")}
-      >
-        <BookMarked size={15} />
-        Bookmark
-      </button>
-      {isTopic && (
-        <>
-          <button
-            type="button"
-            className="button quiet"
-            disabled={pending}
-            onClick={() => onMark("skipped")}
-          >
-            <SkipForward size={15} />
-            Skip
-          </button>
-          <button
-            type="button"
-            className="button primary"
-            disabled={pending}
-            onClick={() => onMark("completed")}
-          >
-            <Check size={15} />
-            {completed ? "Completed" : "Mark studied"}
-          </button>
-        </>
+    <button
+      type="button"
+      className="btn btn-primary"
+      disabled={pending}
+      onClick={() => onMark("completed")}
+    >
+      <Check size={15} /> Mark as studied
+    </button>
+  );
+}
+
+function headerMenu(
+  ctx: Context,
+  isTopic: boolean,
+  onMark: (event: StudyMark) => void,
+  onEdit: () => void
+): MenuItem[] {
+  const skipped = Boolean(lastEvent(ctx.profile.activity, "skipped"));
+  const bookmarked = Boolean(lastEvent(ctx.profile.activity, "bookmarked"));
+  const items: MenuItem[] = [];
+  if (isTopic && !skipped) {
+    items.push({ label: "Skip this topic", onSelect: () => onMark("skipped") });
+  }
+  if (!bookmarked) {
+    items.push({ label: "Bookmark", onSelect: () => onMark("bookmarked") });
+  }
+  items.push({ label: "Edit content", onSelect: onEdit });
+  return items;
+}
+
+function KindLine({
+  ctx,
+  topic,
+  pathTitle,
+  pathId,
+}: {
+  ctx: Context;
+  topic: TopicData | null;
+  pathTitle?: string;
+  pathId: string | null;
+}) {
+  const doc = ctx.content.document;
+  const bookmarked = Boolean(lastEvent(ctx.profile.activity, "bookmarked"));
+  const skipped = Boolean(lastEvent(ctx.profile.activity, "skipped"));
+  return (
+    <div className="doc-kind">
+      <KindIcon kind={doc.data.type} size={14} />
+      <span>{kindLabel(doc.data.type)}</span>
+      {topic?.depth && <span>{depthLabel(topic.depth)}</span>}
+      {pathId && pathTitle && (
+        <span>
+          in <Link to={pathHref(pathId)}>{pathTitle}</Link>
+        </span>
+      )}
+      {skipped && <span className="flag">Skipped</span>}
+      {bookmarked && (
+        <span className="flag">
+          <Bookmark size={12} aria-hidden="true" /> Bookmarked
+        </span>
       )}
     </div>
   );
@@ -72,53 +97,44 @@ function ContentActions({
 export function ContentHeader({
   ctx,
   topic,
-  path,
+  pathId,
+  pathTitle,
   pending,
   onMark,
 }: {
   ctx: Context;
   topic: TopicData | null;
-  path: string | null;
+  pathId: string | null;
+  pathTitle?: string;
   pending: boolean;
-  onMark: (event: string) => void;
+  onMark: (event: StudyMark) => void;
 }) {
+  const nav = useNavigate();
   const doc = ctx.content.document;
-  const lastCompletion = ctx.profile.activity.find(
-    (a) => a.event === "completed" || a.event === "skipped"
-  );
+  const onEdit = () => nav(`/authoring?edit=${encodeURIComponent(doc.id)}`);
+  const aliases = doc.data.type === "term" ? doc.data.aliases : [];
+
   return (
-    <>
-      <div className="breadcrumbs">
-        <Link to={path ? pathHref(path) : "/knowledge"}>
-          {path ? "Learning path" : "Knowledge"}
-        </Link>
-        <span>/</span>
-        <span>{doc.title}</span>
+    <header className="doc-header">
+      <div className="doc-header-main">
+        <KindLine ctx={ctx} topic={topic} pathId={pathId} pathTitle={pathTitle} />
+        <h1 className="doc-title">{doc.title}</h1>
+        {aliases.length > 0 && <p className="doc-aliases">Also called {aliases.join(", ")}</p>}
+        {doc.summary && <p className="doc-lede">{doc.summary}</p>}
+        {doc.tags.length > 0 && (
+          <div className="tag-row">
+            {doc.tags.map((t) => (
+              <Link key={t} to={`/knowledge?tag=${encodeURIComponent(t)}`} className="tag-link">
+                <Tag>{t}</Tag>
+              </Link>
+            ))}
+          </div>
+        )}
       </div>
-      <PageHeading
-        eyebrow={displayKind(doc.data.type)}
-        title={doc.title}
-        description={doc.summary}
-        actions={
-          <ContentActions
-            docId={doc.id}
-            isTopic={Boolean(topic)}
-            completed={lastCompletion?.event === "completed"}
-            pending={pending}
-            onMark={onMark}
-          />
-        }
-      />
-      <div className="tag-row">
-        {topic?.depth && <Badge>{displayKind(topic.depth)}</Badge>}
-        {doc.tags.map((tag) => (
-          <Badge key={tag}>{tag}</Badge>
-        ))}
-        <span className="micro">
-          {provenanceLabel(ctx.content.revision, ctx.content.provenance)}
-        </span>
-        {lastCompletion && <Badge tone="success">{displayKind(lastCompletion.event)}</Badge>}
+      <div className="doc-actions">
+        {topic && <StudyAction activity={ctx.profile.activity} pending={pending} onMark={onMark} />}
+        <Menu label="More actions" items={headerMenu(ctx, Boolean(topic), onMark, onEdit)} />
       </div>
-    </>
+    </header>
   );
 }

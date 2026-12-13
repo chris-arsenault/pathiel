@@ -1,112 +1,288 @@
-import { useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
-import { contentApi, operation } from "./api";
-import { useLoad } from "./hooks";
-import { ErrorMessage, Loading, PageHeading } from "./components";
-import { KnowledgeForm, ResourceForm, TopicForm } from "./DomainForms";
-import { AssessmentForm, BranchForm, QuestionForm } from "./AssessmentForms";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Check, Search } from "lucide-react";
+import { itemHref, pathHref } from "./api";
+import { Empty, ErrorMessage, KindIcon, Loading, PageHeader, Segmented } from "./components";
+import { useCrumbs } from "./crumbs";
+import { KIND_LABEL, kindLabel } from "./library";
+import { Menu } from "./Menu";
+import { useStudioIndex, type IndexEntry, type StudioIndex } from "./authoringIndex";
+import { KnowledgeForm, PathForm, ResourceForm, type EditorProps } from "./DomainForms";
+import { TopicForm } from "./TopicForm";
+import { QuestionForm } from "./QuestionForm";
+import { AssessmentForm, BranchForm } from "./AssessmentForms";
 import { BulkTransferTab } from "./BulkTransferTab";
-import type { ContentDetail, Context } from "./types";
+import type { Saved } from "./formState";
+import type { ContentKind } from "./types";
 
-type AuthorTab = "knowledge" | "topic" | "resource" | "question" | "assessment" | "branch" | "bulk";
-
-const TABS: { id: AuthorTab; label: string }[] = [
-  { id: "knowledge", label: "Knowledge" },
-  { id: "topic", label: "Topic" },
-  { id: "resource", label: "Resource" },
-  { id: "question", label: "Question" },
-  { id: "assessment", label: "Assessment" },
-  { id: "branch", label: "Branch" },
-  { id: "bulk", label: "Bulk & Backup" },
+const NEW_ITEMS: { kind: string; label: string }[] = [
+  { kind: "concept", label: "Concept, lesson or article" },
+  { kind: "topic", label: "Topic" },
+  { kind: "resource", label: "Source" },
+  { kind: "question", label: "Question" },
+  { kind: "assessment", label: "Assessment" },
+  { kind: "path", label: "Learning path" },
+  { kind: "branch", label: "Branch on a path" },
 ];
 
-function tabForContentType(kind: string): AuthorTab {
-  if (kind === "topic") {
-    return "topic";
+const KNOWLEDGE = ["lesson", "concept", "term", "article", "worked_example"];
+
+function Editor({ kind, ...props }: EditorProps & { kind: string; pathId?: string }) {
+  if (kind === "branch") {
+    return <BranchForm index={props.index} initialPathId={props.pathId} onSaved={props.onSaved} />;
   }
-  if (kind === "resource") {
-    return "resource";
-  }
-  if (kind === "question") {
-    return "question";
-  }
-  if (kind === "assessment") {
-    return "assessment";
-  }
-  if (kind === "path") {
+  const forms: Record<string, (p: EditorProps) => ReactNode> = {
+    topic: (p) => <TopicForm {...p} />,
+    resource: (p) => <ResourceForm {...p} />,
+    question: (p) => <QuestionForm {...p} />,
+    assessment: (p) => <AssessmentForm {...p} />,
+    path: (p) => <PathForm {...p} />,
+  };
+  const form = forms[kind];
+  return form ? form(props) : <KnowledgeForm {...props} initialKind={kind} />;
+}
+
+function ItemIndex({
+  index,
+  selected,
+  onSelect,
+}: {
+  index: StudioIndex;
+  selected: string;
+  onSelect: (id: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState("");
+  const shown = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return index.entries
+      .filter(
+        (e) =>
+          !kind ||
+          (kind === "knowledge"
+            ? KNOWLEDGE.includes(e.document.data.type)
+            : e.document.data.type === kind)
+      )
+      .filter(
+        (e) => !needle || `${e.document.title} ${e.document.id}`.toLowerCase().includes(needle)
+      )
+      .sort((a, b) => a.document.title.localeCompare(b.document.title));
+  }, [index.entries, query, kind]);
+  const kinds = [
+    { value: "", label: "Everything" },
+    { value: "knowledge", label: "Reading" },
+    ...(["topic", "resource", "question", "assessment", "path"] as ContentKind[]).map((k) => ({
+      value: k,
+      label: KIND_LABEL[k] + "s",
+    })),
+  ];
+  return (
+    <nav className="studio-index" aria-label="Authored items">
+      <div className="inline-search">
+        <Search size={14} aria-hidden="true" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Find an item"
+          aria-label="Find an item"
+        />
+      </div>
+      <select aria-label="Show" value={kind} onChange={(e) => setKind(e.target.value)}>
+        {kinds.map((k) => (
+          <option key={k.value} value={k.value}>
+            {k.label}
+          </option>
+        ))}
+      </select>
+      <ul>
+        {shown.map((e) => (
+          <li key={e.document.id}>
+            <button
+              type="button"
+              aria-current={e.document.id === selected ? "true" : undefined}
+              onClick={() => onSelect(e.document.id)}
+            >
+              <KindIcon kind={e.document.data.type} size={14} />
+              <span className="truncate">{e.document.title}</span>
+            </button>
+          </li>
+        ))}
+        {shown.length === 0 && <li className="picker-empty">No matching items</li>}
+      </ul>
+    </nav>
+  );
+}
+
+function newLabel(kind: string): string {
+  if (kind === "branch") {
     return "branch";
   }
-  return "knowledge";
+  return KNOWLEDGE.includes(kind) ? "reading" : kindLabel(kind).toLowerCase();
 }
 
-async function loadEditableItem(editId: string): Promise<ContentDetail> {
-  const res = await operation<Context>("read", { id: editId, include_personal: false });
-  if (res.content.document.data.type !== "question" || !res.content.package_id) {
-    return res.content;
+function EditorHead({ entry, kind }: { entry: IndexEntry | null; kind: string }) {
+  if (!entry) {
+    return <h2 className="editor-title">New {newLabel(kind)}</h2>;
   }
-  // Load full question with answer key via explicit authoring export so ordinary read() stays redacted.
-  const pkg = await contentApi.export(res.content.package_id);
-  const full = pkg.entries.find((e) => e.document.id === editId);
-  return full ? { ...res.content, document: full.document } : res.content;
+  const doc = entry.document;
+  const href = doc.data.type === "path" ? pathHref(doc.id) : itemHref(doc.id);
+  return (
+    <div className="editor-head">
+      <h2 className="editor-title">{doc.title}</h2>
+      <span className="muted">
+        {kindLabel(doc.data.type)} · revision {entry.revision ?? 1} · <Link to={href}>View</Link>
+      </span>
+    </div>
+  );
 }
 
-const TAB_RENDERERS: Record<AuthorTab, (initial?: ContentDetail | null) => ReactNode> = {
-  knowledge: (initial) => (
-    <KnowledgeForm key={`k-${initial?.document.id ?? "new"}`} initial={initial} />
-  ),
-  topic: (initial) => <TopicForm key={`t-${initial?.document.id ?? "new"}`} initial={initial} />,
-  resource: (initial) => (
-    <ResourceForm key={`r-${initial?.document.id ?? "new"}`} initial={initial} />
-  ),
-  question: (initial) => (
-    <QuestionForm key={`q-${initial?.document.id ?? "new"}`} initial={initial} />
-  ),
-  assessment: (initial) => (
-    <AssessmentForm key={`a-${initial?.document.id ?? "new"}`} initial={initial} />
-  ),
-  branch: (initial) => {
-    const pathId = initial?.document.data.type === "path" ? initial.document.id : undefined;
-    return <BranchForm key={`b-${pathId ?? "new"}`} initialPathId={pathId} />;
-  },
-  bulk: () => <BulkTransferTab />,
-};
+function SavedBanner({ saved, index }: { saved: Saved; index: StudioIndex }) {
+  const entry = index.byId.get(saved.id);
+  const isPath = entry?.document.data.type === "path";
+  return (
+    <div className="banner banner-ok" role="status">
+      <Check size={15} /> Saved {entry?.document.title ?? saved.id}
+      {saved.revision > 0 && ` as revision ${saved.revision}`}.{" "}
+      <Link to={isPath ? pathHref(saved.id) : itemHref(saved.id)}>View it</Link>
+    </div>
+  );
+}
 
-function ActiveAuthorTab({ tab, initial }: { tab: AuthorTab; initial?: ContentDetail | null }) {
-  return TAB_RENDERERS[tab](initial);
+const VIEW_OPTIONS = [
+  { value: "edit" as const, label: "Edit" },
+  { value: "transfer" as const, label: "Import & export" },
+];
+
+function StudioActions({
+  transfer,
+  go,
+}: {
+  transfer: boolean;
+  go: (p: Record<string, string>) => void;
+}) {
+  const onView = useCallback((v: string) => go(v === "transfer" ? { view: "transfer" } : {}), [go]);
+  const items = useMemo(
+    () => NEW_ITEMS.map((n) => ({ label: n.label, onSelect: () => go({ new: n.kind }) })),
+    [go]
+  );
+  return (
+    <>
+      <Segmented
+        label="Authoring view"
+        value={transfer ? "transfer" : "edit"}
+        options={VIEW_OPTIONS}
+        onChange={onView}
+      />
+      <Menu label="New item" text="New" items={items} />
+    </>
+  );
+}
+
+function StudioEditor({
+  index,
+  editId,
+  kind,
+  pathId,
+  onSaved,
+}: {
+  index: StudioIndex;
+  editId: string;
+  kind: string;
+  pathId?: string;
+  onSaved: (s: Saved) => void;
+}) {
+  const entry = editId ? (index.byId.get(editId) ?? null) : null;
+  if (editId && !entry) {
+    // A just-created item appears once the index has refreshed.
+    return index.refreshing ? <Loading /> : <Empty>That item isn’t in any collection.</Empty>;
+  }
+  if (!kind) {
+    return <Empty>Choose an item to edit, or start something new.</Empty>;
+  }
+  return (
+    <>
+      <EditorHead entry={entry} kind={kind} />
+      <Editor
+        key={`${editId || "new"}:${kind}`}
+        kind={kind}
+        index={index}
+        existing={entry}
+        onSaved={onSaved}
+        pathId={pathId}
+      />
+    </>
+  );
+}
+
+function Studio({
+  index,
+  editId,
+  onSelect,
+  children,
+}: {
+  index: StudioIndex;
+  editId: string;
+  onSelect: (id: string) => void;
+  children: ReactNode;
+}) {
+  if (index.loading) {
+    return <Loading />;
+  }
+  return (
+    <div className="studio">
+      <ItemIndex index={index} selected={editId} onSelect={onSelect} />
+      <div className="studio-editor">{children}</div>
+    </div>
+  );
 }
 
 export function AuthoringPage() {
-  const [params] = useSearchParams();
+  useCrumbs();
+  const [params, setParams] = useSearchParams();
+  const index = useStudioIndex();
+  const [saved, setSaved] = useState<Saved | null>(null);
+  const transfer = params.get("view") === "transfer";
   const editId = params.get("edit") ?? "";
-  const loaded = useLoad(
-    () => (editId ? loadEditableItem(editId) : Promise.resolve(null)),
-    `author-edit:${editId}`
+  const newKind = params.get("new") ?? "";
+  const kind = index.byId.get(editId)?.document.data.type ?? newKind;
+
+  const { reload } = index;
+  const onSaved = useCallback(
+    (s: Saved) => {
+      setSaved(s);
+      reload();
+      if (newKind !== "branch") {
+        setParams({ edit: s.id });
+      }
+    },
+    [newKind, reload, setParams]
   );
-  const [selectedTab, setSelectedTab] = useState<AuthorTab | null>(null);
-  const inferredTab = loaded.data ? tabForContentType(loaded.data.document.data.type) : "knowledge";
-  const tab = selectedTab ?? inferredTab;
+  const go = useCallback(
+    (next: Record<string, string>) => {
+      setSaved(null);
+      setParams(next);
+    },
+    [setParams]
+  );
+  const select = useCallback((id: string) => go({ edit: id }), [go]);
 
   return (
-    <>
-      <PageHeading
-        eyebrow="Domain authoring"
-        title="Authoring"
-        description="Create or revise knowledge items, topics, resources, questions, assessments, and branches directly — at full parity with MCP."
-      />
-      <div className="tabs">
-        {TABS.map((t) => (
-          <button
-            type="button"
-            key={t.id}
-            className={tab === t.id ? "active" : ""}
-            onClick={() => setSelectedTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      <ErrorMessage error={loaded.error} />
-      {loaded.loading ? <Loading /> : <ActiveAuthorTab tab={tab} initial={loaded.data} />}
-    </>
+    <div className="page page-full">
+      <PageHeader title="Authoring" actions={<StudioActions transfer={transfer} go={go} />} />
+      <ErrorMessage error={index.error} />
+      {transfer && <BulkTransferTab />}
+      {!transfer && (
+        <Studio index={index} editId={editId} onSelect={select}>
+          {saved && <SavedBanner saved={saved} index={index} />}
+          <StudioEditor
+            index={index}
+            editId={editId}
+            kind={kind}
+            pathId={params.get("path") ?? undefined}
+            onSaved={onSaved}
+          />
+        </Studio>
+      )}
+    </div>
   );
 }

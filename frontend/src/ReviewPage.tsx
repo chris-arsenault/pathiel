@@ -1,221 +1,137 @@
-import { useCallback, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, RotateCcw } from "lucide-react";
-import { attemptHref, displayKind, itemHref, operation } from "./api";
-import { useAction, useLoad } from "./hooks";
+import { useCallback } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { RotateCcw } from "lucide-react";
+import { attemptHref, itemHref, operation } from "./api";
+import { useAction, useLoad, useParamSetter } from "./hooks";
 import {
-  Badge,
-  ContentRow,
   DateText,
   Empty,
   ErrorMessage,
+  KindIcon,
   Loading,
-  PageHeading,
-  Panel,
-  UnderstandingRow,
+  PageHeader,
+  Section,
+  Segmented,
 } from "./components";
-import { ArtifactCard } from "./Annotations";
-import type { AttemptDetail, Evidence, OrientData, Profile } from "./types";
+import { useCrumbs } from "./crumbs";
+import { NoteItem } from "./Annotations";
+import { EvidenceLog } from "./EvidenceLog";
+import { UnderstandingCard } from "./understanding";
+import { groupByTarget, useObjectiveTexts } from "./understandingData";
+import type { AttemptDetail, OrientData, Profile } from "./types";
 
-const REVIEW_TABS = ["priorities", "all", "evidence"] as const;
-type ReviewTab = (typeof REVIEW_TABS)[number];
+type View = "review" | "understanding" | "evidence";
+const VIEWS: { value: View; label: string }[] = [
+  { value: "review", label: "To review" },
+  { value: "understanding", label: "Understanding" },
+  { value: "evidence", label: "Evidence log" },
+];
 
-function ReviewPriorities({ orient, onChange }: { orient: OrientData; onChange: () => void }) {
-  const assessments = orient.recommended_assessments ?? [];
-  const pendingEvals = orient.pending_evaluations ?? [];
+function Pending({ orient }: { orient: OrientData }) {
+  if (orient.pending_evaluations.length === 0) {
+    return null;
+  }
   return (
-    <>
-      {pendingEvals.length > 0 && (
-        <Panel
-          title="Pending rubric evaluations"
-          subtitle="Submitted open-ended responses awaiting self-reflection or tutor evaluation"
-        >
-          {pendingEvals.map((item) => (
-            <Link
-              key={`${item.attempt_id}-${item.question_id}`}
-              to={attemptHref(item.attempt_id)}
-              className="history-row"
-            >
-              <div className="grow">
-                <strong>{item.question_title}</strong>
-                <div className="micro">
-                  {item.attempt_title} · {displayKind(item.mode)} ·{" "}
-                  <DateText value={item.submitted_at} />
-                </div>
-              </div>
-              <Badge tone="warning">Needs evaluation</Badge>
+    <Section title="Answers to evaluate" count={orient.pending_evaluations.length}>
+      <ul className="list">
+        {orient.pending_evaluations.map((p) => (
+          <li key={`${p.attempt_id}-${p.question_id}`} className="row">
+            <span className="dot dot-alert" aria-hidden="true" />
+            <div className="row-main">
+              <span className="row-title">{p.question_title}</span>
+              <span className="row-sub">
+                {p.attempt_title} · submitted <DateText value={p.submitted_at} />
+              </span>
+            </div>
+            <Link className="btn btn-secondary btn-sm" to={attemptHref(p.attempt_id)}>
+              Evaluate
             </Link>
-          ))}
-        </Panel>
-      )}
-      <div className="split-layout">
-        <Panel
-          title="Concepts to revisit"
-          subtitle="Recent difficulty or aging evidence of demonstrated understanding"
-        >
-          {orient.review_gaps.length > 0 ? (
-            orient.review_gaps.map((g) => (
-              <UnderstandingRow
-                key={`${g.target_id}-${g.objective_id ?? ""}-${g.dimension}`}
-                item={g}
-              />
-            ))
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+function ToReview({ orient, onReload }: { orient: OrientData; onReload: () => void }) {
+  const groups = groupByTarget(orient.review_gaps);
+  const texts = useObjectiveTexts(orient.review_gaps);
+  const gotchas = orient.open_notes.filter((n) => n.kind === "gotcha");
+  const practice = orient.recommended_assessments ?? [];
+  return (
+    <div className="columns">
+      <div className="column-main">
+        <Pending orient={orient} />
+        <Section title="Gaps" count={groups.length}>
+          {groups.length > 0 ? (
+            groups.map((g) => <UnderstandingCard key={g.targetId} group={g} texts={texts} />)
           ) : (
-            <Empty>No evidence-based review priorities.</Empty>
+            <Empty>
+              No gaps in your recorded evidence. Assessments and tutor sessions add evidence.
+            </Empty>
           )}
-        </Panel>
-        <Panel title="Relevant practice">
-          {assessments.length > 0 ? (
-            assessments.map((a) => <ContentRow key={a.id} item={a} />)
-          ) : (
-            <Empty>No linked assessments for current gaps.</Empty>
-          )}
-          <Link className="text-link" to="/assessments">
-            Browse assessments <ArrowRight size={14} />
-          </Link>
-        </Panel>
+        </Section>
       </div>
-      <Panel title="Open notes, gotchas, questions, and recommendations">
-        {orient.open_notes.length > 0 ? (
-          orient.open_notes.map((a) => <ArtifactCard key={a.id} item={a} onChange={onChange} />)
-        ) : (
-          <Empty>No unresolved recommendations, gotchas, or questions.</Empty>
+      <aside className="column-side">
+        <Section title="Practice for these gaps">
+          {practice.length > 0 ? (
+            <ul className="link-list">
+              {practice.map((a) => (
+                <li key={a.id}>
+                  <KindIcon kind="assessment" size={14} />
+                  <Link to={itemHref(a.id)}>{a.title}</Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty>No assessments target these gaps yet.</Empty>
+          )}
+        </Section>
+        {gotchas.length > 0 && (
+          <Section title="Gotchas" count={gotchas.length}>
+            <div className="note-list">
+              {gotchas.map((n) => (
+                <NoteItem key={n.id} item={n} onChange={onReload} />
+              ))}
+            </div>
+          </Section>
         )}
-      </Panel>
-    </>
+      </aside>
+    </div>
   );
 }
 
-function EvidenceRowItem({ item, onChanged }: { item: Evidence; onChanged: () => void }) {
-  const [outcome, setOutcome] = useState("correction");
-  const [detail, setDetail] = useState("");
-  const action = useAction();
-
-  const submitCorrection = () =>
-    action.run(
-      () =>
-        operation("correct_evidence", {
-          supersedes_id: item.id,
-          outcome,
-          detail,
-          source: { kind: "self_report", provider: "web" },
-        }),
-      () => {
-        setDetail("");
-        onChanged();
-      }
+function AllUnderstanding({ profile }: { profile: Profile }) {
+  const groups = groupByTarget(profile.understanding);
+  const texts = useObjectiveTexts(profile.understanding);
+  if (groups.length === 0) {
+    return (
+      <Empty>
+        No understanding recorded yet. Take an assessment or discuss a topic with a tutor.
+      </Empty>
     );
-
-  return (
-    <article className="evidence-row">
-      <div className="artifact-meta">
-        <Badge>{displayKind(item.outcome)}</Badge>
-        <Badge>{displayKind(item.dimension)}</Badge>
-        <span className="micro">
-          <DateText value={item.created_at} />
-        </span>
-      </div>
-      <Link className="row-title" to={itemHref(item.target_id)}>
-        {item.target_id}
-      </Link>
-      <p>{item.detail}</p>
-      <div className="micro">
-        Source: {item.source.provider ?? displayKind(item.source.kind)}
-        {item.source.reference ? ` · ${item.source.reference}` : ""}
-      </div>
-      {item.source.excerpt && <blockquote>{item.source.excerpt}</blockquote>}
-      <details className="rubric-self">
-        <summary>Correct or supersede record</summary>
-        <label>
-          Revised outcome
-          <select value={outcome} onChange={(e) => setOutcome(e.target.value)}>
-            <option value="correction">Correction</option>
-            <option value="familiar">Familiar</option>
-            <option value="difficulty">Difficulty</option>
-            <option value="success">Success (self-report)</option>
-          </select>
-        </label>
-        <label>
-          Rationale
-          <textarea
-            rows={2}
-            value={detail}
-            onChange={(e) => setDetail(e.target.value)}
-            placeholder="Explain why this evidence record is being superseded…"
-          />
-        </label>
-        <ErrorMessage error={action.error} />
-        <button
-          type="button"
-          className="button secondary small"
-          disabled={!detail.trim() || action.pending}
-          onClick={submitCorrection}
-        >
-          Supersede evidence
-        </button>
-      </details>
-    </article>
-  );
-}
-
-function EvidenceHistoryPanel({ profile, onChanged }: { profile: Profile; onChanged: () => void }) {
-  return (
-    <Panel title="Evidence history" subtitle="Superseding a record preserves prior history.">
-      {profile.evidence.length > 0 ? (
-        profile.evidence.map((e) => <EvidenceRowItem key={e.id} item={e} onChanged={onChanged} />)
-      ) : (
-        <Empty>No learning evidence yet.</Empty>
-      )}
-    </Panel>
-  );
-}
-
-function ReviewTabContent({
-  view,
-  orient,
-  profile,
-  onReload,
-}: {
-  view: ReviewTab;
-  orient: OrientData;
-  profile: Profile;
-  onReload: () => void;
-}) {
-  if (view === "priorities") {
-    return <ReviewPriorities orient={orient} onChange={onReload} />;
-  }
-  if (view === "evidence") {
-    return <EvidenceHistoryPanel profile={profile} onChanged={onReload} />;
   }
   return (
-    <Panel
-      title="Understanding"
-      subtitle="Distinct dimensions, grounded in actual evidence; not a global mastery score."
-    >
-      {profile.understanding.length > 0 ? (
-        profile.understanding.map((g) => (
-          <UnderstandingRow
-            key={`${g.target_id}-${g.objective_id ?? ""}-${g.dimension}`}
-            item={g}
-          />
-        ))
-      ) : (
-        <Empty>Complete assessments or record learning observations to establish evidence.</Empty>
-      )}
-    </Panel>
+    <div className="u-grid">
+      {groups.map((g) => (
+        <UnderstandingCard key={g.targetId} group={g} texts={texts} showRationale={false} />
+      ))}
+    </div>
   );
 }
 
 export function ReviewPage() {
+  useCrumbs();
+  const [params] = useSearchParams();
+  const setView = useParamSetter("view", "review");
+  const view = (params.get("view") as View | null) ?? "review";
   const state = useLoad(
     () => Promise.all([operation<OrientData>("orient"), operation<Profile>("get_learner_profile")]),
     "review"
   );
-  const [view, setView] = useState<ReviewTab>("priorities");
   const action = useAction();
   const nav = useNavigate();
-
-  const startTargetedReview = useCallback(() => {
+  const startReview = useCallback(() => {
     action.run(
       () => operation<AttemptDetail>("start_review", { limit: 6 }),
       (a) => nav(attemptHref(a.attempt.id))
@@ -226,44 +142,32 @@ export function ReviewPage() {
     return <Loading />;
   }
   if (!state.data) {
-    return <ErrorMessage error={state.error ?? "Review unavailable"} />;
+    return <ErrorMessage error={state.error ?? "Couldn’t load your review."} />;
   }
-
   const [orient, profile] = state.data;
 
   return (
-    <>
-      <PageHeading
-        eyebrow="Understanding and retention"
+    <div className="page page-wide">
+      <PageHeader
         title="Review"
-        description="Revisit gaps, retain previously demonstrated knowledge, and investigate the evidence behind your learning profile."
         actions={
           orient.review_gaps.length > 0 && (
             <button
               type="button"
-              className="button primary"
+              className="btn btn-primary"
               disabled={action.pending}
-              onClick={startTargetedReview}
+              onClick={startReview}
             >
-              <RotateCcw size={15} /> Start targeted review
+              <RotateCcw size={15} /> Start a review session
             </button>
           )
         }
       />
       <ErrorMessage error={action.error} />
-      <div className="tabs">
-        {REVIEW_TABS.map((t) => (
-          <button
-            type="button"
-            key={t}
-            className={view === t ? "active" : ""}
-            onClick={() => setView(t)}
-          >
-            {t === "all" ? "Understanding" : displayKind(t)}
-          </button>
-        ))}
-      </div>
-      <ReviewTabContent view={view} orient={orient} profile={profile} onReload={state.reload} />
-    </>
+      <Segmented label="Review view" value={view} options={VIEWS} onChange={setView} />
+      {view === "review" && <ToReview orient={orient} onReload={state.reload} />}
+      {view === "understanding" && <AllUnderstanding profile={profile} />}
+      {view === "evidence" && <EvidenceLog evidence={profile.evidence} onChanged={state.reload} />}
+    </div>
   );
 }

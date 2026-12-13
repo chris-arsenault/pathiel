@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type LoadState<T> = {
@@ -47,11 +48,17 @@ export function useLoad<T>(loader: () => Promise<T>, depsKey: string) {
     };
   }, [requestKey]);
 
-  const loading = state.key !== requestKey;
+  // Reloading the same view keeps what is on screen (marked `refreshing`) instead of blanking it,
+  // so saves and status changes never collapse the page or lose the reader's scroll position.
+  const pending = state.key !== requestKey;
+  const sameView = state.key.startsWith(`${depsKey}::`) && state.data !== null;
+  const refreshing = pending && sameView;
+  const loading = pending && !sameView;
   return {
     data: loading ? null : state.data,
-    error: loading ? null : state.error,
+    error: pending ? null : state.error,
     loading,
+    refreshing,
     reload,
     setData,
   };
@@ -77,4 +84,39 @@ export function useAction() {
   }, []);
 
   return { run, pending, error };
+}
+
+/** An open/closed flag with stable handlers, for inline editors and disclosures. */
+export function useToggle(initial = false) {
+  const [on, setOn] = useState(initial);
+  const open = useCallback(() => setOn(true), []);
+  const close = useCallback(() => setOn(false), []);
+  const toggle = useCallback(() => setOn((v) => !v), []);
+  return { on, open, close, toggle };
+}
+
+/** Close an inline editor, then let the owner refresh. */
+export function useCloseThen(close: () => void, then: () => void) {
+  return useCallback(() => {
+    close();
+    then();
+  }, [close, then]);
+}
+
+/** A stable setter for one query parameter; the default value removes it from the URL. */
+export function useParamSetter(key: string, defaultValue = "") {
+  const [, setParams] = useSearchParams();
+  return useCallback(
+    (value: string) =>
+      setParams((prev) => {
+        const next = new URLSearchParams(prev);
+        if (value && value !== defaultValue) {
+          next.set(key, value);
+        } else {
+          next.delete(key);
+        }
+        return next;
+      }),
+    [key, defaultValue, setParams]
+  );
 }
