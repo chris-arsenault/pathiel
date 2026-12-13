@@ -1,7 +1,7 @@
 use crate::{
     assessment::{EvaluationInput, ReviewAttemptInput},
     auth::{Actor, Role},
-    content::{SaveBranchRequest, Store},
+    content::{SaveBranchRequest, SearchPage, Store},
     deletion::DeleteItem,
     domain::*,
     error::{Error, Result},
@@ -266,6 +266,7 @@ fn parse_question_item(args: &Value) -> Result<UpsertItem> {
         .ok_or_else(|| Error::Invalid("prompt (or body) required".into()))?
         .to_owned();
     let data = Content::Question {
+        difficulty: optional_typed(args, "difficulty")?,
         question_kind: serde_json::from_value(required_field(args, "question_kind")?)?,
         choices: optional_typed(args, "choices")?,
         answer: serde_json::from_value(required_field(args, "answer")?)?,
@@ -278,7 +279,9 @@ fn parse_question_item(args: &Value) -> Result<UpsertItem> {
 fn parse_assessment_item(args: &Value) -> Result<UpsertItem> {
     let data = Content::Assessment {
         mode: serde_json::from_value(required_field(args, "mode")?)?,
-        questions: serde_json::from_value(required_field(args, "questions")?)?,
+        questions: optional_typed(args, "questions")?,
+        draws: optional_typed(args, "draws")?,
+        shuffle: optional_typed(args, "shuffle")?,
     };
     build_upsert(args, data, None, Vec::new())
 }
@@ -357,14 +360,19 @@ impl Application {
                 if kind == Some("question") {
                     actor.require_author()?;
                 }
+                let difficulty: Option<Difficulty> = optional_typed(args, "difficulty")?;
+                if difficulty.is_some() && kind != Some("question") {
+                    return Err(Error::Invalid("difficulty requires kind=question".into()));
+                }
                 self.store
-                    .search_page(
-                        optional(args, "query").unwrap_or(""),
+                    .search_page(SearchPage {
+                        query: optional(args, "query").unwrap_or(""),
                         kind,
-                        optional(args, "tag"),
-                        optional(args, "collection"),
-                        optional_typed(args, "offset")?,
-                    )
+                        tag: optional(args, "tag"),
+                        collection: optional(args, "collection"),
+                        offset: optional_typed(args, "offset")?,
+                        difficulty,
+                    })
                     .await?
             }
             "read" => {

@@ -1,6 +1,5 @@
-import { useMemo } from "react";
 import { Plus, X } from "lucide-react";
-import { ContentPicker } from "./ContentPicker";
+import { TargetsEditor } from "./TargetsEditor";
 import { EditorFooter, IdentityFields, SelectField, TextAreaField, TextField } from "./FormFields";
 import {
   baseFields,
@@ -11,21 +10,11 @@ import {
   useDraft,
   useEditorSave,
   useIdentity,
-  usePicked,
-  useRows,
 } from "./formState";
 import type { EditorProps } from "./DomainForms";
-import { DIMENSION_LABEL } from "./library";
-import type {
-  AnswerKey,
-  Choice,
-  Criterion,
-  Dimension,
-  Document,
-  QuestionData,
-  QuestionKind,
-  Target,
-} from "./types";
+import { splitList } from "./authoringIndex";
+import { DIFFICULTIES } from "./library";
+import type { AnswerKey, Choice, Criterion, Document, QuestionData, QuestionKind } from "./types";
 
 const FORMATS: { value: QuestionKind; label: string }[] = [
   { value: "single_choice", label: "Choose one" },
@@ -36,13 +25,7 @@ const FORMATS: { value: QuestionKind; label: string }[] = [
   { value: "scenario", label: "Scenario" },
   { value: "practical", label: "Practical exercise" },
 ];
-const DIMENSIONS = Object.entries(DIMENSION_LABEL)
-  .filter(([value]) => value !== "general")
-  .map(([value, label]) => ({
-    value: value as Dimension,
-    label,
-  }));
-const TARGET_KINDS = ["topic", "concept", "term", "lesson", "article", "worked_example"];
+const RATINGS = [{ value: "", label: "Unrated" }, ...DIFFICULTIES] as const;
 
 type Mode = "choices" | "exact" | "rubric";
 function modeOf(k: QuestionKind): Mode {
@@ -165,115 +148,6 @@ function RubricEditor({
   );
 }
 
-/** "The topic as a whole" plus each objective of the chosen topic. */
-function useObjectiveOptions(studio: EditorProps["index"], itemId: string) {
-  const data = studio.byId.get(itemId)?.document.data;
-  return useMemo(() => {
-    if (data?.type !== "topic" || data.objectives.length === 0) {
-      return [];
-    }
-    return [
-      { value: "", label: "The topic as a whole" },
-      ...data.objectives.map((o) => ({ value: o.id, label: o.text })),
-    ];
-  }, [data]);
-}
-
-function TargetRow({
-  target: t,
-  index: i,
-  studio,
-  update,
-  remove,
-}: {
-  target: Target;
-  index: number;
-  studio: EditorProps["index"];
-  update: (i: number, patch: Partial<Target>) => void;
-  remove: (i: number) => void;
-}) {
-  const picked = usePicked(t.item_id);
-  const objectives = useObjectiveOptions(studio, t.item_id);
-  const set = useMemo(
-    () => ({
-      item: (ids: string[]) => update(i, { item_id: ids[0] ?? "", objective_id: null }),
-      objective: (v: string) => update(i, { objective_id: v || null }),
-      dimension: (dimension: Dimension) => update(i, { dimension }),
-    }),
-    [i, update]
-  );
-  return (
-    <div className="target-row">
-      <ContentPicker
-        label="Item"
-        options={studio.options}
-        kinds={TARGET_KINDS}
-        value={picked}
-        onChange={set.item}
-      />
-      {objectives.length > 0 && (
-        <SelectField
-          label="Objective"
-          value={t.objective_id ?? ""}
-          options={objectives}
-          onChange={set.objective}
-        />
-      )}
-      <SelectField
-        label="Skill"
-        value={t.dimension}
-        options={DIMENSIONS}
-        onChange={set.dimension}
-      />
-      <button
-        type="button"
-        className="icon-button"
-        aria-label={`Remove target ${i + 1}`}
-        onClick={() => remove(i)}
-      >
-        <X size={14} />
-      </button>
-    </div>
-  );
-}
-
-function TargetsEditor({
-  index,
-  targets,
-  onChange,
-}: {
-  index: EditorProps["index"];
-  targets: Target[];
-  onChange: (t: Target[]) => void;
-}) {
-  const rows = useRows(targets, onChange);
-  return (
-    <fieldset className="field list-editor">
-      <legend className="field-label">Evidence goes to</legend>
-      {targets.map((t, i) => (
-        <TargetRow
-          // Targets have no identity of their own; position is the key.
-          key={i}
-          target={t}
-          index={i}
-          studio={index}
-          update={rows.update}
-          remove={rows.remove}
-        />
-      ))}
-      <button
-        type="button"
-        className="btn btn-ghost btn-sm"
-        onClick={() =>
-          onChange([...targets, { item_id: "", objective_id: null, dimension: "explanation" }])
-        }
-      >
-        <Plus size={14} /> Add target
-      </button>
-    </fieldset>
-  );
-}
-
 type QuestionDraft = ReturnType<typeof initialQuestion>;
 
 function buildAnswer(d: QuestionDraft): AnswerKey {
@@ -320,6 +194,7 @@ function initialQuestion(doc: Document | undefined) {
   return {
     ...baseFields(doc),
     kind: data.question_kind,
+    difficulty: data.difficulty ?? ("" as const),
     choices: data.choices,
     explanation: data.explanation ?? "",
     targets: data.targets,
@@ -374,6 +249,8 @@ export function QuestionForm({ index, existing, onSaved }: EditorProps) {
       ...carried(doc),
       title: d.title.trim(),
       question_kind: d.kind,
+      difficulty: d.difficulty || null,
+      tags: splitList(d.tags),
       prompt: d.body,
       choices: modeOf(d.kind) === "choices" ? d.choices : [],
       answer: buildAnswer(d),
@@ -392,7 +269,21 @@ export function QuestionForm({ index, existing, onSaved }: EditorProps) {
         onChange={field("title")}
         hint="Shown in question lists; learners see it above the prompt."
       />
-      <SelectField label="Format" value={d.kind} options={FORMATS} onChange={field("kind")} />
+      <div className="field-row">
+        <SelectField label="Format" value={d.kind} options={FORMATS} onChange={field("kind")} />
+        <SelectField
+          label="Difficulty"
+          value={d.difficulty}
+          options={RATINGS}
+          onChange={field("difficulty")}
+        />
+      </div>
+      <TextField
+        label="Tags"
+        value={d.tags}
+        onChange={field("tags")}
+        hint="Separate tags with commas. Assessments can draw questions by tag."
+      />
       <TextAreaField
         label="Prompt"
         required

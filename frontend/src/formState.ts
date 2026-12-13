@@ -114,3 +114,21 @@ export function useRows<T>(rows: T[], onChange: (next: T[]) => void) {
 export function usePicked(id: string | null | undefined): string[] {
   return useMemo(() => (id ? [id] : []), [id]);
 }
+
+/** "The topic as a whole" plus each objective of the chosen topic. */
+export function useObjectiveOptions(
+  studio: StudioIndex,
+  itemId: string,
+  fallback = "The topic as a whole"
+) {
+  const data = studio.byId.get(itemId)?.document.data;
+  return useMemo(() => {
+    if (data?.type !== "topic" || data.objectives.length === 0) {
+      return [];
+    }
+    return [
+      { value: "", label: fallback },
+      ...data.objectives.map((o) => ({ value: o.id, label: o.text })),
+    ];
+  }, [data, fallback]);
+}

@@ -64,7 +64,19 @@ export type ResourceData = {
   authors: string[];
   publication?: string | null;
 };
+export type Difficulty = "foundational" | "intermediate" | "advanced" | "expert";
+export type Draw = {
+  count: number;
+  difficulty?: Difficulty | null;
+  tags?: string[];
+  target_id?: string | null;
+  objective_id?: string | null;
+  dimension?: Dimension | null;
+  question_ids?: string[];
+  selection?: "random" | "review";
+};
 export type QuestionData = {
+  difficulty?: Difficulty | null;
   type: "question";
   question_kind: QuestionKind;
   choices: Choice[];
@@ -72,7 +84,13 @@ export type QuestionData = {
   answer?: AnswerKey;
   explanation?: string;
 };
-export type AssessmentData = { type: "assessment"; mode: Mode; questions: string[] };
+export type AssessmentData = {
+  type: "assessment";
+  mode: Mode;
+  questions: string[];
+  draws?: Draw[];
+  shuffle?: boolean;
+};
 export type ContentData =
   | PathData
   | TopicData

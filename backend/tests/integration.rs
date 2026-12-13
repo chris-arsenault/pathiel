@@ -1468,3 +1468,222 @@ async fn targeted_branch_edits_keep_anchors_and_topics_in_each_scope() {
         assert!(cleared["branch"]["from_topic"].is_null());
     }
 }
+
+fn drawn_ids(form: &Value) -> Vec<&str> {
+    form["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| {
+            let data = &q["question"]["data"];
+            assert!(data.get("answer").is_none() && data.get("explanation").is_none());
+            q["question"]["id"].as_str().unwrap()
+        })
+        .collect()
+}
+
+fn bank_question(id: &str, difficulty: &str) -> Value {
+    json!({"id":id,"kind":"question","title":id,"prompt":"Prompt","question_kind":"short_answer",
+        "answer":{"type":"exact","accepted":["secret"]},"explanation":"Hidden explanation",
+        "tags":["unit","member"],"difficulty":difficulty,
+        "targets":[{"item_id":"dl:opt","objective_id":"obj-wd","dimension":"application"}]})
+}
+
+#[tokio::test]
+async fn draw_rules_are_patchable_and_attempts_keep_their_original_form() {
+    let (_container, state) = seeded_state().await;
+    let old = mcp_result(&state, "start_assessment", json!({"id":"dl:opt-quiz"})).await;
+    assert_eq!(drawn_ids(&old), ["dl:q-choice", "dl:q-rubric"]);
+    mcp_result(
+        &state,
+        "save_question",
+        json!({"id":"dl:q-choice","difficulty":"expert","tags":["unit","member"]}),
+    )
+    .await;
+    mcp_result(&state,"batch_save",json!({"collection":"deep-learning","items":[
+        bank_question("dl:easy","foundational"),bank_question("dl:hard","advanced"),
+        {"id":"dl:q-rubric","difficulty":"intermediate","tags":["unit"]},
+        {"id":"dl:opt-quiz","questions":["dl:q-choice"],"draws":[
+            {"count":1,"tags":["unit","member"]},
+            {"count":1,"difficulty":"advanced","target_id":"dl:opt","objective_id":"obj-wd","dimension":"application"},
+            {"count":1,"difficulty":"intermediate","dimension":"derivation"}
+        ]}
+    ]})).await;
+    let found = mcp_result(
+        &state,
+        "search",
+        json!({"kind":"question","tag":"unit","difficulty":"expert"}),
+    )
+    .await;
+    assert_eq!(found.as_array().unwrap().len(), 1);
+    assert_eq!(found[0]["id"], "dl:q-choice");
+    assert_eq!(found[0]["difficulty"], "expert");
+    assert_eq!(found[0]["tags"], json!(["unit", "member"]));
+    assert!(found[0].get("answer").is_none());
+    let args = json!({"id":"dl:opt-quiz"});
+    let form = mcp_result(&state, "start_assessment", args.clone()).await;
+    let preview = author_op(&state, "preview_assessment", args.clone())
+        .await
+        .1;
+    assert_eq!(
+        drawn_ids(&form),
+        ["dl:q-choice", "dl:easy", "dl:hard", "dl:q-rubric"]
+    );
+    assert_eq!(drawn_ids(&preview), drawn_ids(&form));
+    assert_eq!(form["questions"][0]["revision"], 2);
+    let patched = mcp_result(
+        &state,
+        "save_assessment",
+        json!({"id":"dl:opt-quiz","shuffle":true}),
+    )
+    .await;
+    assert_eq!(patched["changed"], 1);
+    let reread = mcp_result(&state, "read", args.clone()).await;
+    assert_eq!(
+        reread["content"]["document"]["data"]["draws"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(reread["content"]["document"]["data"]["shuffle"], true);
+    mcp_result(
+        &state,
+        "save_question",
+        json!({"id":"dl:hard","difficulty":null}),
+    )
+    .await;
+    let blocked = mcp_call_json(&state, "alice", "start_assessment", args).await;
+    assert_eq!(
+        blocked["result"]["structuredContent"]["code"],
+        "insufficient_questions"
+    );
+    assert_eq!(blocked["result"]["structuredContent"]["draw"], 2);
+    assert_eq!(
+        state
+            .app
+            .store
+            .attempts("alice")
+            .await
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    for previous in [old, form] {
+        let resumed = mcp_result(
+            &state,
+            "get_attempt",
+            json!({"attempt_id":previous["attempt"]["id"]}),
+        )
+        .await;
+        assert_eq!(previous, resumed);
+    }
+}
+
+#[tokio::test]
+async fn dynamic_draws_use_the_live_bank_with_explicit_pool_and_review_options() {
+    let (_container, state) = seeded_state().await;
+    mcp_result(
+        &state,
+        "batch_save",
+        json!({"collection":"deep-learning","items":[
+            bank_question("dl:first","intermediate"),bank_question("dl:second","intermediate"),
+            {"id":"dl:draw","kind":"assessment","title":"One question","mode":"practice",
+              "draws":[{"count":1,"tags":["unit"],"selection":"review"}]}
+        ]}),
+    )
+    .await;
+    let mut outside = bank_question("other:q", "expert");
+    outside["collection"] = json!("outside");
+    mcp_result(&state, "save_question", outside).await;
+    let args = json!({"id":"dl:draw"});
+    let first = mcp_result(&state, "start_assessment", args.clone()).await;
+    let id = drawn_ids(&first)[0];
+    assert!(matches!(id, "dl:first" | "dl:second"));
+    mcp_result(
+        &state,
+        "record_answer",
+        json!({"attempt_id":first["attempt"]["id"],"question_id":id,"answer":"secret"}),
+    )
+    .await;
+    let next = mcp_result(&state, "start_assessment", args.clone()).await;
+    assert_ne!(drawn_ids(&next), drawn_ids(&first));
+    mcp_result(&state,"record_answer",json!({"attempt_id":next["attempt"]["id"],"question_id":drawn_ids(&next)[0],"answer":"wrong"})).await;
+    let weak = mcp_result(&state, "start_assessment", args.clone()).await;
+    assert_eq!(drawn_ids(&weak), drawn_ids(&next));
+    mcp_result(
+        &state,
+        "save_assessment",
+        json!({"id":"dl:draw","draws":[{"count":1,"difficulty":"expert"}]}),
+    )
+    .await;
+    assert_eq!(
+        author_op(&state, "preview_assessment", args.clone())
+            .await
+            .1["code"],
+        "insufficient_questions"
+    );
+    mcp_result(
+        &state,
+        "save_question",
+        bank_question("dl:future", "expert"),
+    )
+    .await;
+    let preview = author_op(&state, "preview_assessment", args.clone())
+        .await
+        .1;
+    assert_eq!(drawn_ids(&preview), ["dl:future"]);
+    mcp_result(
+        &state,
+        "save_assessment",
+        json!({"id":"dl:draw","draws":[{"count":1,"question_ids":["other:q"]}]}),
+    )
+    .await;
+    assert_eq!(
+        drawn_ids(&mcp_result(&state, "start_assessment", args).await),
+        ["other:q"]
+    );
+    assert_eq!(
+        author_op(&state, "delete_question", json!({"id":"other:q"}))
+            .await
+            .1["code"],
+        "content_in_use"
+    );
+}
+
+#[tokio::test]
+async fn invalid_attributes_and_draw_filters_reject_the_batch_without_changing_questions() {
+    let (_container, state) = seeded_state().await;
+    for invalid in [
+        json!({"count":0}),
+        json!({"count":1,"difficulty":"impossible"}),
+        json!({"count":1,"target_id":"dl:opt","objective_id":"missing"}),
+        json!({"count":1,"objective_id":"obj-wd"}),
+        json!({"count":1,"tag":"misspelled"}),
+        json!({"count":1,"question_ids":["dl:opt"]}),
+    ] {
+        let (status, _) = author_op(
+            &state,
+            "batch_save",
+            json!({"items":[
+                {"id":"dl:q-choice","difficulty":"foundational"},
+                {"id":"dl:opt-quiz","draws":[invalid]}
+            ]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{invalid}");
+    }
+    assert_eq!(
+        author_op(
+            &state,
+            "save_question",
+            json!({"id":"dl:q-choice","difficulty":9})
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(state.app.store.get_doc("dl:q-choice").await.unwrap().0, 1);
+}

@@ -62,7 +62,7 @@ pub struct Target {
     pub dimension: Dimension,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Dimension {
     Recognition,
@@ -170,6 +170,60 @@ impl Mode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Difficulty {
+    Foundational,
+    Intermediate,
+    Advanced,
+    Expert,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Selection {
+    #[default]
+    Random,
+    Review,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Draw {
+    pub count: usize,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub difficulty: Option<Difficulty>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub objective_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dimension: Option<Dimension>,
+    #[serde(default)]
+    pub question_ids: Vec<String>,
+    #[serde(default)]
+    pub selection: Selection,
+}
+
+impl Draw {
+    fn validate(&self) -> Result<(), String> {
+        if self.count == 0 || self.tags.iter().any(|tag| tag.trim().is_empty()) {
+            return Err("draws require a positive count and nonempty tag names".into());
+        }
+        if self.objective_id.is_some() && self.target_id.is_none() {
+            return Err("a draw objective requires target_id".into());
+        }
+        if !unique(self.question_ids.clone())
+            || (!self.question_ids.is_empty() && self.question_ids.len() < self.count)
+        {
+            return Err("a handpicked pool needs at least count distinct question IDs".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Content {
@@ -207,6 +261,8 @@ pub enum Content {
         publication: Option<String>,
     },
     Question {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        difficulty: Option<Difficulty>,
         question_kind: QuestionKind,
         #[serde(default)]
         choices: Vec<Choice>,
@@ -216,7 +272,12 @@ pub enum Content {
     },
     Assessment {
         mode: Mode,
+        #[serde(default)]
         questions: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        draws: Vec<Draw>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shuffle: bool,
     },
 }
 
@@ -676,10 +737,15 @@ impl Document {
                 targets,
                 ..
             } => validate_question(&self.body, question_kind, choices, answer, targets)?,
-            Content::Assessment { questions, .. }
-                if questions.is_empty() || !unique(questions.clone()) =>
-            {
-                return Err("assessment requires distinct questions".into());
+            Content::Assessment {
+                questions, draws, ..
+            } => {
+                if (questions.is_empty() && draws.is_empty()) || !unique(questions.clone()) {
+                    return Err("assessment needs distinct fixed questions or random draws".into());
+                }
+                for draw in draws {
+                    draw.validate()?;
+                }
             }
             _ => {}
         }
@@ -728,9 +794,17 @@ impl Document {
                     add(&target.item_id, Relation::Assesses);
                 }
             }
-            Content::Assessment { questions, .. } => {
-                for id in questions {
+            Content::Assessment {
+                questions, draws, ..
+            } => {
+                for id in questions
+                    .iter()
+                    .chain(draws.iter().flat_map(|draw| &draw.question_ids))
+                {
                     add(id, Relation::Contains);
+                }
+                for target in draws.iter().filter_map(|draw| draw.target_id.as_ref()) {
+                    add(target, Relation::Assesses);
                 }
             }
             _ => {}
@@ -773,9 +847,17 @@ impl Document {
                     result.push((id.as_str(), &["assessment"][..]));
                 }
             }
-            Content::Assessment { questions, .. } => {
-                for id in questions {
+            Content::Assessment {
+                questions, draws, ..
+            } => {
+                for id in questions
+                    .iter()
+                    .chain(draws.iter().flat_map(|draw| &draw.question_ids))
+                {
                     result.push((id.as_str(), &["question"][..]));
+                }
+                for target in draws.iter().filter_map(|draw| draw.target_id.as_deref()) {
+                    result.push((target, &["topic", "concept", "term"][..]));
                 }
             }
             Content::Question { targets, .. } => {
@@ -898,6 +980,7 @@ mod tests {
             tags: vec!["test".into()],
             links: vec![],
             data: Content::Question {
+                difficulty: None,
                 question_kind: kind,
                 choices,
                 answer,

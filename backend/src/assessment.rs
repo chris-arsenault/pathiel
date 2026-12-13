@@ -313,22 +313,7 @@ impl Store {
 
     pub async fn start_attempt(&self, user: &str, id: &str) -> Result<Value> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            .execute(&mut *tx)
-            .await?;
-        let row = sqlx::query(
-            "SELECT revision, document FROM published_content WHERE id = $1 AND kind = 'assessment'",
-        )
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| Error::Missing(id.into()))?;
-        let rev: i32 = row.get("revision");
-        let doc: Document = serde_json::from_value(row.get("document"))?;
-        let Content::Assessment { mode, questions } = doc.data else {
-            return Err(Error::Invalid("not an assessment".into()));
-        };
-
+        let form = crate::composition::resolve(&mut tx, id, Some(user)).await?;
         let attempt = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO assessment_attempts(id, learner_id, assessment_id, assessment_revision, mode) \
@@ -337,30 +322,20 @@ impl Store {
         .bind(attempt)
         .bind(user)
         .bind(id)
-        .bind(rev)
-        .bind(mode.as_str())
+        .bind(form.revision)
+        .bind(form.mode.as_str())
         .execute(&mut *tx)
         .await?;
-
-        for (position, question_id) in questions.iter().enumerate() {
-            let question_rev: i32 = sqlx::query_scalar(
-                "SELECT revision FROM published_content WHERE id = $1 AND kind = 'question'",
-            )
-            .bind(question_id)
-            .fetch_one(&mut *tx)
-            .await?;
-            sqlx::query(
-                "INSERT INTO attempt_questions(attempt_id, question_id, question_revision, position) \
-                 VALUES ($1, $2, $3, $4)",
-            )
-            .bind(attempt)
-            .bind(question_id)
-            .bind(question_rev)
-            .bind(position as i32)
-            .execute(&mut *tx)
-            .await?;
-        }
-
+        sqlx::query(
+            "INSERT INTO attempt_questions(attempt_id, question_id, question_revision, position)
+             SELECT $1,id,revision,ordinality-1 FROM unnest($2::text[],$3::int[])
+             WITH ORDINALITY AS picked(id,revision,ordinality)",
+        )
+        .bind(attempt)
+        .bind(&form.ids)
+        .bind(&form.revisions)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         self.attempt(user, attempt).await
     }
@@ -538,47 +513,31 @@ impl Store {
     /// Stateless local practice loader: returns redacted questions (no answer keys) without
     /// persisting an attempt row, so anonymous visitors can practice locally in their browser.
     pub async fn preview_assessment(&self, id: &str) -> Result<Value> {
-        let row = sqlx::query(
-            "SELECT revision, document FROM published_content WHERE id = $1 AND kind = 'assessment'",
+        let mut tx = self.pool.begin().await?;
+        let form = crate::composition::resolve(&mut tx, id, None).await?;
+        let rows: Vec<(i32, sqlx::types::Json<Document>)> = sqlx::query_as(
+            "SELECT r.revision,r.document FROM unnest($1::text[],$2::int[])
+             WITH ORDINALITY AS picked(id,revision,ordinality)
+             JOIN content_revisions r ON r.item_id=picked.id AND r.revision=picked.revision
+             ORDER BY picked.ordinality",
         )
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(|| Error::Missing(id.into()))?;
-        let rev: i32 = row.get("revision");
-        let doc: Document = serde_json::from_value(row.get("document"))?;
-        let Content::Assessment { mode, questions } = doc.data else {
-            return Err(Error::Invalid("not an assessment".into()));
-        };
-
-        let mut items = Vec::with_capacity(questions.len());
-        for question_id in &questions {
-            let qrow = sqlx::query(
-                "SELECT revision, document FROM published_content WHERE id = $1 AND kind = 'question'",
-            )
-            .bind(question_id)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or_else(|| Error::Missing(question_id.clone()))?;
-            let qrev: i32 = qrow.get("revision");
-            let qdoc: Document = serde_json::from_value(qrow.get("document"))?;
-            items.push(json!({
-                "question": qdoc.public(),
-                "revision": qrev,
-                "answer": Value::Null,
-                "evaluation": Value::Null
-            }));
-        }
-
+        .bind(&form.ids)
+        .bind(&form.revisions)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let items: Vec<_> = rows
+            .into_iter()
+            .map(|(revision, doc)| {
+                json!({
+                    "question":doc.public(),"revision":revision,"answer":null,"evaluation":null
+                })
+            })
+            .collect();
         Ok(json!({
-            "assessment": {
-                "id": doc.id,
-                "revision": rev,
-                "title": doc.title,
-                "summary": doc.summary,
-                "mode": mode.as_str()
-            },
-            "questions": items
+            "assessment":{"id":id,"revision":form.revision,"title":form.title,
+                "summary":form.summary,"mode":form.mode},
+            "questions":items
         }))
     }
 

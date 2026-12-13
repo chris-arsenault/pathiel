@@ -17,6 +17,7 @@ name = "pathiel-api"
 path = "src/bin/pathiel_api.rs"
 
 [dependencies]
+rand = "0.8"
 axum = "0.8"
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }

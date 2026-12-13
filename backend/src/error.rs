@@ -13,6 +13,14 @@ pub enum Error {
     Missing(String),
     #[error("{0}")]
     Conflict(String),
+    #[error(
+        "Draw {draw} needs {requested} distinct questions. Only {available} can be allocated after fixed questions and other draws."
+    )]
+    InsufficientQuestions {
+        draw: usize,
+        requested: usize,
+        available: usize,
+    },
     #[error("published content still refers to the requested items")]
     ContentInUse(Vec<(String, String)>),
     #[error("deleted ID {0} is reserved for historical attempts")]
@@ -46,9 +54,10 @@ impl Error {
             Self::UnknownReferences { .. } => (StatusCode::BAD_REQUEST, self.to_string()),
             Self::Missing(s) => (StatusCode::NOT_FOUND, s.clone()),
             Self::Conflict(s) => (StatusCode::CONFLICT, s.clone()),
-            Self::ContentInUse(_) | Self::DeletedId(_) | Self::RevisionConflict { .. } => {
-                (StatusCode::CONFLICT, self.to_string())
-            }
+            Self::InsufficientQuestions { .. }
+            | Self::ContentInUse(_)
+            | Self::DeletedId(_)
+            | Self::RevisionConflict { .. } => (StatusCode::CONFLICT, self.to_string()),
             Self::Forbidden(s) => (StatusCode::FORBIDDEN, s.clone()),
             Self::Unauthorized(s) => (StatusCode::UNAUTHORIZED, s.clone()),
             Self::Database(_) | Self::Json(_) => {
@@ -61,6 +70,14 @@ impl Error {
     pub fn recovery_payload(&self) -> Value {
         let (_, message) = self.status_and_message();
         match self {
+            Self::InsufficientQuestions {
+                draw,
+                requested,
+                available,
+            } => json!({
+                "code":"insufficient_questions","error":message,"draw":draw,"requested":requested,"available":available,
+                "next_action":"Add matching questions, broaden the filters, or reduce the count. Each question can appear only once."
+            }),
             Self::ContentInUse(links) => json!({
                 "code": "content_in_use",
                 "error": message,

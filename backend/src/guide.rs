@@ -50,9 +50,9 @@ fn authoring_guide() -> Value {
         "permissions": "Canonical saves and deletions require the Author role. Inspect orient().actor.can_author before attempting canonical writes.",
         "id_rules": "Lowercase ASCII letters, digits, and - _ . : / (max 200 chars). Use stable namespaced IDs like 'dl:moe-routing', never title-derived slugs.",
         "saving": "To edit, send id and changed fields only, including in batch_save. Omitted fields and hidden answer keys are preserved. Supplied lists and answer objects replace the entire field. Clear optional text with an empty string or a list with []. Topic prerequisites are independent from other links. Use expected_revision to reject concurrent edits or null for a new ID. Attribution and history are automatic.",
-        "creating": "New documents need a title. Supply kind for save_knowledge and new batch items. Resources need url and resource_type, paths need goal and primary, assessments need mode and questions. Questions need prompt, question_kind, answer and targets. See guide(topic='assessments') for choices and grading.",
+        "creating": "New documents need a title. Supply kind for save_knowledge and new batch items. Resources need url and resource_type, paths need goal and primary, assessments need mode and at least one fixed question or draw. Questions need prompt, question_kind, answer and targets. See guide(topic='assessments') for choices and grading.",
         "collection_rules": "Existing items keep their collection. New items use collection, an existing ID namespace, or library.",
-        "questions": "Authors can search(kind='question', collection=...) for IDs, titles and revisions. Advance offset by 200 for another page. No answer keys are returned.",
+        "questions": "Authors can search(kind='question', collection=..., tag=..., difficulty=...) for IDs, titles, tags, difficulty, targets, kind and revisions. Advance offset by 200 for another page. No answer keys are returned.",
         "deletion": "No prior reads required. Use delete_question_bank for an entire collection or batch_delete for selected items. Outside references block the transaction. Historical attempts remain intact and withdrawn IDs stay reserved.",
         "writers": {
             "delete_question_bank": "Pass only collection. Removes all published questions and assessments in that collection, unlinking its topics' assessment lists. Markdown and other references must be edited separately.",
@@ -64,8 +64,8 @@ fn authoring_guide() -> Value {
             "save_topic": "Reusable unit of study with objectives [{id, text}], materials, resources [{resource_id, purpose, core, locator, start_seconds, end_seconds}], assessments, prerequisites, depth.",
             "save_path": "Ordered primary topic IDs, goal, and canonical branches.",
             "save_branch": "Add or update a branch on a path with scope='personal' (learner-only) or scope='canonical' (updates path revision).",
-            "save_question": "Reusable question with question_kind, choices, answer key, explanation, and targets.",
-            "save_assessment": "Ordered question IDs with mode in ['diagnostic', 'practice', 'quiz', 'test', 'review'].",
+            "save_question": "Patch tags and difficulty by ID without resending the prompt or key. Difficulty is foundational, intermediate, advanced, expert, or null for unrated.",
+            "save_assessment": "Combine fixed questions with draws and optional shuffle. See guide(topic='assessments') for selection rules and patch examples.",
             "batch_save": "Mix new items (id, kind, title and required fields) with edits (id and changed fields). Cross-references validate together."
         }
     })
@@ -89,6 +89,19 @@ fn assessments_guide() -> Value {
     json!({
         "topic": "assessments",
         "summary": "Revision-pinned assessments with strict answer-key redaction before submission/reveal.",
+        "composition": {
+            "order":"Fixed questions come first, then draws in order. shuffle=true mixes the whole result. Each attempt freezes its own selection, order and revisions.",
+            "pool":"Each draw takes a positive count from published questions in this assessment's collection. Supply question_ids to use a handpicked pool instead. Fixed and drawn questions cannot repeat.",
+            "filters":"All supplied tags must match. Optional difficulty is foundational, intermediate, advanced or expert. Optional target_id, objective_id and dimension must match the same target. objective_id requires target_id.",
+            "selection":"random by default. review prefers unseen questions, then lowest recent scores, breaking ties randomly. Anonymous review draws are random.",
+            "shortage":"If the quotas cannot all be filled at launch, insufficient_questions identifies the draw and available count. No partial attempt is created."
+        },
+        "patch_examples":{
+            "save_question":{"id":"example:q","tags":["mechanisms"],"difficulty":"advanced"},
+            "save_assessment":{"id":"example:quiz","draws":[{"count":2,"tags":["mechanisms"],"difficulty":"advanced"},{"count":3,"selection":"review"}],"shuffle":true},
+            "batch_save":{"items":[{"id":"example:q","difficulty":null},{"id":"example:quiz","shuffle":false}]},
+            "rules":"Only send changed fields. Supplied lists replace those lists. Send questions:[] to remove all fixed questions or draws:[] to remove draws. Keep at least one source."
+        },
         "question_kinds": {
             "single_choice": "Requires choices (>=2) and answer {type:'choices', ids:[one_id]}. Learner answer is a choice ID string.",
             "multiple_choice": "Requires choices and answer {type:'choices', ids:[...]}. Learner answer is an array of choice ID strings.",

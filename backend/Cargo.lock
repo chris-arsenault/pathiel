@@ -1571,6 +1571,7 @@ dependencies = [
  "chrono",
  "flate2",
  "lambda_http",
+ "rand",
  "rustls",
  "serde",
  "serde_json",

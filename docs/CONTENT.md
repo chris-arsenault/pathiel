@@ -76,8 +76,8 @@ Common fields: `id`, `title`, `summary`, `body`, `tags`, `links`, `data`.
 | `lesson`, `concept`, `article`, `worked_example` | common rich content fields |
 | `term` | `aliases` |
 | `resource` | `url` (HTTP/S), `resource_type`, `authors`, `publication` |
-| `question` | `question_kind`, `choices`, `answer`, `explanation`, `targets` |
-| `assessment` | `mode`, ordered `questions` |
+| `question` | `question_kind`, `choices`, `answer`, `explanation`, `targets`, optional `difficulty` |
+| `assessment` | `mode`, ordered `questions`, `draws`, `shuffle` |
 
 The `body` can include headings, tables, lists, fenced code, KaTeX math (`$...$`, `$$...$$`), Mermaid diagrams and images. `pathiel:<id>` Markdown links reference stable internal identities, e.g. `[Gradient signals](pathiel:dl:gradient-signals)`. Raw HTML is not enabled. External resource links are separate reusable records. The initial renderer uses a YouTube no-cookie iframe for supported URLs, otherwise opens original sources. Asset management and source citation formatting remain extensible.
 
@@ -128,6 +128,37 @@ Targets attach evidence to a concept/term/topic, optionally a topic objective, a
 ```
 
 Assessment modes: diagnostic, practice, quiz, test, review. Each attempt pins the published assessment and every question revision at start. Deterministic grading occurs at submit (or after answering in practice/review). Practice/review answers lock once revealed. Rubric evaluation is separate, post-submission, with self-assessment or tutor provenance. Do not treat all evidence as equivalent. The current rule-based learner profile is an initial heuristic, not a validated psychometric model.
+
+### Question banks and draws
+
+A question belongs to one collection and can appear in many assessments. Authors may assign `foundational`, `intermediate`, `advanced` or `expert` difficulty independently of the skill being tested. An unrated question matches draws without a difficulty filter. Search with `kind="question"` and optional `collection`, `tag` and `difficulty` to inspect the bank without revealing answers.
+
+Use `save_question` and `save_assessment` with only the ID and changed fields, or send both edits together through `batch_save`. For example, the following request updates a question and configures an existing assessment for ten questions per attempt.
+
+```json
+{
+  "items": [
+    {"id":"example:q","tags":["core","mechanisms"],"difficulty":"advanced"},
+    {
+      "id":"example:quiz",
+      "questions":["example:anchor"],
+      "draws":[
+        {"count":3,"difficulty":"foundational"},
+        {"count":4,"difficulty":"intermediate","target_id":"example:topic"},
+        {"count":2,"difficulty":"advanced","tags":["core","mechanisms"]}
+      ],
+      "shuffle":true
+    }
+  ]
+}
+```
+
+- Each draw takes a positive `count` from the assessment's collection. A nonempty `question_ids` list overrides the collection with a handpicked pool. These explicit references block withdrawal until removed.
+- Tags use exact matches and all must be present. A target filter can specify `target_id` (topic, concept or term), `objective_id` (requires that topic) and `dimension`. One question target must meet all supplied target conditions.
+- `selection` defaults to `random`. Use `review` for unseen questions first, then the lowest latest scores for this learner, with random tie breaks. Anonymous previews use random selection.
+- Pathiel reserves the fixed list, then fills every draw without duplicates. Overlapping pools can exchange assignments to meet quotas. With `shuffle` omitted on creation or false, fixed questions retain their order and draws follow in the order specified. True mixes all selected questions.
+- Availability is checked at the start of every attempt against current publications. If a draw falls short, the operation returns `insufficient_questions` with its one-based draw number, requested count and available count. No partial attempt is saved. Adding or retagging questions can fill the pool for the next attempt.
+- Omitted patch fields keep their values, including hidden answer keys. Supplied lists replace the whole field. Use `difficulty: null` to clear a rating. Use `questions: []` to switch to draws only, or `draws: []` to keep only fixed questions. At least one fixed question or draw is required.
 
 ## External tutoring and agent parity
 

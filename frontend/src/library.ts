@@ -1,7 +1,14 @@
 import { useMemo } from "react";
 import { operation } from "./api";
 import { useLoad } from "./hooks";
-import type { ArtifactKind, AttemptQuestion, ContentKind, Summary, Understanding } from "./types";
+import type {
+  ArtifactKind,
+  AttemptQuestion,
+  ContentKind,
+  Dimension,
+  Summary,
+  Understanding,
+} from "./types";
 
 /**
  * A cached index of the library (everything `search` returns), used to show titles
@@ -99,6 +106,13 @@ export function weakestState(states: UnderstandingState[]): UnderstandingState {
   );
 }
 
+export const DIFFICULTIES = [
+  { value: "foundational", label: "Foundational" },
+  { value: "intermediate", label: "Intermediate" },
+  { value: "advanced", label: "Advanced" },
+  { value: "expert", label: "Expert" },
+] as const;
+
 export const DIMENSION_LABEL: Record<string, string> = {
   general: "General",
   recognition: "Recognise",
@@ -176,3 +190,11 @@ export function verdict(q: AttemptQuestion): Verdict | null {
   }
   return q.answer_key ? { tone: "pending", label: "Awaiting evaluation" } : null;
 }
+
+export const DIMENSIONS = Object.entries(DIMENSION_LABEL)
+  .filter(([value]) => value !== "general")
+  .map(([value, label]) => ({
+    value: value as Dimension,
+    label,
+  }));
+export const TARGET_KINDS = ["topic", "concept", "term"];

@@ -279,10 +279,11 @@ async fn write_upsert_revisions(
 }
 
 async fn validate_objective_references(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
-    let docs =
-        sqlx::query("SELECT document FROM published_content WHERE kind IN ('topic', 'question')")
-            .fetch_all(&mut **tx)
-            .await?;
+    let docs = sqlx::query(
+        "SELECT document FROM published_content WHERE kind IN ('topic', 'question', 'assessment')",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
     let mut objective_map: HashMap<String, HashSet<String>> = HashMap::new();
     let mut targets = Vec::new();
 
@@ -292,20 +293,27 @@ async fn validate_objective_references(tx: &mut Transaction<'_, Postgres>) -> Re
             Content::Topic { objectives, .. } => {
                 objective_map.insert(doc.id, objectives.into_iter().map(|o| o.id).collect());
             }
-            Content::Question { targets: t, .. } => targets.extend(t),
+            Content::Question { targets: t, .. } => {
+                targets.extend(t.into_iter().map(|t| (t.item_id, t.objective_id)))
+            }
+            Content::Assessment { draws, .. } => targets.extend(
+                draws
+                    .into_iter()
+                    .filter_map(|d| Some((d.target_id?, d.objective_id))),
+            ),
             _ => {}
         }
     }
 
-    for target in targets {
-        if let Some(objective_id) = target.objective_id
+    for (item_id, objective) in targets {
+        if let Some(objective_id) = objective
             && !objective_map
-                .get(&target.item_id)
+                .get(&item_id)
                 .is_some_and(|set| set.contains(&objective_id))
         {
             return Err(invalid(format!(
                 "invalid objective {} on {}",
-                objective_id, target.item_id
+                objective_id, item_id
             )));
         }
     }
@@ -348,6 +356,16 @@ pub(crate) async fn publish_items_in_tx(
 #[derive(Clone)]
 pub struct Store {
     pub pool: PgPool,
+}
+
+#[derive(Default)]
+pub(crate) struct SearchPage<'a> {
+    pub query: &'a str,
+    pub kind: Option<&'a str>,
+    pub tag: Option<&'a str>,
+    pub collection: Option<&'a str>,
+    pub offset: u32,
+    pub difficulty: Option<Difficulty>,
 }
 
 pub struct SaveBranchRequest<'a> {
@@ -532,25 +550,36 @@ impl Store {
         if kind == Some("question") {
             return Ok(json!([]));
         }
-        self.search_page(q, kind, tag, None, 0).await
+        self.search_page(SearchPage {
+            query: q,
+            kind,
+            tag,
+            ..Default::default()
+        })
+        .await
     }
 
     // Application checks author access for explicit question searches.
-    pub(crate) async fn search_page(
-        &self,
-        q: &str,
-        kind: Option<&str>,
-        tag: Option<&str>,
-        collection: Option<&str>,
-        offset: u32,
-    ) -> Result<Value> {
+    pub(crate) async fn search_page(&self, page: SearchPage<'_>) -> Result<Value> {
+        let SearchPage {
+            query: q,
+            kind,
+            tag,
+            collection,
+            offset,
+            difficulty,
+        } = page;
         let rows = sqlx::query(
             "SELECT id, package_id, kind, revision, \
                     document->>'title' AS title, \
+                    document#>>'{data,difficulty}' AS difficulty, \
+                    document#>>'{data,question_kind}' AS question_kind, \
+                    document#>'{data,targets}' AS targets, \
                     document->>'summary' AS summary, \
                     coalesce(document->'tags', '[]'::jsonb) AS tags \
              FROM published_content \
              WHERE (kind <> 'question' OR $2::text = 'question') \
+               AND ($6::jsonb IS NULL OR document#>'{data,difficulty}' = $6) \
                AND ($4::text IS NULL OR package_id = $4) \
                AND ($2::text IS NULL OR kind = $2) \
                AND ($3::text IS NULL OR (document->'tags') ? $3) \
@@ -565,6 +594,7 @@ impl Store {
         .bind(tag)
         .bind(collection)
         .bind(i64::from(offset))
+        .bind(difficulty.map(sqlx::types::Json))
         .fetch_all(&self.pool)
         .await?;
         let items: Vec<_> = rows
@@ -574,6 +604,10 @@ impl Store {
                     return json!({
                         "id":r.get::<String,_>("id"),
                         "kind":"question",
+                        "tags":r.get::<Value,_>("tags"),
+                        "difficulty":r.get::<Option<String>,_>("difficulty"),
+                        "question_kind":r.get::<String,_>("question_kind"),
+                        "targets":r.get::<Value,_>("targets"),
                         "title":r.get::<String,_>("title"),
                         "collection":r.get::<String,_>("package_id"),
                         "revision":r.get::<i32,_>("revision"),

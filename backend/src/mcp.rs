@@ -101,6 +101,23 @@ fn note_entry_array_schema() -> Value {
     })
 }
 
+fn difficulty_schema() -> Value {
+    json!({"type":["string","null"],"enum":["foundational","intermediate","advanced","expert",null]})
+}
+
+fn draws_schema() -> Value {
+    json!({"type":"array","items":schema(json!({
+        "count":{"type":"integer","minimum":1},
+        "tags":string_array(),
+        "difficulty":difficulty_schema(),
+        "target_id":string(),
+        "objective_id":string(),
+        "dimension":{"type":"string","enum":["recognition","recall","explanation","application","derivation","implementation"]},
+        "question_ids":string_array(),
+        "selection":{"type":"string","enum":["random","review"]}
+    }), &["count"])})
+}
+
 fn orientation_and_reading_tools() -> Vec<Value> {
     vec![
         tool(
@@ -119,8 +136,8 @@ fn orientation_and_reading_tools() -> Vec<Value> {
         ),
         tool(
             "search",
-            "Browse published material. Authors can use kind='question' with optional collection and offset to list up to 200 titles, IDs and revisions without answers.",
-            json!({ "query": string(), "kind": string(), "tag": string(), "collection": string(), "offset": {"type":"integer","minimum":0} }),
+            "Browse published material. Authors can use kind='question' with collection, tag, difficulty and offset to list up to 200 questions with attributes and no answer keys.",
+            json!({ "query": string(), "kind": string(), "tag": string(), "difficulty":difficulty_schema(), "collection": string(), "offset": {"type":"integer","minimum":0} }),
             &[],
             true,
         ),
@@ -255,11 +272,12 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_question",
-            "Create with id, title, prompt, question_kind, answer and targets. To edit, send id and changed fields. Omitted keys and explanations are preserved.",
+            "Create with id, title, prompt, question_kind, answer and targets. Patch by id with only changed fields such as tags or difficulty. Null clears difficulty. Hidden keys are preserved.",
             json!({
                 "id": string(),
                 "title": string(),
                 "prompt": string(),
+                "difficulty":difficulty_schema(),
                 "summary": string(),
                 "question_kind": {
                     "type": "string",
@@ -292,7 +310,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_assessment",
-            "Create an assessment with id, title, mode and questions. To edit, send id and changed fields.",
+            "Create with id, title, mode and fixed questions and/or draws. Each draw samples the collection or question_ids with all filters. Shuffle mixes the final order. Patch by id with only changed fields.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -300,6 +318,8 @@ fn authoring_tools() -> Vec<Value> {
                 "body": string(),
                 "mode": { "type": "string", "enum": ["diagnostic", "practice", "quiz", "test", "review"] },
                 "questions": string_array(),
+                "draws":draws_schema(),
+                "shuffle":{"type":"boolean"},
                 "tags": string_array(),
                 "links": links_schema(),
                 "collection": string(),
@@ -310,7 +330,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "batch_save",
-            "Atomically save linked items. For edits send id and changed fields. For new items include kind and required creation fields from guide(topic='authoring').",
+            "Atomically save linked items. Patch with id and changed fields such as difficulty, tags, draws or shuffle. Supplied lists replace whole lists. For new items include kind and required creation fields from guide(topic='authoring').",
             json!({
                 "items": { "type": "array", "items": object() },
                 "collection": string()
@@ -704,6 +724,31 @@ mod tests {
             input("batch_delete")["properties"]["items"]["items"]["required"],
             json!(["id", "kind"])
         );
+    }
+
+    #[test]
+    fn mcp_advertises_question_and_assessment_patch_fields() {
+        let list = tools_for_actor(&Actor::authenticated("owner", Role::Author));
+        let fields = |name: &str| {
+            &list.iter().find(|t| t["name"] == name).unwrap()["inputSchema"]["properties"]
+        };
+        assert_eq!(fields("save_question")["difficulty"], difficulty_schema());
+        assert_eq!(fields("search")["difficulty"], difficulty_schema());
+        let assessment = fields("save_assessment");
+        assert_eq!(assessment["shuffle"]["type"], "boolean");
+        let rule = &assessment["draws"]["items"];
+        assert_eq!(rule["required"], json!(["count"]));
+        for key in [
+            "tags",
+            "difficulty",
+            "question_ids",
+            "target_id",
+            "dimension",
+            "objective_id",
+            "selection",
+        ] {
+            assert!(rule["properties"].get(key).is_some());
+        }
     }
 
     #[test]

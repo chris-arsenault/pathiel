@@ -2,6 +2,7 @@ import { type FormEvent } from "react";
 import { operation } from "./api";
 import { useAction } from "./hooks";
 import { Segmented } from "./components";
+import { DrawEditor } from "./DrawEditor";
 import { ContentPicker } from "./ContentPicker";
 import { EditorFooter, FieldGroup, IdentityFields, TextAreaField, TextField } from "./FormFields";
 import {
@@ -50,8 +51,8 @@ const TOPIC_KINDS = ["topic"];
 const BLANK_ASSESSMENT: AssessmentData = { type: "assessment", mode: "practice", questions: [] };
 
 function initialAssessment(doc: Document | undefined) {
-  const { mode, questions } = dataOf(doc, BLANK_ASSESSMENT);
-  return { ...baseFields(doc), mode, questions };
+  const { mode, questions, draws = [], shuffle = false } = dataOf(doc, BLANK_ASSESSMENT);
+  return { ...baseFields(doc), mode, questions, draws, shuffle };
 }
 
 export function AssessmentForm({ index, existing, onSaved }: EditorProps) {
@@ -68,6 +69,8 @@ export function AssessmentForm({ index, existing, onSaved }: EditorProps) {
       mode: d.mode,
       summary: d.summary,
       questions: d.questions,
+      draws: d.draws,
+      shuffle: d.shuffle,
     }),
     onSaved
   );
@@ -80,14 +83,29 @@ export function AssessmentForm({ index, existing, onSaved }: EditorProps) {
       </FieldGroup>
       <TextField label="Summary" value={d.summary} onChange={field("summary")} />
       <ContentPicker
-        label="Questions"
+        label="Fixed questions"
         options={index.options}
         kinds={QUESTION_KINDS}
         value={d.questions}
         onChange={field("questions")}
         multiple
-        placeholder="Add questions in the order they are asked"
+        placeholder="Always include these questions"
       />
+      <DrawEditor
+        studio={index}
+        collection={existing?.collection ?? identity.collection}
+        fixed={d.questions}
+        draws={d.draws}
+        onChange={field("draws")}
+      />
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={d.shuffle}
+          onChange={(e) => field("shuffle")(e.target.checked)}
+        />
+        Shuffle all questions on each attempt
+      </label>
       <IdentityFields identity={identity} index={index} />
       <EditorFooter
         label={submitLabel(existing, "Create assessment")}
