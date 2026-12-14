@@ -4,6 +4,8 @@
 
 - Authors can set learning outcomes and exclusions on a path. Learners see scope limits and optional sources under **Beyond this path**.
 - A topic opens with its next lesson and overview. Each study route section expands and collapses, and states its objectives with their concepts. Supporting material, lesson concepts and long connection lists open on request.
+- Knowledge opens as a tree of collections. A collection expands to its path's topics in study order, and a topic to its lessons, concepts, sources and assessments. Browsing and search cover every published item instead of the first 200.
+- A path shows its core route first. Branches and the sections of its description expand and collapse.
 
 ## v0.1.0 - 2026-12-13
 

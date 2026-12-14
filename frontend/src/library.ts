@@ -6,27 +6,70 @@ import type {
   AttemptQuestion,
   ContentKind,
   Dimension,
+  PathDetail,
   Summary,
   Understanding,
 } from "./types";
 
+/** The service answers `search` in pages of this size. A shorter page is the last one. */
+const SEARCH_PAGE = 200;
+
+/** Every published item a search matches, however many pages that takes. */
+export async function searchAll(args: Record<string, unknown> = {}): Promise<Summary[]> {
+  const found = new Map<string, Summary>();
+  let offset = 0;
+  for (;;) {
+    const page = await operation<Summary[]>("search", { ...args, offset });
+    const known = found.size;
+    for (const item of page) {
+      found.set(item.id, item);
+    }
+    offset += page.length;
+    // A short page is the last one. A page of nothing new means paging is not advancing.
+    if (page.length < SEARCH_PAGE || found.size === known) {
+      return [...found.values()];
+    }
+  }
+}
+
 /**
- * A cached index of the library (everything `search` returns), used to show titles
- * wherever the domain hands the UI a bare identifier.
+ * A cached index of the whole library, used to browse it and to show titles wherever the
+ * domain hands the UI a bare identifier.
  */
 let cache: Promise<Summary[]> | null = null;
+const paths = new Map<string, Promise<PathDetail>>();
 
-function loadLibrary(): Promise<Summary[]> {
-  cache ??= operation<Summary[]>("search", {}).catch((err: unknown) => {
+export function loadLibrary(): Promise<Summary[]> {
+  cache ??= searchAll().catch((err: unknown) => {
     cache = null;
     throw err;
   });
   return cache;
 }
 
+/** A path with its topics and what each topic lists, cached while the library index is. */
+export function loadPath(id: string): Promise<PathDetail> {
+  let found = paths.get(id);
+  if (!found) {
+    found = operation<PathDetail>("get_path", { id }).catch((err: unknown) => {
+      paths.delete(id);
+      throw err;
+    });
+    paths.set(id, found);
+  }
+  return found;
+}
+
 /** Drop the cached index; views that mount afterwards fetch a fresh one. */
 export function invalidateLibrary(): void {
   cache = null;
+  paths.clear();
+}
+
+/** Read the index anew, for a view that must show what was published since the last read. */
+export function refreshLibrary(): Promise<Summary[]> {
+  invalidateLibrary();
+  return loadLibrary();
 }
 
 export function humanizeId(id: string): string {
@@ -106,6 +149,17 @@ export function weakestState(states: UnderstandingState[]): UnderstandingState {
     (worst, s) => (STATE_RANK[s] < STATE_RANK[worst] ? s : worst),
     "none"
   );
+}
+
+export type TopicStatus = "studied" | "skipped" | "open";
+
+/** Where the reader stands with one topic of a path, from what they have recorded. */
+export function topicStatus(detail: PathDetail, id: string): TopicStatus {
+  const events = detail.activity.filter((a) => a.item_id === id).map((a) => a.event);
+  if (events.includes("completed")) {
+    return "studied";
+  }
+  return events.includes("skipped") ? "skipped" : "open";
 }
 
 export const DIFFICULTIES = [

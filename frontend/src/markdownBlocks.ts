@@ -136,6 +136,56 @@ export function parseRevealBlocks(markdown: string): MarkdownSegment[] {
   return state.segments;
 }
 
+export type ProseSections = { lead: string; sections: { title: string; content: string }[] };
+
+function headingTitle(line: string): string | null {
+  if (!line.startsWith("## ")) {
+    return null;
+  }
+  return (
+    line
+      .slice(3)
+      .replaceAll(/[*_`#]/g, "")
+      .trim() || null
+  );
+}
+
+/**
+ * Split prose at its second-level headings, ignoring any inside fenced code, so a long
+ * side text can show its headings and open one section at a time.
+ */
+export function splitSections(markdown: string): ProseSections {
+  const result: ProseSections = { lead: "", sections: [] };
+  let fence: { ch: string; len: number } | null = null;
+  let buf: string[] = [];
+  const flush = () => {
+    const content = buf.join("\n").trim();
+    const current = result.sections.at(-1);
+    if (current) {
+      current.content = content;
+    } else {
+      result.lead = content;
+    }
+    buf = [];
+  };
+  for (const line of markdown.split("\n")) {
+    const title = fence ? null : headingTitle(line);
+    if (title) {
+      flush();
+      result.sections.push({ title, content: "" });
+      continue;
+    }
+    if (fence) {
+      fence = isClosingFence(line, fence) ? null : fence;
+    } else {
+      fence = fenceInfo(line);
+    }
+    buf.push(line);
+  }
+  flush();
+  return result;
+}
+
 function optionalHeight(value: unknown): number | undefined {
   if (typeof value === "number" && value >= 120 && value <= 2400) {
     return Math.round(value);

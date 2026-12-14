@@ -213,14 +213,17 @@ export function Segmented<T extends string>({
 export function Fold({
   label,
   count,
+  open,
   children,
 }: {
   label: ReactNode;
   count?: number;
+  /** Start open, for a list short enough to read at a glance. */
+  open?: boolean;
   children: ReactNode;
 }) {
   return (
-    <details className="fold">
+    <details className="fold" open={open}>
       <summary>
         <ChevronRight size={14} aria-hidden="true" />
         <span>{label}</span>

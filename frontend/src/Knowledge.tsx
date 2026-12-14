@@ -1,26 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigationType, useSearchParams } from "react-router-dom";
 import { Search, X } from "lucide-react";
-import { itemHref, operation, pathHref } from "./api";
+import { itemHref, pathHref } from "./api";
 import { useLoad, useParamSetter } from "./hooks";
 import { Empty, ErrorMessage, KindIcon, Loading, PageHeader, Tag } from "./components";
 import { useCrumbs } from "./crumbs";
-import { KIND_PLURAL, kindLabel } from "./library";
+import { KIND_PLURAL, kindLabel, loadLibrary, refreshLibrary, searchAll } from "./library";
+import { LibraryTree } from "./LibraryTree";
+import { KIND_ORDER } from "./libraryTree";
 import { useSession } from "./sessionContext";
 import type { ContentKind, Summary } from "./types";
-
-const KIND_ORDER: ContentKind[] = [
-  "topic",
-  "lesson",
-  "concept",
-  "worked_example",
-  "article",
-  "term",
-  "widget",
-  "resource",
-  "assessment",
-  "path",
-];
 
 function setParam(params: URLSearchParams, key: string, value: string): URLSearchParams {
   const next = new URLSearchParams(params);
@@ -180,6 +169,32 @@ function Results({ items, ranked, empty }: { items: Summary[]; ranked: boolean; 
   );
 }
 
+function Listing({
+  loading,
+  tree,
+  all,
+  shown,
+  kind,
+  ranked,
+  empty,
+}: {
+  loading: boolean;
+  tree: boolean;
+  all: Summary[];
+  shown: Summary[];
+  kind: string;
+  ranked: boolean;
+  empty: string;
+}) {
+  if (loading) {
+    return <Loading label="Searching" />;
+  }
+  if (tree) {
+    return <LibraryTree items={all} kind={kind as ContentKind | ""} />;
+  }
+  return <Results items={shown} ranked={ranked} empty={empty} />;
+}
+
 function countByKind(items: Summary[]): Map<string, number> {
   const m = new Map<string, number>();
   items.forEach((i) => m.set(i.kind, (m.get(i.kind) ?? 0) + 1));
@@ -196,10 +211,18 @@ export function KnowledgePage() {
   const setKind = useParamSetter("kind");
   const setTag = useParamSetter("tag");
   const clearTag = useCallback(() => setTag(""), [setTag]);
-  const state = useLoad(
-    () => operation<Summary[]>("search", { query: committed, tag: tag || null }),
-    `search:${committed}:${tag}`
-  );
+  // Without a query the page browses the whole index; with one it lists what matches.
+  const browsing = !committed && !tag;
+  // Opening the page reads the index anew. Coming back to it keeps the index, and the tree, as left.
+  const arriving = useRef(useNavigationType() !== "POP");
+  const state = useLoad(() => {
+    if (!browsing) {
+      return searchAll({ query: committed, tag: tag || null });
+    }
+    const fresh = arriving.current;
+    arriving.current = false;
+    return fresh ? refreshLibrary() : loadLibrary();
+  }, `search:${committed}:${tag}`);
   const all = useMemo(() => state.data ?? [], [state.data]);
   const counts = useMemo(() => countByKind(all), [all]);
   const shown = kind ? all.filter((i) => i.kind === kind) : all;
@@ -219,15 +242,15 @@ export function KnowledgePage() {
       <Facets counts={counts} total={all.length} kind={kind} onKind={setKind} />
       <TagFilter tag={tag} onClear={clearTag} />
       <ErrorMessage error={state.error} />
-      {state.loading ? (
-        <Loading label="Searching" />
-      ) : (
-        <Results
-          items={shown}
-          ranked={Boolean(committed)}
-          empty={emptyText(committed, tag, kind, session.canAuthor)}
-        />
-      )}
+      <Listing
+        loading={state.loading}
+        tree={browsing && all.length > 0}
+        all={all}
+        shown={shown}
+        kind={kind}
+        ranked={Boolean(committed)}
+        empty={emptyText(committed, tag, kind, session.canAuthor)}
+      />
     </div>
   );
 }

@@ -1,29 +1,30 @@
 import { PathChecks } from "./InstructionRoute";
 import { GuidanceLinks } from "./GuidanceLinks";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowRight, Check, GitBranch, SkipForward } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { itemHref, operation, pathHref } from "./api";
 import { useLoad } from "./hooks";
 import {
   Empty,
   ErrorMessage,
+  Fold,
   Glyph,
   KindIcon,
   Loading,
   PageHeader,
   Section,
-  Segmented,
 } from "./components";
 import { useCrumbs } from "./crumbs";
-import { depthLabel, weakestState, type UnderstandingState } from "./library";
+import { topicStatus } from "./library";
+import { splitSections } from "./markdownBlocks";
 import { Markdown } from "./MarkdownView";
 import { Menu } from "./Menu";
 import { BeyondPath, LearningOutcomes } from "./PathScope";
-import { PathGraph } from "./PathGraph";
+import { PathRoute, StopMarker } from "./PathRoute";
 import { ProgressMeter, RouteStrip, type StripCell } from "./Progress";
 import { useSession } from "./sessionContext";
-import type { Branch, OrientData, PathDetail, Summary } from "./types";
+import type { OrientData, PathDetail, Summary } from "./types";
 
 export function PathsPage() {
   useCrumbs();
@@ -87,121 +88,6 @@ export function PathsPage() {
   );
 }
 
-type TopicStatus = StripCell["status"];
-
-function topicStatus(detail: PathDetail, id: string): TopicStatus {
-  const events = detail.activity.filter((a) => a.item_id === id).map((a) => a.event);
-  if (events.includes("completed")) {
-    return "studied";
-  }
-  return events.includes("skipped") ? "skipped" : "open";
-}
-
-function topicState(detail: PathDetail, id: string): UnderstandingState {
-  return weakestState(
-    (detail.understanding ?? []).filter((u) => u.target_id === id).map((u) => u.state)
-  );
-}
-
-const STATUS_LABEL: Record<TopicStatus, string> = {
-  studied: "Studied",
-  skipped: "Skipped",
-  open: "Not started",
-};
-
-function StopMarker({ status }: { status: TopicStatus }) {
-  return (
-    <span className={`stop-marker stop-${status}`} role="img" aria-label={STATUS_LABEL[status]}>
-      {status === "studied" && <Check size={11} strokeWidth={3} />}
-      {status === "skipped" && <SkipForward size={10} strokeWidth={2.5} />}
-    </span>
-  );
-}
-
-function Stop({ id, detail, next }: { id: string; detail: PathDetail; next: string | undefined }) {
-  const topic = detail.topics.find((t) => t.id === id);
-  const status = topicStatus(detail, id);
-  const state = topicState(detail, id);
-  return (
-    <li className={`stop stop-${status} ${id === next ? "is-next" : ""}`}>
-      <StopMarker status={status} />
-      <div className="stop-body">
-        <Link
-          className="stop-title"
-          to={`${itemHref(id)}?path=${encodeURIComponent(detail.document.id)}`}
-        >
-          {topic?.title ?? id}
-        </Link>
-        {topic?.summary && <span className="stop-summary">{topic.summary}</span>}
-      </div>
-      <div className="stop-meta">
-        {id === next && <span className="next-label">Up next</span>}
-        {state !== "none" && <Glyph state={state} />}
-        {topic?.data.depth && <span className="depth">{depthLabel(topic.data.depth)}</span>}
-      </div>
-    </li>
-  );
-}
-
-function BranchBlock({
-  branch,
-  detail,
-  personal,
-  next,
-}: {
-  branch: Branch;
-  detail: PathDetail;
-  personal: boolean;
-  next: string | undefined;
-}) {
-  const title = (id?: string | null) => detail.topics.find((t) => t.id === id)?.title ?? id;
-  return (
-    <li className={`branch ${personal ? "personal" : ""}`}>
-      <div className="branch-head">
-        <GitBranch size={15} aria-hidden="true" />
-        <span className="branch-title">{branch.title}</span>
-        {personal && <span className="personal-label">Your branch</span>}
-        {branch.rejoin_topic && (
-          <span className="branch-rejoin">rejoins at {title(branch.rejoin_topic)}</span>
-        )}
-      </div>
-      {branch.description && <p className="branch-desc">{branch.description}</p>}
-      {personal && branch.compatible === false && (
-        <p className="branch-warning">
-          The path changed since you added this branch; check its anchors.
-        </p>
-      )}
-      <ol className="route nested">
-        {branch.topics.map((id) => (
-          <Stop key={id} id={id} detail={detail} next={next} />
-        ))}
-      </ol>
-    </li>
-  );
-}
-
-function RouteOutline({ detail, next }: { detail: PathDetail; next: string | undefined }) {
-  const primary = detail.document.data.primary;
-  const all = [
-    ...detail.document.data.branches.map((b) => ({ b, personal: false })),
-    ...detail.personal_branches.map((b) => ({ b, personal: true })),
-  ];
-  const anchored = (id: string) => all.filter(({ b }) => b.from_topic === id);
-  const floating = all.filter(({ b }) => !b.from_topic || !primary.includes(b.from_topic));
-  const branch = ({ b, personal }: (typeof all)[number]) => (
-    <BranchBlock key={b.id} branch={b} detail={detail} personal={personal} next={next} />
-  );
-  return (
-    <ol className="route">
-      {primary.map((id) => [
-        <Stop key={id} id={id} detail={detail} next={next} />,
-        ...anchored(id).map(branch),
-      ])}
-      {floating.map(branch)}
-    </ol>
-  );
-}
-
 function routeCells(detail: PathDetail): StripCell[] {
   const ids = [
     ...detail.document.data.primary,
@@ -251,19 +137,28 @@ function PathActions({
   );
 }
 
-const PATH_VIEWS = [
-  { value: "route" as const, label: "Outline" },
-  { value: "map" as const, label: "Map" },
-];
+/**
+ * A path's own text, beside its route. Its sections fold under their headings, because they
+ * tend to walk the same topics the route already shows.
+ */
+export function PathAbout({ body }: { body: string }) {
+  const { lead, sections } = useMemo(() => splitSections(body), [body]);
+  return (
+    <Section title="About this path" className="about">
+      {lead && <Markdown>{lead}</Markdown>}
+      {sections.map((s, i) => (
+        <Fold key={`${i}:${s.title}`} label={s.title} open={i === 0 && !lead}>
+          <Markdown>{s.content}</Markdown>
+        </Fold>
+      ))}
+    </Section>
+  );
+}
 
 function PathAside({ body, anonymous }: { body: string; anonymous: boolean }) {
   return (
     <aside className="column-side">
-      {body && (
-        <Section title="About this path">
-          <Markdown>{body}</Markdown>
-        </Section>
-      )}
+      {body && <PathAbout body={body} />}
       {!anonymous && (
         <Section title="Legend">
           <ul className="legend">
@@ -290,7 +185,6 @@ export function PathPage() {
     () => operation<PathDetail>("get_path", { id }),
     `path:${id}:${session.role}`
   );
-  const [view, setView] = useState<"route" | "map">("route");
   useCrumbs(
     { label: "Learning paths", to: "/paths" },
     state.data && { label: state.data.document.title }
@@ -339,18 +233,7 @@ export function PathPage() {
       <div className="columns">
         <div className="column-main">
           <LearningOutcomes path={path.data} />
-          <Section
-            title="Route"
-            actions={
-              <Segmented label="Path view" value={view} onChange={setView} options={PATH_VIEWS} />
-            }
-          >
-            {view === "route" ? (
-              <RouteOutline detail={detail} next={next} />
-            ) : (
-              <PathGraph detail={detail} />
-            )}
-          </Section>
+          <PathRoute detail={detail} next={next} />
           {path.data.assessments && <PathChecks ids={path.data.assessments} />}
           <BeyondPath detail={detail} />
           <GuidanceLinks links={detail.guidance_backlinks} />

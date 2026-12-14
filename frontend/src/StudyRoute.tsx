@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { KindIcon } from "./components";
+import { useFolds, useToggled, type Toggle } from "./folds";
 import { useSession } from "./sessionContext";
 import {
   guided,
@@ -20,7 +21,7 @@ function counted(n: number, one: string) {
   return n + " " + one + (n === 1 ? "" : "s");
 }
 
-type SectionProps = RouteProps & { open: boolean; onToggle: (id: string, open: boolean) => void };
+type SectionProps = RouteProps & { open: boolean; onToggle: Toggle };
 
 function StudySection({ topic, section, data, open, onToggle }: SectionProps) {
   const all = section.materials.map((material) => ({ material, topic, section }));
@@ -38,10 +39,7 @@ function StudySection({ topic, section, data, open, onToggle }: SectionProps) {
       document.getElementById(id)?.scrollIntoView();
     }
   }, [location, id]);
-  const toggled = useCallback(
-    (e: SyntheticEvent<HTMLDetailsElement>) => onToggle(section.id, e.currentTarget.open),
-    [onToggle, section.id]
-  );
+  const toggled = useToggled(section.id, onToggle);
   const background = all.filter((p) => p.material.role === "prerequisite");
   const sequence = all.filter((p) => guided(p) && p.material.required);
   const supporting = all.filter((p) => !sequence.includes(p) && !background.includes(p));
@@ -105,56 +103,29 @@ export function NextLesson({ topic, data }: { topic: Owner; data: Instruction })
   );
 }
 
-/** Sections a reader opened or closed stay that way when they come back from a lesson. */
-const reopened = new Map<string, string[]>();
-
 function hashSection(hash: string) {
   return hash.startsWith("#section-") ? hash.slice("#section-".length) : null;
 }
 
-/** The section the reader was sent to, else what they left open, else the first unfinished one. */
-function sectionsToOpen(topic: Owner, data: Instruction, hash: string) {
-  const target = hashSection(hash);
-  const kept = reopened.get(topic.id);
-  if (kept) {
-    return target && !kept.includes(target) ? [...kept, target] : kept;
-  }
+/** The first section with a required item still to study, else the first section. */
+function unfinished(topic: Owner, data: Instruction) {
   const done = new Set(data.activity.filter((a) => a.event === "completed").map((a) => a.item_id));
   const next = topic.sections.find((s) =>
     s.materials.some((m) => m.required && !done.has(m.item_id))
   );
-  return [target ?? (next ?? topic.sections[0]).id];
+  return (next ?? topic.sections[0]).id;
 }
 
 export function StudyRoute({ topic, data }: { topic: Owner; data: Instruction }) {
-  const { hash } = useLocation();
-  const [open, setOpen] = useState(() => sectionsToOpen(topic, data, hash));
-  const [seenHash, setSeenHash] = useState(hash);
-  if (hash !== seenHash) {
-    setSeenHash(hash);
-    const target = hashSection(hash);
-    if (target && !open.includes(target)) {
-      setOpen([...open, target]);
-    }
-  }
+  const target = hashSection(useLocation().hash);
+  // A link to a section opens that section; otherwise an untouched route opens where study resumes.
+  const { open, toggle, choose } = useFolds(
+    `topic:${topic.id}`,
+    () => [target ?? unfinished(topic, data)],
+    target
+  );
   const ids = topic.sections.map((s) => s.id);
   const allOpen = ids.every((id) => open.includes(id));
-  // Only a choice the reader made is kept. An untouched route goes on following their progress.
-  const choose = useCallback(
-    (next: string[]) => {
-      reopened.set(topic.id, next);
-      setOpen(next);
-    },
-    [topic.id]
-  );
-  const toggle = useCallback(
-    (id: string, isOpen: boolean) => {
-      if (open.includes(id) !== isOpen) {
-        choose(isOpen ? [...open, id] : open.filter((s) => s !== id));
-      }
-    },
-    [open, choose]
-  );
   const toggleAll = useCallback(() => choose(allOpen ? [] : ids), [allOpen, ids, choose]);
   return (
     <div className="doc-section study-route">
