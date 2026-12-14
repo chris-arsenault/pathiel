@@ -41,7 +41,9 @@ export function buildWidgetSrcdoc({
 }): string {
   const safeOrigin = normalizeOrigin(origin);
   const safeRuntime = /^[a-z0-9_-]+$/i.test(runtime) ? runtime : "v1";
-  const base = `${safeOrigin}/widget-runtime/${safeRuntime}`;
+  const builtRuntime = safeRuntime === "v1" ? import.meta.env.WIDGET_RUNTIME_BASE : undefined;
+  const path = builtRuntime ?? `/widget-runtime/${safeRuntime}`;
+  const base = safeOrigin + path;
   const cssHref = escapeAttr(`${base}/runtime.css`);
   const jsHref = escapeAttr(`${base}/runtime.js`);
   const csp = escapeAttr(buildWidgetCsp(safeOrigin));
@@ -58,7 +60,8 @@ export function buildWidgetSrcdoc({
     "</head>",
     "<body>",
     '<div id="widget-root"></div>',
-    `<script type="module" src="${jsHref}"></script>`,
+    // The opaque frame loads a classic standalone script. Authored modules still run from blobs.
+    `<script defer src="${jsHref}"></script>`,
     "</body>",
     "</html>",
   ].join("");

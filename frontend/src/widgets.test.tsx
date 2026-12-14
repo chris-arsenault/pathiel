@@ -138,9 +138,10 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
-describe("sandbox CSP, loader allowlist, protocol, and loop budget", () => {
+describe("widget sandbox document", () => {
   it("builds a strict opaque-origin CSP blocking network, forms, and inline scripts", () => {
     const csp = buildWidgetCsp("https://pathiel.ahara.io");
     expect(csp).toContain("default-src 'none'");
@@ -161,6 +162,20 @@ describe("sandbox CSP, loader allowlist, protocol, and loop budget", () => {
     expect(srcdoc).toContain("https://pathiel.ahara.io/widget-runtime/v1/runtime.css");
   });
 
+  it("loads the production shell as classic static assets without requiring CORS in the opaque frame", () => {
+    vi.stubEnv("WIDGET_RUNTIME_BASE", "/assets/widget-runtime/v1/abc123");
+    const srcdoc = buildWidgetSrcdoc({
+      token: "tok-123",
+      runtime: "v1",
+      origin: "https://pathiel.ahara.io",
+    });
+    const base = "https://pathiel.ahara.io/assets/widget-runtime/v1/abc123";
+    expect(srcdoc).toContain(`<script defer src="${base}/runtime.js"></script>`);
+    expect(srcdoc).toContain(`<link rel="stylesheet" href="${base}/runtime.css">`);
+  });
+});
+
+describe("loader allowlist, protocol, and loop budget", () => {
   it("rewrites only allowlisted v1 imports and fails closed on disallowed modules", () => {
     const source = [
       'import { useState } from "react";',

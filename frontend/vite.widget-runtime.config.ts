@@ -3,8 +3,8 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 /**
- * Builds the pinned v1 Sandbox Runtime Shell into dist/widget-runtime/v1/
- * without touching the main SPA's single assets/index-* entry required by the OG server Lambda.
+ * The dev server reads the standalone files from dist/widget-runtime/v1/.
+ * The production build emits the same files under a hashed /assets/ URL.
  */
 export default defineConfig({
   plugins: [react()],
@@ -19,7 +19,8 @@ export default defineConfig({
     assetsInlineLimit: 0,
     lib: {
       entry: resolve(import.meta.dirname, "src/widgetRuntime/entry.tsx"),
-      formats: ["es"],
+      formats: ["iife"],
+      name: "PathielWidgetRuntime",
       fileName: () => "runtime.js",
     },
     rollupOptions: {
