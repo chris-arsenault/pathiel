@@ -93,20 +93,27 @@ fn source_schema() -> Value {
     )
 }
 
-fn links_schema() -> Value {
-    json!({
-        "type": "array",
-        "items": schema(
-            json!({
-                "target_id": string(),
-                "relation": {
-                    "type": "string",
-                    "enum": ["prerequisite", "related", "extension", "reference", "progression"]
-                }
-            }),
-            &["target_id", "relation"],
-        )
-    })
+fn links_schema(source: &str) -> Value {
+    let mut relations = vec![
+        "prerequisite",
+        "related",
+        "extension",
+        "reference",
+        "progression",
+    ];
+    match source {
+        "knowledge" => relations.extend(["teaches", "demonstrates", "part_of"]),
+        "resource" => relations.push("covers"),
+        _ => {}
+    }
+    let mut fields = json!({"target_id":string(),"relation":{"type":"string","enum":relations}});
+    if source == "resource" {
+        fields["locator"] = json!({"type":"string","description":"Chapter, section, pages or timestamp. Required for covers unless start_seconds is given."});
+        fields["explanation"] = string();
+        fields["start_seconds"] = json!({"type":"integer","minimum":0});
+        fields["end_seconds"] = json!({"type":"integer","minimum":1});
+    }
+    json!({"type":"array","items":schema(fields,&["target_id","relation"])})
 }
 
 fn note_entry_array_schema() -> Value {
@@ -179,7 +186,7 @@ fn orientation_and_reading_tools() -> Vec<Value> {
         ),
         tool(
             "get_instruction",
-            "Resolve item IDs to current instructional sections, materials, assessment scopes and personal study and evidence. For question targets match item_id to the topic and objective_id within its sections.",
+            "Resolve item IDs to concept_links in both directions, practice assessment IDs, current instructional sections, materials, assessment scopes and personal study and evidence. For question targets match item_id to the topic and objective_id within its sections.",
             json!({"item_ids": string_array()}),
             &["item_ids"],
             true,
@@ -253,7 +260,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_knowledge",
-            "Read guide for north_star and the item kind (lesson, concept, term, article or worked_example) first. Create with id, kind and title. Lessons accept optional assessments to launch before or after reading. To edit existing knowledge, send id and only changed fields.",
+            "Read guide for north_star and the item kind (lesson, concept, term, article or worked_example) first. Create with id, kind and title. Use links to concepts with teaches for lessons, demonstrates for worked examples, part_of for constituent concepts and prerequisite for assumed knowledge. Lessons accept assessments. To edit existing knowledge, send id and only changed fields.",
             json!({
                 "id": string(),
                 "kind": { "type": "string", "enum": ["lesson", "concept", "term", "article", "worked_example"] },
@@ -263,7 +270,7 @@ fn authoring_tools() -> Vec<Value> {
                 "tags": string_array(),
                 "aliases": string_array(),
                 "assessments": string_array(),
-                "links": links_schema(),
+                "links": links_schema("knowledge"),
                 "collection": string(),
                 "expected_revision": revision
             }),
@@ -284,7 +291,7 @@ fn authoring_tools() -> Vec<Value> {
                 "default_props": { "type": ["object", "null"] },
                 "fallback": string(),
                 "tags": string_array(),
-                "links": links_schema(),
+                "links": links_schema(""),
                 "collection": string(),
                 "expected_revision": revision
             }),
@@ -303,7 +310,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_resource",
-            "Read guide for north_star and resource first. Create an external resource with id, title, url and resource_type. To edit, send id and changed fields.",
+            "Read guide for north_star and resource first. Create an external resource with id, title, url and resource_type. For each covers link to a concept supply locator or start_seconds and optional end_seconds and explanation. To edit, send id and changed fields.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -314,7 +321,7 @@ fn authoring_tools() -> Vec<Value> {
                 "summary": string(),
                 "body": string(),
                 "tags": string_array(),
-                "links": links_schema(),
+                "links": links_schema("resource"),
                 "collection": string(),
                 "expected_revision": revision
             }),
@@ -330,7 +337,7 @@ fn authoring_tools() -> Vec<Value> {
                 "summary": string(),
                 "body": string(),
                 "depth": string(),
-                "objectives": { "type": "array", "items": schema(json!({ "id": string(), "text": string() }), &["id", "text"]) },
+                "objectives": { "type": "array", "items": schema(json!({ "id": string(), "text": string(), "concept_ids":string_array() }), &["id", "text"]) },
                 "sections": sections_schema(),
                 "materials": string_array(),
                 "resources": {
@@ -350,7 +357,7 @@ fn authoring_tools() -> Vec<Value> {
                 "assessments": string_array(),
                 "prerequisites": string_array(),
                 "tags": string_array(),
-                "links": links_schema(),
+                "links": links_schema(""),
                 "collection": string(),
                 "expected_revision": revision
             }),
@@ -379,7 +386,7 @@ fn authoring_tools() -> Vec<Value> {
                     "pointers": { "type": "array", "items": string(), "description": "Optional resource IDs for further reading." }
                 }), &["id", "title", "reason"]) },
                 "tags": string_array(),
-                "links": links_schema(),
+                "links": links_schema(""),
                 "collection": string(),
                 "expected_revision": revision
             }),
@@ -434,7 +441,7 @@ fn authoring_tools() -> Vec<Value> {
                     )
                 },
                 "tags": string_array(),
-                "links": links_schema(),
+                "links": links_schema(""),
                 "collection": string(),
                 "expected_revision": revision
             }),
@@ -454,7 +461,7 @@ fn authoring_tools() -> Vec<Value> {
                 "draws":draws_schema(),
                 "shuffle":{"type":"boolean"},
                 "tags": string_array(),
-                "links": links_schema(),
+                "links": links_schema(""),
                 "collection": string(),
                 "expected_revision": revision
             }),
@@ -908,13 +915,34 @@ mod tests {
     }
 
     #[test]
-    fn mcp_advertises_question_and_assessment_patch_fields() {
+    fn mcp_advertises_concept_and_instructional_patch_fields() {
         let list = tools_for_actor(&Actor::authenticated("owner", Role::Author));
         let fields = |name: &str| {
             &list.iter().find(|t| t["name"] == name).unwrap()["inputSchema"]["properties"]
         };
         assert_eq!(fields("save_path")["assessments"], string_array());
+        assert_eq!(
+            fields("save_topic")["objectives"]["items"]["properties"]["concept_ids"],
+            string_array()
+        );
+        assert_eq!(
+            fields("save_resource")["links"]["items"]["properties"]["start_seconds"]["minimum"],
+            0
+        );
         assert_eq!(fields("save_topic")["sections"], sections_schema());
+        let relations =
+            &fields("save_knowledge")["links"]["items"]["properties"]["relation"]["enum"];
+        for role in ["teaches", "demonstrates", "part_of"] {
+            assert!(relations.as_array().unwrap().contains(&json!(role)));
+        }
+    }
+
+    #[test]
+    fn mcp_advertises_question_and_assessment_patch_fields() {
+        let list = tools_for_actor(&Actor::authenticated("owner", Role::Author));
+        let fields = |name: &str| {
+            &list.iter().find(|t| t["name"] == name).unwrap()["inputSchema"]["properties"]
+        };
         assert_eq!(fields("save_question")["difficulty"], difficulty_schema());
         assert_eq!(fields("search")["difficulty"], difficulty_schema());
         let assessment = fields("save_assessment");

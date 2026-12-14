@@ -2908,3 +2908,23 @@ h2.editor-title:only-child,
     flex: 1 1 150px;
   }
 }
+
+.concept-hub {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--rule-strong);
+  overflow-wrap: anywhere;
+}
+.concept-hub > * {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.concept-hub .sources > li {
+  flex-wrap: wrap;
+  border-bottom: none;
+}
+.concept-hub .route-links strong {
+  color: var(--text);
+  min-width: 130px;
+  font-weight: 500;
+}

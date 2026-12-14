@@ -49,9 +49,11 @@ fn format_attempt_question(attempt: &Value, row: &sqlx::postgres::PgRow) -> Resu
         && let Content::Question {
             answer,
             explanation,
+            targets,
             ..
         } = doc.data
     {
+        item["question"]["data"]["targets"] = json!(targets);
         item["answer_key"] = serde_json::to_value(answer)?;
         item["explanation"] = json!(explanation);
     }
@@ -559,6 +561,7 @@ impl Store {
         let Content::Question {
             answer: key,
             explanation,
+            targets,
             ..
         } = doc.data
         else {
@@ -581,6 +584,7 @@ impl Store {
             "revision": rev,
             "answer": answer,
             "evaluation": evaluation,
+            "targets": targets,
             "answer_key": serde_json::to_value(key)?,
             "explanation": explanation
         }))

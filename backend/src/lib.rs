@@ -2,6 +2,7 @@ pub mod application;
 pub mod assessment;
 pub mod auth;
 mod composition;
+mod concepts;
 pub mod content;
 pub mod db;
 mod deletion;

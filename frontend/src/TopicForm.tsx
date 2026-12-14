@@ -1,3 +1,4 @@
+import { CONCEPT_KINDS } from "./concepts";
 import { SectionsEditor } from "./SectionsEditor";
 import { useMemo } from "react";
 import { Plus, X } from "lucide-react";
@@ -19,6 +20,7 @@ import { keepLinks, linkTargets, splitList } from "./authoringIndex";
 import { type EditorProps } from "./DomainForms";
 import type { Document, Objective, ResourceUse, TopicData } from "./types";
 
+const NO_CONCEPTS: string[] = [];
 const DEPTHS = ["diagnostic", "core", "specialization", "practice"];
 const MATERIAL_KINDS = ["lesson", "concept", "term", "article", "worked_example"];
 const ASSESSMENT_KINDS = ["assessment"];
@@ -49,34 +51,47 @@ function fromClock(text: string): number | null {
 }
 
 function ObjectivesEditor({
+  options,
   value,
   onChange,
 }: {
+  options: EditorProps["index"]["options"];
   value: Objective[];
   onChange: (v: Objective[]) => void;
 }) {
-  const update = (i: number, text: string) =>
-    onChange(value.map((o, j) => (j === i ? { ...o, text } : o)));
+  const update = (i: number, patch: Partial<Objective>) =>
+    onChange(value.map((o, j) => (j === i ? { ...o, ...patch } : o)));
+  const align = (i: number) => (ids: string[]) => update(i, { concept_ids: ids });
   return (
     <fieldset className="field list-editor">
       <legend className="field-label">Objectives</legend>
       {value.map((o, i) => (
-        <div key={o.id || `new-${i}`} className="list-editor-row">
-          <span className="chip-index">{i + 1}</span>
-          <input
-            aria-label={`Objective ${i + 1}`}
-            value={o.text}
-            placeholder="What the learner can do"
-            onChange={(e) => update(i, e.target.value)}
+        <div key={o.id} className="source-editor">
+          <div className="list-editor-row">
+            <span className="chip-index">{i + 1}</span>
+            <input
+              aria-label={`Objective ${i + 1}`}
+              value={o.text}
+              placeholder="What the learner can do"
+              onChange={(e) => update(i, { text: e.target.value })}
+            />
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={`Remove objective ${i + 1}`}
+              onClick={() => onChange(value.filter((_, j) => j !== i))}
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <ContentPicker
+            label="Objective concepts"
+            value={o.concept_ids ?? NO_CONCEPTS}
+            kinds={CONCEPT_KINDS}
+            multiple
+            options={options}
+            onChange={align(i)}
           />
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={`Remove objective ${i + 1}`}
-            onClick={() => onChange(value.filter((_, j) => j !== i))}
-          >
-            <X size={14} />
-          </button>
         </div>
       ))}
       <button
@@ -295,7 +310,7 @@ export function TopicForm({ index, existing, onSaved }: EditorProps) {
           onChange={field("depth")}
         />
       </div>
-      <ObjectivesEditor value={d.objectives} onChange={field("objectives")} />
+      <ObjectivesEditor options={others} value={d.objectives} onChange={field("objectives")} />
       <TextAreaField
         label="Introduction"
         rows={8}

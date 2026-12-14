@@ -1,3 +1,4 @@
+import { conceptRole, CONCEPT_KINDS } from "./concepts";
 import { OutcomesEditor, ExclusionsEditor } from "./PathScopeEditor";
 import { ContentPicker } from "./ContentPicker";
 import { EditorFooter, IdentityFields, SelectField, TextAreaField, TextField } from "./FormFields";
@@ -10,7 +11,6 @@ import {
   useDraft,
   useEditorSave,
   useIdentity,
-  optionsWith,
   type Identity,
   type Saved,
 } from "./formState";
@@ -21,7 +21,7 @@ import {
   type IndexEntry,
   type StudioIndex,
 } from "./authoringIndex";
-import type { Document, PathData, ResourceData } from "./types";
+import type { Document, PathData } from "./types";
 
 export type EditorProps = {
   index: StudioIndex;
@@ -37,6 +37,11 @@ const KNOWLEDGE_KINDS = [
   { value: "term", label: "Term (short definition)" },
 ] as const;
 type KnowledgeKind = (typeof KNOWLEDGE_KINDS)[number]["value"];
+const CONCEPT_LABELS: Record<string, string> = {
+  teaches: "Concepts taught",
+  part_of: "Part of",
+  demonstrates: "Concepts demonstrated",
+};
 const TOPIC_KINDS = ["topic"];
 const ASSESSMENT_KINDS = ["assessment"];
 const READING_KINDS = ["topic", "lesson", "concept", "term", "article", "worked_example"];
@@ -96,6 +101,7 @@ function initialKnowledge(doc: Document | undefined, initialKind?: string) {
     kind: resolveKnowledgeKind(doc, initialKind),
     ...knowledgeTypeExtras(doc),
     prereqs: linkTargets(doc?.links, "prerequisite"),
+    concepts: linkTargets(doc?.links, conceptRole(doc?.data.type)),
     related: linkTargets(doc?.links, "related"),
     rationale: "",
   };
@@ -137,18 +143,14 @@ function KnowledgeKindExtras({
   return null;
 }
 
-export function KnowledgeForm({
-  index,
-  existing,
-  onSaved,
-  initialKind,
-}: EditorProps & { initialKind?: string }) {
+function useKnowledgeSave(
+  d: ReturnType<typeof initialKnowledge>,
+  identity: Identity,
+  existing: IndexEntry | null,
+  onSaved: EditorProps["onSaved"]
+) {
   const doc = existing?.document;
-  const { draft: d, field } = useDraft(() => initialKnowledge(doc, initialKind));
-  const identity = useIdentity(index, existing, d.title);
-  const others = index.options.filter((o) => o.id !== identity.id);
-
-  const save = useEditorSave(
+  return useEditorSave(
     "save_knowledge",
     () => ({
       ...envelope(identity, existing),
@@ -160,7 +162,10 @@ export function KnowledgeForm({
       aliases: d.kind === "term" ? splitList(d.aliases) : [],
       ...(d.kind === "lesson" ? { assessments: d.assessments } : {}),
       links: [
-        ...keepLinks(doc?.links, ["prerequisite", "related"]),
+        ...keepLinks(doc?.links, ["prerequisite", "related", "teaches", "part_of", "demonstrates"]),
+        ...(conceptRole(d.kind)
+          ? d.concepts.map((target_id) => ({ target_id, relation: conceptRole(d.kind) }))
+          : []),
         ...d.prereqs.map((target_id) => ({ target_id, relation: "prerequisite" })),
         ...d.related.map((target_id) => ({ target_id, relation: "related" })),
       ],
@@ -168,6 +173,20 @@ export function KnowledgeForm({
     }),
     onSaved
   );
+}
+
+export function KnowledgeForm({
+  index,
+  existing,
+  onSaved,
+  initialKind,
+}: EditorProps & { initialKind?: string }) {
+  const doc = existing?.document;
+  const { draft: d, field } = useDraft(() => initialKnowledge(doc, initialKind));
+  const identity = useIdentity(index, existing, d.title);
+  const others = index.options.filter((o) => o.id !== identity.id);
+
+  const save = useKnowledgeSave(d, identity, existing, onSaved);
 
   return (
     <form className="editor" onSubmit={save.submit}>
@@ -195,6 +214,16 @@ export function KnowledgeForm({
         onAliases={field("aliases")}
         onAssessments={field("assessments")}
       />
+      {conceptRole(d.kind) && (
+        <ContentPicker
+          label={CONCEPT_LABELS[conceptRole(d.kind)]}
+          kinds={CONCEPT_KINDS}
+          value={d.concepts}
+          options={others}
+          onChange={field("concepts")}
+          multiple
+        />
+      )}
       <LinkPickers
         options={others}
         prereqs={d.prereqs}
@@ -215,96 +244,7 @@ export function KnowledgeForm({
   );
 }
 
-const SOURCE_TYPES = [
-  "paper",
-  "book",
-  "course",
-  "lecture",
-  "video",
-  "article",
-  "repository",
-  "dataset",
-];
-
-const BLANK_RESOURCE: ResourceData = {
-  type: "resource",
-  url: "",
-  resource_type: "paper",
-  authors: [],
-};
-
-function initialResource(doc: Document | undefined) {
-  const data = dataOf(doc, BLANK_RESOURCE);
-  return {
-    ...baseFields(doc),
-    url: data.url,
-    type: data.resource_type,
-    authors: data.authors.join(", "),
-    publication: data.publication ?? "",
-  };
-}
-
-export function ResourceForm({ index, existing, onSaved }: EditorProps) {
-  const doc = existing?.document;
-  const { draft: d, field } = useDraft(() => initialResource(doc));
-  const identity = useIdentity(index, existing, d.title);
-
-  const save = useEditorSave(
-    "save_resource",
-    () => ({
-      ...envelope(identity, existing),
-      ...carried(doc),
-      title: d.title.trim(),
-      url: d.url.trim(),
-      resource_type: d.type,
-      authors: splitList(d.authors),
-      publication: d.publication.trim() || null,
-      summary: d.summary,
-    }),
-    onSaved
-  );
-
-  return (
-    <form className="editor" onSubmit={save.submit}>
-      <TextField label="Title" required value={d.title} onChange={field("title")} />
-      <TextField
-        label="Link"
-        type="url"
-        required
-        value={d.url}
-        onChange={field("url")}
-        hint="YouTube links play inline on topic pages."
-      />
-      <div className="field-row">
-        <SelectField
-          label="Type"
-          value={d.type}
-          options={optionsWith(SOURCE_TYPES, d.type)}
-          onChange={field("type")}
-        />
-        <TextField
-          label="Published in"
-          value={d.publication}
-          onChange={field("publication")}
-          placeholder="Venue, year"
-        />
-      </div>
-      <TextField
-        label="Authors"
-        value={d.authors}
-        onChange={field("authors")}
-        hint="Comma-separated."
-      />
-      <TextAreaField label="Summary" rows={3} value={d.summary} onChange={field("summary")} />
-      <IdentityFields identity={identity} index={index} />
-      <EditorFooter
-        label={submitLabel(existing, "Add source")}
-        pending={save.pending}
-        error={save.error}
-      />
-    </form>
-  );
-}
+export { ResourceForm } from "./ResourceForm";
 
 const BLANK_PATH: PathData = { type: "path", goal: "", primary: [], branches: [] };
 

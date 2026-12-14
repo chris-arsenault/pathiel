@@ -20,11 +20,12 @@ pub struct Document {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Link {
     pub target_id: String,
+    #[serde(flatten)]
     pub relation: Relation,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(rename_all = "snake_case")]
+#[serde(tag = "relation", rename_all = "snake_case")]
 pub enum Relation {
     Prerequisite,
     Related,
@@ -34,6 +35,20 @@ pub enum Relation {
     Progression,
     Assesses,
     Embeds,
+    Teaches,
+    Demonstrates,
+    PartOf,
+    Aligns,
+    Covers {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        locator: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        explanation: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        start_seconds: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        end_seconds: Option<u32>,
+    },
 }
 
 impl Relation {
@@ -47,6 +62,11 @@ impl Relation {
             Self::Progression => "progression",
             Self::Assesses => "assesses",
             Self::Embeds => "embeds",
+            Self::Teaches => "teaches",
+            Self::Demonstrates => "demonstrates",
+            Self::PartOf => "part_of",
+            Self::Aligns => "aligns",
+            Self::Covers { .. } => "covers",
         }
     }
 }
@@ -55,6 +75,8 @@ impl Relation {
 pub struct Objective {
     pub id: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub concept_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -585,6 +607,9 @@ fn validate_path(
         validate_branch(branch, &all)?;
     }
     validate_objectives(outcomes, "outcomes")?;
+    if outcomes.iter().any(|o| !o.concept_ids.is_empty()) {
+        return Err("concept_ids belong to topic objectives".into());
+    }
     if !unique(exclusions.iter().map(|e| e.id.clone())) {
         return Err("path needs distinct exclusion IDs".into());
     }
@@ -623,6 +648,9 @@ fn validate_objectives(objectives: &[Objective], field: &str) -> Result<(), Stri
 
 fn validate_topic(objectives: &[Objective], resources: &[ResourceUse]) -> Result<(), String> {
     validate_objectives(objectives, "objectives")?;
+    if objectives.iter().any(|o| !unique(o.concept_ids.clone())) {
+        return Err("objective concept_ids must be distinct".into());
+    }
     if resources.iter().any(|r| {
         r.start_seconds
             .zip(r.end_seconds)
@@ -1237,6 +1265,7 @@ impl Document {
                 return Err("self embeds are not allowed".into());
             }
         }
+        crate::concepts::validate_links(self)?;
         if self.links.iter().any(|l| l.target_id == self.id) {
             return Err("self links are not allowed".into());
         }
@@ -1245,14 +1274,32 @@ impl Document {
 
     pub fn references(&self) -> BTreeSet<Link> {
         let mut links: BTreeSet<Link> = self.links.iter().cloned().collect();
+        if let Content::Topic { objectives, .. } = &self.data {
+            links.extend(
+                objectives
+                    .iter()
+                    .flat_map(|o| &o.concept_ids)
+                    .map(|id| Link {
+                        target_id: id.clone(),
+                        relation: Relation::Aligns,
+                    }),
+            );
+        }
         append_data_references(&self.data, &mut links);
         append_embed_references(&self.data, &self.body, &mut links);
         extract_markdown_links(&self.body, &mut links);
         links
     }
 
+    pub fn visible_references(&self) -> impl Iterator<Item = Link> {
+        self.references().into_iter().filter(|l| {
+            !matches!(self.data, Content::Question { .. }) || l.relation != Relation::Assesses
+        })
+    }
+
     pub fn typed_references(&self) -> Vec<(String, &'static [&'static str])> {
         let mut result = Vec::new();
+        result.extend(crate::concepts::concept_ids(self).map(|id| (id.clone(), &["concept"][..])));
         append_data_typed_references(&self.data, &mut result);
         append_embed_typed_references(&self.data, &self.body, &mut result);
         result
@@ -1263,6 +1310,7 @@ impl Document {
         if let Some(data) = value.get_mut("data").and_then(Value::as_object_mut) {
             data.remove("authoring_emphasis");
             if matches!(&self.data, Content::Question { .. }) {
+                data.remove("targets");
                 data.remove("answer");
                 data.remove("explanation");
             }

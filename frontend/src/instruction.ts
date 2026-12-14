@@ -3,7 +3,7 @@ import { useLoad } from "./hooks";
 import { useSession } from "./sessionContext";
 import type { ContentKind, PathDetail, ResourceUse } from "./types";
 
-export type Objective = { id: string; text: string };
+export type Objective = { id: string; text: string; concept_ids?: string[] };
 export type TopicData = {
   type: "topic";
   objectives: Objective[];
@@ -40,6 +40,8 @@ export type Owner = {
 };
 export type Instruction = Pick<PathDetail, "activity" | "understanding"> & {
   owners: Owner[];
+  concept_links?: import("./concepts").ConceptLink[];
+  practice?: { concept_id: string; assessment_id: string }[];
   items: Record<string, { title: string; kind: ContentKind; assessments: string[] }>;
 };
 export type Placement = { topic: Owner; section: InstructionSection; material: Material };
@@ -97,7 +99,13 @@ export function alignedMaterials(data: Instruction, id: string, objective?: stri
       return !objective || alignedIds(p).includes(objective);
     }
     // A concept or term can itself be a question target.
-    return !objective && p.material.item_id === id;
+    if (objective) {
+      return false;
+    }
+    return (
+      p.material.item_id === id ||
+      p.topic.objectives.some((o) => o.concept_ids?.includes(id) && alignedIds(p).includes(o.id))
+    );
   });
 }
 

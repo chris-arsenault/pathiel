@@ -52,6 +52,8 @@ Random selection is the default. Review selection favors unseen questions, then 
 
 Each saved attempt pins the assessment, questions, revisions and order at launch. Later edits and withdrawals preserve those records. Anonymous practice uses browser storage and sends answers for checking against the selected revision. A withdrawn question is unavailable for new anonymous checks.
 
+Question targets follow the same reveal timing as answer keys. Learner reads hide the assessment's composition and individual mappings. After reveal, results use the pinned targets to find [current concept relationships](CONTENT.md#concept-relationships) and relevant section material. A topic objective can lead to several concepts. Its evidence stays on the assessed objective. Direct concept evidence comes from the existing concept targets.
+
 Practice and review reveal feedback after each answer and lock that response. Diagnostic, quiz and test attempts reveal keys on submission. Deterministic grading uses the stored key. After submission, use `evaluate_answer` for rubric scores and feedback, optionally with criterion scores. See [tutoring](tutoring.md) for source attribution.
 
 ## Blind review

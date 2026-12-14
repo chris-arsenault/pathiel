@@ -542,7 +542,7 @@ impl Store {
         }
         let (_, doc) = self.get_doc(id).await?;
         let mut related = Vec::new();
-        for link in doc.references().into_iter().take(50) {
+        for link in doc.visible_references().take(50) {
             let (revision, target_doc) = self.get_doc(&link.target_id).await?;
             if !matches!(target_doc.data, Content::Question { .. }) {
                 related.push(json!({
@@ -552,7 +552,7 @@ impl Store {
                     "kind": target_doc.data.kind(),
                     "revision": revision,
                     "tags": target_doc.tags,
-                    "relation": link.relation
+                    "relation": link.relation.as_str()
                 }));
             }
         }

@@ -1,3 +1,4 @@
+import { ConceptRemediation } from "./ConceptHub";
 import { Link } from "react-router-dom";
 import { itemHref } from "./api";
 import { ErrorMessage } from "./components";
@@ -17,7 +18,7 @@ import type { AttemptDetail, Target } from "./types";
 function destinations(data: Instruction, p: Placement, id: string) {
   const { topic, section, material } = p;
   const links = [{ href: sectionHref(topic, section), title: section.title }];
-  if (id === topic.id) {
+  if (id !== material.item_id) {
     links.push({
       href: materialHref(p),
       title: data.items[material.item_id]?.title ?? material.item_id,
@@ -58,17 +59,20 @@ export function StudyLinks({
   const links = new Map(
     matches.flatMap((p) => destinations(data, p, id)).map((l) => [l.href, l.title])
   );
-  if (!links.size) {
-    return null;
-  }
+
   return (
-    <div className="route-links">
-      {[...links].map(([href, title]) => (
-        <Link key={href} to={href}>
-          {title}
-        </Link>
-      ))}
-    </div>
+    <>
+      <ConceptRemediation data={data} id={id} objective={objective} />
+      {links.size > 0 && (
+        <div className="route-links">
+          {[...links].map(([href, title]) => (
+            <Link key={href} to={href}>
+              {title}
+            </Link>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -77,7 +81,7 @@ type Result = { target: Target; strong: number; missed: number; pending: number;
 function results(detail: AttemptDetail) {
   const groups = new Map<string, Result>();
   for (const q of detail.questions) {
-    for (const target of q.question.data.targets) {
+    for (const target of q.question.data.targets ?? []) {
       const key = JSON.stringify([target.item_id, target.objective_id, target.dimension]);
       const row = groups.get(key) ?? { target, strong: 0, missed: 0, pending: 0, self: 0 };
       if (!q.evaluation) {

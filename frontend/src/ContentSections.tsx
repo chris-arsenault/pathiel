@@ -9,7 +9,15 @@ import { listLocalAttempts, startLocalAssessment } from "./localPractice";
 import { useSession } from "./sessionContext";
 import type { Attempt, AttemptDetail, Context, PathDetail, TopicData } from "./types";
 
-export function Objectives({ ctx, topic }: { ctx: Context; topic: TopicData }) {
+export function Objectives({
+  ctx,
+  topic,
+  items,
+}: {
+  ctx: Context;
+  topic: TopicData;
+  items?: import("./instruction").Instruction["items"];
+}) {
   const session = useSession();
   if (topic.objectives.length === 0) {
     return null;
@@ -24,7 +32,18 @@ export function Objectives({ ctx, topic }: { ctx: Context; topic: TopicData }) {
             .map((u) => u.state);
           return (
             <li key={o.id}>
-              <span className="objective-text">{o.text}</span>
+              <div className="row-main">
+                <span className="objective-text">{o.text}</span>
+                {o.concept_ids && (
+                  <div className="route-links">
+                    {o.concept_ids.map((id) => (
+                      <Link key={id} to={itemHref(id)}>
+                        {items?.[id]?.title ?? id}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
               {session.isAuthenticated && <StateLabel state={weakestState(states)} />}
             </li>
           );

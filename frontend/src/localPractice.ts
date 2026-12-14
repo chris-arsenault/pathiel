@@ -82,6 +82,10 @@ export async function startLocalAssessment(assessmentId: string): Promise<Attemp
 function applyCheck(q: AttemptQuestion, res: PracticeCheckResult): AttemptQuestion {
   return {
     ...q,
+    question: {
+      ...q.question,
+      data: { ...q.question.data, targets: res.targets ?? q.question.data.targets },
+    },
     answer: res.answer,
     evaluation: res.evaluation,
     answer_key: res.answer_key,

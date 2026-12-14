@@ -2594,3 +2594,131 @@ async fn instructional_routes_reject_dangling_or_mistyped_associations() {
     let route = mcp_result(&state, "get_instruction", json!({"item_ids":["dl:opt"]})).await;
     assert_eq!(route["owners"][0]["sections"], json!([]));
 }
+
+#[tokio::test]
+async fn concept_navigation_resolves_current_links_and_aggregates_practice() {
+    let (_container, state) = seeded_state().await;
+    mcp_result(&state,"batch_save",json!({"collection":"deep-learning","items":[
+        {"kind":"concept","id":"dl:parent","title":"Whole"},
+        {"kind":"concept","id":"dl:part","title":"Part","links":[{"target_id":"dl:parent","relation":"part_of"}]},
+        {"kind":"lesson","id":"dl:unit","title":"Lesson","links":[
+            {"target_id":"dl:part","relation":"teaches"},{"target_id":"dl:adamw","relation":"teaches"},
+            {"target_id":"dl:parent","relation":"prerequisite"}]},
+        {"kind":"worked_example","id":"dl:example","title":"Example","links":[{"target_id":"dl:part","relation":"demonstrates"}]},
+        {"kind":"resource","id":"dl:book","title":"Book","url":"https://example.com","resource_type":"book","links":[
+            {"target_id":"dl:part","relation":"covers","locator":"p. 5","explanation":"First passage"},
+            {"target_id":"dl:part","relation":"covers","start_seconds":30,"end_seconds":70},
+            {"target_id":"dl:parent","relation":"covers","locator":"p. 7"}]},
+        {"kind":"topic","id":"dl:opt","objectives":[{"id":"obj-wd","text":"Goal","concept_ids":["dl:part","dl:adamw"]}]}
+    ]})).await;
+    mcp_result(
+        &state,
+        "save_resource",
+        json!({"id":"dl:book","title":"Revised book"}),
+    )
+    .await;
+    let args = json!({"item_ids":["dl:part"]});
+    let result = mcp_result(&state, "get_instruction", args.clone()).await;
+    assert_eq!(
+        result["practice"],
+        json!([{"concept_id":"dl:part","assessment_id":"dl:opt-quiz"}])
+    );
+    assert!(!result.to_string().contains("dl:q-"));
+    assert_eq!(result["items"]["dl:book"]["title"], "Revised book");
+    let links = result["concept_links"].as_array().unwrap();
+    assert_eq!(links.len(), 5, "{links:?}");
+    assert!(
+        links
+            .iter()
+            .any(|l| l["start_seconds"] == 30 && l["end_seconds"] == 70)
+    );
+    assert!(
+        links
+            .iter()
+            .any(|l| l["locator"] == "p. 5" && l["explanation"] == "First passage")
+    );
+    let part = mcp_result(&state, "read", json!({"id":"dl:part"})).await;
+    let back = part["content"]["backlinks"].as_array().unwrap();
+    assert!(back.iter().any(|l| l["locator"] == "p. 5"));
+    assert!(back.iter().any(|l| l["relation"] == "aligns"));
+    let topic = mcp_result(&state, "get_instruction", json!({"item_ids":["dl:opt"]})).await;
+    assert!(
+        topic["concept_links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["source_id"] == "dl:unit")
+    );
+    let lesson = mcp_result(&state, "get_instruction", json!({"item_ids":["dl:unit"]})).await;
+    assert_eq!(lesson["concept_links"].as_array().unwrap().len(), 3);
+    mcp_result(&state, "save_knowledge", json!({"id":"dl:unit","links":[]})).await;
+    let updated = mcp_result(&state, "get_instruction", args).await;
+    assert!(updated["items"].get("dl:unit").is_none());
+}
+
+#[tokio::test]
+async fn concept_links_check_kinds_locations_and_cycles() {
+    let (_container, state) = seeded_state().await;
+    mcp_result(&state,"save_knowledge",json!({"id":"dl:b","kind":"concept","title":"B","links":[{"relation":"part_of","target_id":"dl:adamw"}]})).await;
+    for item in [
+        json!({"id":"dl:adamw","links":[{"relation":"part_of","target_id":"dl:b"}]}),
+        json!({"id":"dl:adamw","links":[{"relation":"teaches","target_id":"dl:b"}]}),
+        json!({"id":"dl:new","kind":"lesson","title":"A","links":[{"relation":"teaches","target_id":"dl:opt"}]}),
+        json!({"id":"dl:opt","objectives":[{"id":"obj-wd","text":"Goal","concept_ids":["dl:moe"]}]}),
+        json!({"id":"dl:r","kind":"resource","title":"R","resource_type":"book","url":"https://example.org","links":[{"relation":"covers","target_id":"dl:b","locator":" "}]}),
+        json!({"id":"dl:r","kind":"resource","title":"R","resource_type":"video","url":"https://example.org","links":[{"relation":"covers","target_id":"dl:b","start_seconds":5,"end_seconds":3}]}),
+    ] {
+        let result = mcp_call_json(&state, "alice", "batch_save", json!({"items":[item]})).await;
+        assert_eq!(result["result"]["isError"], true, "{result}");
+    }
+}
+
+#[tokio::test]
+async fn question_concept_targets_follow_reveal_and_remain_pinned() {
+    let (_container, state) = seeded_state().await;
+    let targets = json!([{"item_id":"dl:adamw","objective_id":null,"dimension":"application"},{"item_id":"dl:opt","objective_id":"obj-wd","dimension":"application"}]);
+    mcp_result(
+        &state,
+        "save_question",
+        json!({"id":"dl:q-choice","targets":targets}),
+    )
+    .await;
+    let route = mcp_result(&state, "get_instruction", json!({"item_ids":["dl:adamw"]})).await;
+    assert_eq!(route["practice"][0]["assessment_id"], "dl:opt-quiz");
+    let args = json!({"id":"dl:opt-quiz"});
+    let learner = mcp_call_json(&state, "bob", "read", args.clone()).await;
+    let assessment = &learner["result"]["structuredContent"]["result"]["content"];
+    assert_eq!(assessment["document"]["data"]["type"], "assessment");
+    assert!(!assessment.to_string().contains("dl:q-"));
+    let active = mcp_result(&state, "start_assessment", args.clone()).await;
+    let preview = author_op(&state, "preview_assessment", args).await.1;
+    let read = mcp_result(
+        &state,
+        "read",
+        json!({"id":"dl:q-choice","include_personal":true}),
+    )
+    .await;
+    for result in [&active, &preview, &read] {
+        assert!(!result.to_string().contains("targets"));
+        assert!(!result.to_string().contains("dl:adamw"));
+    }
+    mcp_result(
+        &state,
+        "save_question",
+        json!({"id":"dl:q-choice","targets":[{"item_id":"dl:opt","dimension":"recall"}]}),
+    )
+    .await;
+    let attempt = &active["attempt"]["id"];
+    for (id, answer) in [("dl:q-choice", "a"), ("dl:q-rubric", "Text")] {
+        mcp_result(
+            &state,
+            "record_answer",
+            json!({"attempt_id":attempt,"question_id":id,"answer":answer}),
+        )
+        .await;
+    }
+    let done = mcp_result(&state, "submit_assessment", json!({"attempt_id":attempt})).await;
+    assert_eq!(done["questions"][0]["question"]["data"]["targets"], targets);
+    let route = mcp_result(&state, "get_instruction", json!({"item_ids":["dl:adamw"]})).await;
+    assert_eq!(route["understanding"][0]["state"], "demonstrated");
+}

@@ -90,7 +90,7 @@ fn authoring_guide() -> Value {
             "save_widget": "Reusable interactive TSX widget (id, title, source; optional runtime='v1', props_schema, default_props, fallback). Compiles before commit; call guide(topic='widgets') for SDK imports.",
             "check_widget": "Stateless compile check for widget source/runtime returning diagnostics without saving.",
             "save_resource": "External paper/lecture/book/video/course/repo with HTTP(S) url, resource_type, authors, publication.",
-            "save_topic": "Reusable unit of study with objectives [{id, text}], materials, resources [{resource_id, purpose, core, locator, start_seconds, end_seconds}], assessments, prerequisites, depth. Ordered sections [{id, title, description, objective_ids, prerequisites (section IDs), materials [{item_id, role, required, objective_ids?, lesson_id?}], assessments}]. Roles are instruction, prerequisite, reference and extension. Use lesson_id to scope an association to a guided lesson in the same section. Use get_instruction(item_ids) for reverse lookup.",
+            "save_topic": "Reusable unit of study with objectives [{id, text, concept_ids?}], materials, resources [{resource_id, purpose, core, locator, start_seconds, end_seconds}], assessments, prerequisites, depth. Ordered sections [{id, title, description, objective_ids, prerequisites (section IDs), materials [{item_id, role, required, objective_ids?, lesson_id?}], assessments}]. Roles are instruction, prerequisite, reference and extension. Use lesson_id to scope an association to a guided lesson in the same section. Use get_instruction(item_ids) for reverse lookup.",
             "save_guidance": "Patch body or exemplars by scope. Each exemplar must be a published item ID. Use free Markdown for north_star and four ordered Markdown sections for every kind (## Purpose, ## Shape, ## Done when, ## Anti-patterns).",
             "save_path": "Optional authoring_emphasis is Markdown for authors only. Ordered primary topic IDs, assessments, goal, canonical branches, outcomes [{id, text}] and exclusions [{id, title, reason, near?, pointers?}]. Use near for a primary or canonical branch topic ID and pointers for optional resource IDs.",
             "save_branch": "Add or update a branch on a path with scope='personal' (learner-only) or scope='canonical' (updates path revision).",
@@ -203,6 +203,9 @@ fn markdown_guide() -> Value {
             "related (conceptual connection)",
             "extension (deeper or specialized follow-on)",
             "reference (cites or draws upon target)",
+            "teaches (lesson to concept), demonstrates (worked example to concept), part_of (constituent concept to broader concept, acyclic)",
+            "covers (resource to concept, with locator or start_seconds, optional end_seconds and explanation). Repeat the link for distinct passages.",
+            "Use concept_ids on topic objectives. get_instruction(item_ids) returns concept_links, objectives on owners, and practice by concept without individual questions.",
             "progression (recommended sequence)",
             "embeds (projected automatically from fenced ```widget blocks)"
         ]

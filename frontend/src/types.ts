@@ -1,3 +1,5 @@
+import type { LinkRef, Relation } from "./concepts";
+export type { LinkRef, Relation };
 import type { Objective, TopicData } from "./instruction";
 export type { Objective, TopicData };
 export type ContentKind =
@@ -12,16 +14,6 @@ export type ContentKind =
   | "question"
   | "assessment"
   | "widget";
-export type Relation =
-  | "prerequisite"
-  | "related"
-  | "extension"
-  | "reference"
-  | "contains"
-  | "progression"
-  | "assesses"
-  | "embeds";
-export type LinkRef = { target_id: string; relation: Relation };
 export type Branch = {
   id: string;
   title: string;
@@ -321,7 +313,9 @@ export type Attempt = {
 };
 export type Answer = string | string[];
 export type AttemptQuestion = {
-  question: Document & { data: QuestionData };
+  question: Omit<Document, "data"> & {
+    data: Omit<QuestionData, "targets"> & { targets?: Target[] };
+  };
   revision: number;
   answer: Answer | null;
   evaluation: Evaluation | null;
@@ -340,6 +334,7 @@ export type AssessmentPreview = {
   questions: AttemptQuestion[];
 };
 export type PracticeCheckResult = {
+  targets?: Target[];
   question_id: string;
   revision: number;
   answer: Answer;

@@ -124,6 +124,28 @@ pub(crate) fn validate_sections(
     check_acyclic(&edges)
 }
 
+fn instruction_ids(ids: &[String], owners: &[Value]) -> Result<(Vec<String>, Vec<String>)> {
+    let mut related = ids.to_vec();
+    let mut lookup = ids.to_vec();
+    for owner in owners {
+        related.push(serde_json::from_value(owner["id"].clone())?);
+        if ids.iter().any(|id| owner["id"] == *id) {
+            for objective in serde_json::from_value::<Vec<Objective>>(owner["objectives"].clone())?
+            {
+                lookup.extend(objective.concept_ids);
+            }
+        }
+        related.extend(serde_json::from_value::<Vec<String>>(
+            owner["assessments"].clone(),
+        )?);
+        for section in serde_json::from_value::<Vec<Section>>(owner["sections"].clone())? {
+            related.extend(section.materials.into_iter().map(|m| m.item_id));
+            related.extend(section.assessments);
+        }
+    }
+    Ok((related, lookup))
+}
+
 impl Store {
     /// Resolve current routes from stable item IDs, including IDs from pinned question targets.
     /// Project only instructional fields, never item bodies, answer keys or author notes.
@@ -145,7 +167,7 @@ impl Store {
                (p.id = ANY($1) OR EXISTS (
                  SELECT 1 FROM content_links l WHERE l.source_id=p.id
                    AND l.source_revision=p.revision AND l.target_id=ANY($1)
-                   AND ((p.document#>'{data,assessments}') ? l.target_id OR EXISTS (
+                   AND (l.relation='aligns' OR (p.document#>'{data,assessments}') ? l.target_id OR EXISTS (
                      SELECT FROM jsonb_array_elements(p.document#>'{data,sections}') s
                      WHERE s->'assessments' ? l.target_id
                         OR s->'materials' @> jsonb_build_array(jsonb_build_object('item_id',l.target_id))
@@ -156,17 +178,19 @@ impl Store {
         .fetch_all(&self.pool)
         .await?;
 
-        let mut related = ids.to_vec();
-        for owner in &owners {
-            related.push(serde_json::from_value(owner["id"].clone())?);
-            related.extend(serde_json::from_value::<Vec<String>>(
-                owner["assessments"].clone(),
-            )?);
-            for section in serde_json::from_value::<Vec<Section>>(owner["sections"].clone())? {
-                related.extend(section.materials.into_iter().map(|m| m.item_id));
-                related.extend(section.assessments);
-            }
+        let (mut related, lookup) = instruction_ids(ids, &owners)?;
+        let concept_links = self.concept_links(&lookup).await?;
+        let practice = self.concept_practice(&lookup).await?;
+        related.extend(lookup);
+        for link in &concept_links {
+            related.push(serde_json::from_value(link["source_id"].clone())?);
+            related.push(serde_json::from_value(link["target_id"].clone())?);
         }
+        for entry in &practice {
+            related.push(serde_json::from_value(entry["assessment_id"].clone())?);
+        }
+        related.sort();
+        related.dedup();
         let items: Value = sqlx::query_scalar(
             "SELECT coalesce(jsonb_object_agg(id, jsonb_build_object(
                 'title', document->'title', 'kind', kind,
@@ -184,7 +208,7 @@ impl Store {
             None => (vec![], vec![]),
         };
         Ok(
-            json!({"owners": owners, "items": items, "activity": activity, "understanding": understanding}),
+            json!({"concept_links":concept_links,"practice":practice,"owners": owners, "items": items, "activity": activity, "understanding": understanding}),
         )
     }
 }

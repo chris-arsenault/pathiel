@@ -122,6 +122,25 @@ fn expected_revision(args: &Value) -> Result<Option<i32>> {
     Ok(revision)
 }
 
+// Fixed membership and draw filters can identify the target of a single question.
+fn hide_assessment_composition(result: &mut Value) {
+    let content = &mut result["content"];
+    if content["document"]["data"]["type"] != "assessment" {
+        return;
+    }
+    if let Some(data) = content["document"]["data"].as_object_mut() {
+        data.remove("draws");
+        data.remove("questions");
+    }
+    let keep = |l: &Value| l["relation"] != "contains" && l["relation"] != "assesses";
+    if let Some(list) = content["links"].as_array_mut() {
+        list.retain(keep);
+    }
+    if let Some(Value::Array(list)) = result.get_mut("related") {
+        list.retain(keep);
+    }
+}
+
 fn build_provenance(user: &str, args: &Value, kind: &str) -> Result<RevisionProvenance> {
     Ok(RevisionProvenance {
         actor: user.to_owned(),
@@ -448,6 +467,9 @@ impl Application {
                 )
                 .await?
         };
+        if !actor.can_author() && operation == "read" {
+            hide_assessment_composition(&mut result);
+        }
         if actor.can_author() {
             let links = self.store.guidance_backlinks(id).await?;
             let item = if operation == "get_path" {

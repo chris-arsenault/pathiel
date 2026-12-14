@@ -63,12 +63,20 @@ function connections(ctx: Context, topic: TopicData | null) {
     ctx.related
       .filter((r) => relations.includes(r.relation))
       .map(({ id, title, kind }) => ({ id, title, kind }));
-  const prerequisites = uniqueLinks(by(["prerequisite"]), onPage);
+  const prerequisites = uniqueLinks(by(["prerequisite"]), onPage).filter(
+    (item) =>
+      item.kind !== "concept" || !["concept", "lesson", "worked_example"].includes(doc.data.type)
+  );
   const related = uniqueLinks(
     by(["related", "extension"]),
     new Set([...onPage, ...prerequisites.map((p) => p.id)])
   );
-  const usedIn = uniqueLinks(ctx.content.backlinks, new Set([ctx.content.document.id]));
+  const usedIn = uniqueLinks(
+    ctx.content.backlinks.filter(
+      (l) => !["covers", "part_of", "teaches", "demonstrates", "aligns"].includes(l.relation)
+    ),
+    new Set([doc.id])
+  );
   return { prerequisites, related, usedIn };
 }
 

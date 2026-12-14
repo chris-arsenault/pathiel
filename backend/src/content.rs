@@ -311,8 +311,9 @@ async fn write_single_revision(
 
     for link in doc.references() {
         sqlx::query(
+            // Several coverage locators can share one reverse index entry.
             "INSERT INTO content_links(source_id, source_revision, target_id, relation) \
-             VALUES ($1, $2, $3, $4)",
+             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
         )
         .bind(&doc.id)
         .bind(rev)
@@ -434,15 +435,17 @@ pub(crate) async fn publish_items_in_tx(
     };
     let result = write_upsert_revisions(tx, items, &ctx).await?;
 
-    let edges: Vec<(String, String)> = sqlx::query_as(
-        "SELECT l.source_id, l.target_id \
-         FROM content_links l \
-         JOIN content_items i ON i.id = l.source_id AND i.current_revision = l.source_revision \
-         WHERE l.relation = 'prerequisite'",
-    )
-    .fetch_all(&mut **tx)
-    .await?;
-    check_acyclic(&edges).map_err(invalid)?;
+    for relation in ["prerequisite", "part_of"] {
+        let edges: Vec<(String, String)> = sqlx::query_as(
+            "SELECT l.source_id, l.target_id FROM content_links l
+             JOIN content_items i ON i.id = l.source_id AND i.current_revision = l.source_revision
+             WHERE l.relation = $1",
+        )
+        .bind(relation)
+        .fetch_all(&mut **tx)
+        .await?;
+        check_acyclic(&edges).map_err(|_| invalid(format!("cycle in {relation} graph")))?;
+    }
     validate_objective_references(tx).await?;
     Ok(result)
 }
@@ -675,28 +678,20 @@ impl Store {
         let provenance: Value = row.try_get("provenance")?;
         let package_id: String = row.try_get("package_id")?;
 
-        let links = sqlx::query(
-            "SELECT l.source_id, l.relation, p.document->>'title' AS title, p.kind \
-             FROM content_links l \
-             JOIN published_content p ON p.id = l.source_id AND p.revision = l.source_revision \
-             WHERE l.target_id = $1 AND p.kind <> 'question' \
-             ORDER BY title",
+        let backlinks: Vec<Value> = sqlx::query_scalar(
+            "SELECT jsonb_build_object('id',p.id,'relation',l.relation,'title',p.document->>'title','kind',p.kind)
+               || coalesce(coverage - 'target_id','{}'::jsonb)
+             FROM content_links l
+             JOIN published_content p ON p.id=l.source_id AND p.revision=l.source_revision
+             LEFT JOIN LATERAL jsonb_array_elements(p.document->'links') coverage
+               ON l.relation='covers' AND coverage->>'target_id'=l.target_id AND coverage->>'relation'='covers'
+             WHERE l.target_id=$1 AND p.kind <> 'question'
+             ORDER BY p.document->>'title'",
         )
         .bind(id)
         .fetch_all(&self.pool)
         .await?;
-        let backlinks: Vec<_> = links
-            .iter()
-            .map(|r| {
-                json!({
-                    "id": r.get::<String, _>("source_id"),
-                    "relation": r.get::<String, _>("relation"),
-                    "title": r.get::<String, _>("title"),
-                    "kind": r.get::<String, _>("kind")
-                })
-            })
-            .collect();
-        let outgoing: Vec<_> = doc.references().into_iter().collect();
+        let outgoing: Vec<_> = doc.visible_references().collect();
         Ok(json!({
             "revision": revision,
             "package_id": package_id,

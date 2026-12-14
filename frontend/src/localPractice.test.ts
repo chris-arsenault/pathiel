@@ -32,7 +32,6 @@ const PRACTICE_PREVIEW = {
           type: "question",
           question_kind: "single_choice",
           choices: [{ id: "a", text: "A" }],
-          targets: [],
         },
       },
       revision: 2,
@@ -69,7 +68,7 @@ const QUIZ_PREVIEW = {
         body: "Explain routing.",
         tags: [],
         links: [],
-        data: { type: "question", question_kind: "explanation", choices: [], targets: [] },
+        data: { type: "question", question_kind: "explanation", choices: [] },
       },
       revision: 1,
       answer: null,
@@ -79,6 +78,7 @@ const QUIZ_PREVIEW = {
 };
 
 const RUBRIC_CHECK = {
+  targets: [{ item_id: "dl:concept", dimension: "application" }],
   question_id: "dl:q-rubric",
   revision: 1,
   answer: "My answer",
@@ -131,10 +131,12 @@ describe("local practice assessments", () => {
     const saved = await recordLocalAnswer(started.attempt.id, "dl:q-rubric", "My answer");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(saved.questions[0]?.answer_key).toBeUndefined();
+    expect(saved.questions[0]?.question.data.targets).toBeUndefined();
 
     const submitted = await submitLocalAssessment(started.attempt.id);
     expect(submitted.attempt.submitted_at).toBeTruthy();
     expect(submitted.questions[0]?.answer_key?.type).toBe("rubric");
+    expect(submitted.questions[0]?.question.data.targets).toEqual(RUBRIC_CHECK.targets);
 
     const evaluated = evaluateLocalAnswer(started.attempt.id, "dl:q-rubric", {
       score: 1,

@@ -118,6 +118,33 @@ Use the topic's `resources` assignments for reading locators and media segments.
 
 `get_instruction(item_ids=[...])` returns the matching current `owners`, linked `items`, learner `activity` and `understanding`. For an assessment ID, look for it in the returned owner and section assessment lists. For a pinned question target, match the topic ID and local objective ID together. Concept and term targets use their item ID directly. Following a link goes to current instruction. The original attempt and evidence keep their pinned revisions. Only explicit completion marks count toward studied materials.
 
+### Concept relationships
+
+Use the existing `links` list in `save_knowledge`, `save_resource` or `batch_save`. A link points from the item being saved to its `target_id`. Send the full list when editing links. Omitting it preserves existing relationships.
+
+| Source | Relation | Target |
+| --- | --- | --- |
+| Lesson | `teaches` | A concept developed in the lesson |
+| Lesson or concept | `prerequisite` | Background knowledge assumed by the source |
+| Resource | `covers` | A concept at the specified location |
+| Worked example | `demonstrates` | A concept illustrated by the example |
+| Concept | `part_of` | A broader concept that includes the source |
+
+Each relationship supports multiple sources and targets. A concept can have several parents. Pathiel checks `part_of` and prerequisite cycles independently.
+
+A `covers` link needs a text `locator` or `start_seconds`. Optional `end_seconds` must follow the start. Use `explanation` for a short note about that passage. Repeat the link for another passage in the same source.
+
+```json
+{"id":"example:lecture","links":[
+  {"relation":"covers","target_id":"example:idea","locator":"Part 2","start_seconds":72,"end_seconds":118,"explanation":"First demonstration"},
+  {"relation":"covers","target_id":"example:idea","locator":"Appendix B"}
+]}
+```
+
+Topic objectives accept a list of `concept_ids` alongside their stable `id` and `text`. Pathiel indexes these as `aligns` backlinks automatically. Continue to use question targets for assessment and evidence.
+
+`get_instruction(item_ids=[...])` returns `concept_links` with source and target IDs, the associated entries in `items`, and matching topic objectives in `owners`. For a topic, the lookup includes instruction linked to its objectives' concepts. For a concept, `practice` lists assessment IDs from fixed questions, explicit question pools and targeted draws. This indicates potential coverage. A particular draw can select different material.
+
 ### Dependencies and sources
 
 An explicit prerequisite means the source depends on the target. Related, extension and reference links express other relationships. Ordered path steps express progression. The [architecture guide](architecture.md#following-a-path) explains how Pathiel checks personal detours when a path changes.

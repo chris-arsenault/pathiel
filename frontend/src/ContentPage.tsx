@@ -1,3 +1,4 @@
+import { ConceptHub, ConceptSummary } from "./ConceptHub";
 import { useInstruction, type Instruction } from "./instruction";
 import { InstructionRoute } from "./InstructionRoute";
 import { useCallback, useEffect } from "react";
@@ -60,6 +61,7 @@ function StartAssessment({ id, mode }: { id: string; mode: string }) {
 }
 
 function KindExtras({ ctx }: { ctx: Context }) {
+  const [params] = useSearchParams();
   const doc = ctx.content.document;
   if (doc.data.type === "resource") {
     const data = doc.data;
@@ -68,7 +70,12 @@ function KindExtras({ ctx }: { ctx: Context }) {
         <p className="source-cite">
           {[data.authors.join(", "), data.publication].filter(Boolean).join(" · ")}
         </p>
-        <ResourcePlayer resource={data} title={doc.title} />
+        <ResourcePlayer
+          resource={data}
+          title={doc.title}
+          start={Number(params.get("start")) || undefined}
+          end={Number(params.get("end")) || undefined}
+        />
         <a className="btn btn-secondary" href={data.url} target="_blank" rel="noopener noreferrer">
           Open original <ExternalLink size={14} />
         </a>
@@ -149,16 +156,19 @@ const EMPTY_ROUTE: Instruction = { owners: [], items: {}, activity: [] };
 
 function ReadingContext({ ctx, topic }: { ctx: Context; topic: TopicData | null }) {
   const doc = ctx.content.document;
-  const route = useInstruction(topic && !topic.sections?.length ? [] : [doc.id]);
+  const route = useInstruction([doc.id]);
   if (doc.data.type === "assessment" && route.loading) {
     return <Loading />;
   }
   return (
     <>
       <ErrorMessage error={route.error} />
+      {topic && <Objectives ctx={ctx} topic={topic} items={route.data?.items} />}
       <InstructionRoute doc={doc} data={route.data ?? EMPTY_ROUTE}>
+        <ConceptSummary doc={doc} data={route.data} />
         <ReadingBody document={doc} topic={topic} />
         <KindExtras ctx={ctx} />
+        {doc.data.type === "concept" && route.data && <ConceptHub id={doc.id} data={route.data} />}
       </InstructionRoute>
     </>
   );
@@ -171,7 +181,6 @@ function Reading({ ctx, path }: { ctx: Context; path: PathDetail | null }) {
     document.data.type === "lesson" ? (document.data.assessments ?? []) : [];
   return (
     <article className="reading">
-      {topic && <Objectives ctx={ctx} topic={topic} />}
       {lessonAssessments.length > 0 && (
         <LessonCheckBar ctx={ctx} assessmentIds={lessonAssessments} />
       )}
