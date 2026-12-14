@@ -1,3 +1,4 @@
+import { SectionsEditor } from "./SectionsEditor";
 import { useMemo } from "react";
 import { Plus, X } from "lucide-react";
 import { ContentPicker } from "./ContentPicker";
@@ -14,7 +15,7 @@ import {
   usePicked,
   useRows,
 } from "./formState";
-import { keepLinks, linkTargets, slugify, uniqueId, splitList } from "./authoringIndex";
+import { keepLinks, linkTargets, splitList } from "./authoringIndex";
 import { type EditorProps } from "./DomainForms";
 import type { Document, Objective, ResourceUse, TopicData } from "./types";
 
@@ -45,21 +46,6 @@ function fromClock(text: string): number | null {
     return null;
   }
   return parts.reduce((total, n) => total * 60 + n, 0);
-}
-
-/** Objective ids are permanent (evidence refers to them); new ones are derived from their text. */
-function withIds(objectives: Objective[]): Objective[] {
-  const used = new Set(objectives.map((o) => o.id).filter(Boolean));
-  return objectives
-    .filter((o) => o.text.trim())
-    .map((o) => {
-      if (o.id) {
-        return o;
-      }
-      const id = uniqueId(`obj-${slugify(o.text).slice(0, 32) || "objective"}`, used);
-      used.add(id);
-      return { id, text: o.text.trim() };
-    });
 }
 
 function ObjectivesEditor({
@@ -96,7 +82,7 @@ function ObjectivesEditor({
       <button
         type="button"
         className="btn btn-ghost btn-sm"
-        onClick={() => onChange([...value, { id: "", text: "" }])}
+        onClick={() => onChange([...value, { id: crypto.randomUUID(), text: "" }])}
       >
         <Plus size={14} /> Add objective
       </button>
@@ -215,6 +201,7 @@ function initialTopic(doc: Document | undefined) {
     ...baseFields(doc),
     depth: data.depth || "core",
     objectives: data.objectives,
+    sections: data.sections ?? [],
     materials: data.materials,
     sources: data.resources,
     assessments: data.assessments,
@@ -240,7 +227,7 @@ function TopicContents({
   return (
     <>
       <ContentPicker
-        label="Study materials"
+        label={d.sections.length ? "Additional study materials" : "Study materials"}
         options={others}
         kinds={MATERIAL_KINDS}
         value={d.materials}
@@ -283,7 +270,8 @@ export function TopicForm({ index, existing, onSaved }: EditorProps) {
       summary: d.summary,
       depth: d.depth,
       body: d.body,
-      objectives: withIds(d.objectives),
+      objectives: d.objectives.filter((o) => o.text.trim()),
+      sections: d.sections,
       materials: d.materials,
       resources: d.sources.filter((s) => s.resource_id),
       assessments: d.assessments,
@@ -315,6 +303,12 @@ export function TopicForm({ index, existing, onSaved }: EditorProps) {
         value={d.body}
         onChange={field("body")}
         hint="Markdown. Shown above the study materials."
+      />
+      <SectionsEditor
+        value={d.sections}
+        objectives={d.objectives}
+        options={others}
+        onChange={field("sections")}
       />
       <TopicContents draft={d} field={field} index={index} others={others} />
       <TextField label="Tags" value={d.tags} onChange={field("tags")} hint="Comma-separated." />

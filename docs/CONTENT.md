@@ -102,6 +102,22 @@ Before suggesting additions, call `get_path` and check `document.data.outcomes` 
 
 Each list uses stable IDs unique within that list. Explain the limit in terms of what the learner should be able to do. Optionally set `near` to a topic on the main route or a shared branch, and `pointers` to resource IDs for further reading. Learners see exclusions under **Beyond this path**. The links carry no progress requirements. Omit either list to preserve it on edit or send `[]` to clear it. Empty lists are omitted on read.
 
+### Instructional sections
+
+`save_topic` accepts an ordered `sections` list. Each section has a stable topic-local `id`, a `title` and optional `description`, `objective_ids`, `prerequisites`, `materials` and `assessments`. Prerequisites point to other section IDs in the same topic. They are advisory and must be acyclic. A supplied list replaces the previous list. Omitting it preserves the route. Topics without sections keep their flat material lists.
+
+| Material field | Meaning |
+| --- | --- |
+| `item_id` | Reusable lesson, concept, term, article, worked example or external resource |
+| `role` | `instruction`, `prerequisite`, `reference` or `extension` |
+| `required` | Boolean. Extensions are supplementary. Required instruction follows array order. |
+| `lesson_id` | Optional scope within the section. Names a lesson listed as instruction at section level. |
+| `objective_ids` | Optional subset of the section's topic objective IDs. An empty list inherits the associated lesson's objectives or the section's objectives. |
+
+Use the topic's `resources` assignments for reading locators and media segments. A material can serve different roles in different lessons without changing its library record. Each path, topic, section and lesson can list assessment IDs in `assessments`.
+
+`get_instruction(item_ids=[...])` returns the matching current `owners`, linked `items`, learner `activity` and `understanding`. For an assessment ID, look for it in the returned owner and section assessment lists. For a pinned question target, match the topic ID and local objective ID together. Concept and term targets use their item ID directly. Following a link goes to current instruction. The original attempt and evidence keep their pinned revisions. Only explicit completion marks count toward studied materials.
+
 ### Dependencies and sources
 
 An explicit prerequisite means the source depends on the target. Related, extension and reference links express other relationships. Ordered path steps express progression. The [architecture guide](architecture.md#following-a-path) explains how Pathiel checks personal detours when a path changes.
@@ -143,7 +159,7 @@ Use `delete_question`, `delete_assessment` or `delete_widget` for one item. Use 
 {"items":[{"kind":"assessment","id":"example:quiz"},{"kind":"question","id":"example:q"}]}
 ```
 
-**A whole bank includes every published question and assessment in a collection**, including unused questions. Give `delete_question_bank` only the exact collection ID. In the same transaction, Pathiel removes those assessment IDs from the collection's structured topic and lesson lists. Prose, inline checks, explicit links and other collections remain intact.
+**A whole bank includes every published question and assessment in a collection**, including unused questions. Give `delete_question_bank` only the exact collection ID. In the same transaction, Pathiel removes those assessment IDs from the collection's structured path, topic, section and lesson lists. Prose, inline checks, explicit links and other collections remain intact.
 
 A surviving reference blocks the transaction. Inspect the source and target pairs in `content_in_use`, fix the references, then retry. Repeating a bank withdrawal on an empty collection returns zero changes. [Withdrawal](../backend/src/deletion.rs) preserves attribution and historical attempts, and reserves the withdrawn IDs. Give replacement material fresh identities.
 

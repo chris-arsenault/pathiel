@@ -201,7 +201,9 @@ export function Checks({ ctx, assessmentIds }: { ctx: Context; assessmentIds: st
   const title = (id: string) => ctx.related.find((r) => r.id === id)?.title ?? id;
   return (
     <section className="doc-section" aria-labelledby="checks-heading">
-      <h2 id="checks-heading">Check your understanding</h2>
+      <h2 id="checks-heading">
+        {ctx.content.document.data.type === "lesson" ? "Lesson" : "Topic"} assessments
+      </h2>
       <ul className="materials">
         {assessmentIds.map((id) => (
           <CheckRow
@@ -246,7 +248,7 @@ export function LessonCheckBar({ ctx, assessmentIds }: { ctx: Context; assessmen
       <div className="lesson-check-info">
         <ClipboardCheck size={15} aria-hidden="true" />
         <span>
-          Already familiar with this? Jump straight to <strong>{primaryTitle}</strong>.
+          Lesson check · <strong>{primaryTitle}</strong>.
         </span>
       </div>
       <button

@@ -255,6 +255,8 @@ pub enum Content {
         exclusions: Vec<Exclusion>,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         authoring_emphasis: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        assessments: Vec<String>,
     },
     Topic {
         #[serde(default)]
@@ -267,6 +269,8 @@ pub enum Content {
         assessments: Vec<String>,
         #[serde(default)]
         depth: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sections: Vec<crate::instruction::Section>,
     },
     Lesson {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -996,6 +1000,7 @@ fn append_data_references(data: &Content, links: &mut BTreeSet<Link>) {
             primary,
             branches,
             exclusions,
+            assessments,
             ..
         } => {
             for id in primary.iter().chain(branches.iter().flat_map(|b| {
@@ -1006,6 +1011,9 @@ fn append_data_references(data: &Content, links: &mut BTreeSet<Link>) {
             })) {
                 add(id, Relation::Contains);
             }
+            assessments
+                .iter()
+                .for_each(|id| add(id, Relation::Contains));
             for id in exclusions.iter().flat_map(|e| &e.pointers) {
                 add(id, Relation::Reference);
             }
@@ -1013,10 +1021,19 @@ fn append_data_references(data: &Content, links: &mut BTreeSet<Link>) {
         Content::Topic {
             materials,
             resources,
+            sections,
             assessments,
             ..
         } => {
-            for id in materials.iter().chain(assessments) {
+            sections
+                .iter()
+                .flat_map(|s| &s.materials)
+                .for_each(|item| add(&item.item_id, item.role.relation()));
+            for id in materials
+                .iter()
+                .chain(assessments)
+                .chain(sections.iter().flat_map(|s| &s.assessments))
+            {
                 add(id, Relation::Contains);
             }
             for resource in resources {
@@ -1050,6 +1067,28 @@ fn append_data_references(data: &Content, links: &mut BTreeSet<Link>) {
     }
 }
 
+fn append_section_materials(
+    sections: &[crate::instruction::Section],
+    result: &mut Vec<(String, &'static [&'static str])>,
+) {
+    for item in sections.iter().flat_map(|s| &s.materials) {
+        result.push((
+            item.item_id.clone(),
+            &[
+                "lesson",
+                "concept",
+                "term",
+                "article",
+                "worked_example",
+                "resource",
+            ][..],
+        ));
+        if let Some(id) = &item.lesson_id {
+            result.push((id.clone(), &["lesson"][..]));
+        }
+    }
+}
+
 fn append_data_typed_references(
     data: &Content,
     result: &mut Vec<(String, &'static [&'static str])>,
@@ -1059,6 +1098,7 @@ fn append_data_typed_references(
             primary,
             branches,
             exclusions,
+            assessments,
             ..
         } => {
             for id in primary.iter().chain(branches.iter().flat_map(|b| {
@@ -1070,6 +1110,11 @@ fn append_data_typed_references(
                 result.push((id.clone(), &["topic"][..]));
             }
             result.extend(
+                assessments
+                    .iter()
+                    .map(|id| (id.clone(), &["assessment"][..])),
+            );
+            result.extend(
                 exclusions
                     .iter()
                     .flat_map(|e| &e.pointers)
@@ -1079,9 +1124,11 @@ fn append_data_typed_references(
         Content::Topic {
             materials,
             resources,
+            sections,
             assessments,
             ..
         } => {
+            append_section_materials(sections, result);
             for id in materials {
                 result.push((
                     id.clone(),
@@ -1091,7 +1138,10 @@ fn append_data_typed_references(
             for resource in resources {
                 result.push((resource.resource_id.clone(), &["resource"][..]));
             }
-            for id in assessments {
+            for id in assessments
+                .iter()
+                .chain(sections.iter().flat_map(|s| &s.assessments))
+            {
                 result.push((id.clone(), &["assessment"][..]));
             }
         }
@@ -1138,8 +1188,12 @@ impl Document {
             Content::Topic {
                 objectives,
                 resources,
+                sections,
                 ..
-            } => validate_topic(objectives, resources)?,
+            } => {
+                validate_topic(objectives, resources)?;
+                crate::instruction::validate_sections(sections, objectives)?;
+            }
             Content::Lesson { assessments } => {
                 if !unique(assessments.clone()) {
                     return Err("lesson assessments must be distinct".into());

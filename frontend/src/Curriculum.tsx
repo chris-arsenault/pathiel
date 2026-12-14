@@ -1,3 +1,4 @@
+import { PathChecks } from "./InstructionRoute";
 import { GuidanceLinks } from "./GuidanceLinks";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -350,6 +351,7 @@ export function PathPage() {
               <PathGraph detail={detail} />
             )}
           </Section>
+          {path.data.assessments && <PathChecks ids={path.data.assessments} />}
           <BeyondPath detail={detail} />
           <GuidanceLinks links={detail.guidance_backlinks} />
         </div>

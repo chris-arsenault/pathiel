@@ -57,6 +57,27 @@ fn tool(
     })
 }
 
+fn sections_schema() -> Value {
+    let material = schema(
+        json!({
+            "item_id": string(),
+            "role": {"type":"string", "enum":["instruction","prerequisite","reference","extension"]},
+            "required": {"type":"boolean", "description":"Extensions are always supplementary."},
+            "objective_ids": string_array(),
+            "lesson_id": {"type":"string", "description":"Limit to a guided lesson in this section."}
+        }),
+        &["item_id", "role", "required"],
+    );
+    json!({"type":"array", "description":"In study order. Materials inherit objectives unless narrowed by ID.",
+        "items":schema(json!({
+            "id":string(), "title":string(), "description":string(),
+            "objective_ids":string_array(),
+            "prerequisites":{"type":"array","items":string(),"description":"Advisory section IDs in this topic."},
+            "materials":{"type":"array","items":material},
+            "assessments":string_array()
+        }), &["id","title"])})
+}
+
 fn source_schema() -> Value {
     schema(
         json!({
@@ -154,6 +175,13 @@ fn orientation_and_reading_tools() -> Vec<Value> {
             "Check a path's outcomes, exclusions and authoring_emphasis before proposing changes. Read its primary route, canonical and personal branches, topic summaries, activity, and understanding state.",
             json!({ "id": string() }),
             &["id"],
+            true,
+        ),
+        tool(
+            "get_instruction",
+            "Resolve item IDs to current instructional sections, materials, assessment scopes and personal study and evidence. For question targets match item_id to the topic and objective_id within its sections.",
+            json!({"item_ids": string_array()}),
+            &["item_ids"],
             true,
         ),
         tool(
@@ -303,6 +331,7 @@ fn authoring_tools() -> Vec<Value> {
                 "body": string(),
                 "depth": string(),
                 "objectives": { "type": "array", "items": schema(json!({ "id": string(), "text": string() }), &["id", "text"]) },
+                "sections": sections_schema(),
                 "materials": string_array(),
                 "resources": {
                     "type": "array",
@@ -338,6 +367,7 @@ fn authoring_tools() -> Vec<Value> {
                 "goal": string(),
                 "authoring_emphasis": string(),
                 "body": string(),
+                "assessments": string_array(),
                 "primary": string_array(),
                 "branches": { "type": "array", "items": object() },
                 "outcomes": { "type": "array", "items": schema(json!({ "id": string(), "text": string() }), &["id", "text"]) },
@@ -474,7 +504,7 @@ fn deletion_tools() -> Vec<Value> {
         ),
         tool(
             "delete_assessment",
-            "Withdraw an assessment after unlinking it from topics and lessons. Its questions remain available unless separately deleted.",
+            "Withdraw an assessment after unlinking it from paths, topics, sections and lessons. Its questions remain available unless separately deleted.",
             single.clone(),
             &["id"],
             false,
@@ -488,7 +518,7 @@ fn deletion_tools() -> Vec<Value> {
         ),
         tool(
             "delete_question_bank",
-            "Withdraw ALL questions and assessments in one exact collection and remove them from its topic and lesson assessment lists. Other published references block the entire change. Keeps learner history.",
+            "Withdraw ALL questions and assessments in one exact collection and remove them from its path, topic, section and lesson assessment lists. Other published references block the entire change. Keeps learner history.",
             json!({"collection":string()}),
             &["collection"],
             false,
@@ -883,6 +913,8 @@ mod tests {
         let fields = |name: &str| {
             &list.iter().find(|t| t["name"] == name).unwrap()["inputSchema"]["properties"]
         };
+        assert_eq!(fields("save_path")["assessments"], string_array());
+        assert_eq!(fields("save_topic")["sections"], sections_schema());
         assert_eq!(fields("save_question")["difficulty"], difficulty_schema());
         assert_eq!(fields("search")["difficulty"], difficulty_schema());
         let assessment = fields("save_assessment");
@@ -937,13 +969,14 @@ mod tests {
         let author = Actor::authenticated("owner", Role::Author);
         let list = tools_for_actor(&author);
         let names: Vec<&str> = list.iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(names.len(), 40);
+        assert_eq!(names.len(), 41);
         let required = [
             "orient",
             "guide",
             "search",
             "read",
             "get_path",
+            "get_instruction",
             "get_widget_build",
             "submit_question_review",
             "get_question_reviews",
@@ -979,7 +1012,7 @@ mod tests {
             .iter()
             .filter_map(|t| t["name"].as_str())
             .collect();
-        assert_eq!(learner_names.len(), 21);
+        assert_eq!(learner_names.len(), 22);
         assert!(
             AUTHOR_ONLY_TOOLS
                 .iter()

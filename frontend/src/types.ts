@@ -1,3 +1,5 @@
+import type { Objective, TopicData } from "./instruction";
+export type { Objective, TopicData };
 export type ContentKind =
   | "path"
   | "topic"
@@ -20,7 +22,6 @@ export type Relation =
   | "assesses"
   | "embeds";
 export type LinkRef = { target_id: string; relation: Relation };
-export type Objective = { id: string; text: string };
 export type Branch = {
   id: string;
   title: string;
@@ -71,14 +72,7 @@ export type PathData = {
   outcomes?: Objective[];
   exclusions?: Exclusion[];
   authoring_emphasis?: string;
-};
-export type TopicData = {
-  type: "topic";
-  objectives: Objective[];
-  materials: string[];
-  resources: ResourceUse[];
-  assessments: string[];
-  depth: string;
+  assessments?: string[];
 };
 export type ResourceData = {
   type: "resource";

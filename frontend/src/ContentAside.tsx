@@ -41,6 +41,12 @@ function LinkList({ title, items }: { title: string; items: LinkItem[] }) {
   );
 }
 
+function sectionItems(topic: TopicData | null) {
+  return (
+    topic?.sections?.flatMap((s) => [...s.assessments, ...s.materials.map((m) => m.item_id)]) ?? []
+  );
+}
+
 /** Items shown elsewhere on the page are not repeated in the margin. */
 function connections(ctx: Context, topic: TopicData | null) {
   const doc = ctx.content.document;
@@ -50,6 +56,7 @@ function connections(ctx: Context, topic: TopicData | null) {
     ...(topic?.materials ?? []),
     ...(topic?.assessments ?? []),
     ...lessonAssessments,
+    ...sectionItems(topic),
     ...(topic?.resources.map((r) => r.resource_id) ?? []),
   ]);
   const by = (relations: string[]) =>

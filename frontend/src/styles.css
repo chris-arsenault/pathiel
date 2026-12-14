@@ -2762,3 +2762,149 @@ h2.editor-title:only-child,
   gap: 4px;
   margin-top: 4px;
 }
+
+/* Instructional sections and lesson context */
+.study-section,
+.lesson-context {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  scroll-margin-top: calc(var(--topbar) + 18px);
+  overflow-wrap: anywhere;
+}
+.study-section {
+  padding: 18px 0 28px 38px;
+  border-top: 1px solid var(--rule-strong);
+}
+.study-section header,
+.route-order,
+.route-links,
+.route-goal,
+.route-result {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.study-section header {
+  position: relative;
+}
+.study-section h3 {
+  font: 600 22px/1.22 var(--serif);
+  color: var(--ink-strong);
+}
+.route-number {
+  position: absolute;
+  left: -38px;
+  top: 1px;
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--surface);
+  font: 500 13px var(--mono);
+}
+.study-section p {
+  margin: 0;
+  line-height: 1.55;
+}
+.study-section h4,
+.lesson-context h4 {
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 7px;
+}
+.route-progress,
+.route-meta,
+.route-links,
+.route-result > span {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.route-progress {
+  margin-left: auto;
+}
+.route-meta::first-letter {
+  text-transform: uppercase;
+}
+.route-meta:empty {
+  display: none;
+}
+.route-links {
+  align-items: center;
+}
+.route-links a,
+.route-extra summary {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+.route-links a:hover {
+  text-decoration-color: currentColor;
+}
+.route-extra summary {
+  cursor: pointer;
+  margin-bottom: 12px;
+}
+.route-goal {
+  justify-content: space-between;
+}
+.route-goal > span:first-child {
+  font: 17px/1.4 var(--serif);
+}
+.lesson-context {
+  border-left: 3px solid var(--ink);
+  padding: 12px 16px;
+  background: var(--paper);
+}
+.lesson-context > .route-links:first-child {
+  justify-content: space-between;
+}
+.route-results {
+  margin: 16px 0 24px;
+}
+.route-result {
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.route-result .row-main {
+  flex: 1 1 260px;
+}
+.route-order {
+  align-items: center;
+}
+.route-order strong {
+  margin-right: auto;
+  font-size: 14px;
+}
+.source-editor .source-editor {
+  background: var(--surface);
+}
+@media (max-width: 580px) {
+  .study-section {
+    padding-left: 0;
+  }
+  .study-section header {
+    padding-left: 34px;
+  }
+  .route-number {
+    left: 0;
+  }
+  .route-progress {
+    margin-left: 0;
+  }
+  .study-section .source,
+  .lesson-context .source {
+    flex-wrap: wrap;
+  }
+  .study-section .source .row-main,
+  .lesson-context .source .row-main {
+    flex: 1 1 150px;
+  }
+}

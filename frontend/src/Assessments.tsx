@@ -14,29 +14,18 @@ import {
 } from "./components";
 import { useCrumbs } from "./crumbs";
 import { MODE_LABEL } from "./library";
-import { listLocalAttempts, startLocalAssessment } from "./localPractice";
+import { listLocalAttempts } from "./localPractice";
 import { useSession } from "./sessionContext";
 import type { Attempt, AttemptDetail, Summary } from "./types";
-
-function startButtonLabel(hasTaken: boolean, anonymous: boolean): string {
-  if (hasTaken) {
-    return "Retake";
-  }
-  return anonymous ? "Practice" : "Start";
-}
 
 function AvailableRow({
   item,
   attempts,
-  pending,
   anonymous,
-  onStart,
 }: {
   item: Summary;
   attempts: Attempt[];
-  pending: boolean;
   anonymous: boolean;
-  onStart: (id: string) => void;
 }) {
   const last = attempts.find((a) => a.assessment_id === item.id && a.submitted_at);
   const fallbackMeta = anonymous ? "Local practice" : "Not taken yet";
@@ -58,14 +47,9 @@ function AvailableRow({
           fallbackMeta
         )}
       </span>
-      <button
-        type="button"
-        className="btn btn-secondary btn-sm"
-        disabled={pending}
-        onClick={() => onStart(item.id)}
-      >
-        {startButtonLabel(Boolean(last), anonymous)}
-      </button>
+      <Link className="btn btn-secondary btn-sm" to={itemHref(item.id)}>
+        View scope
+      </Link>
     </li>
   );
 }
@@ -126,17 +110,13 @@ function LocalPracticeBanner({ onSignIn }: { onSignIn: () => void }) {
 function AvailableSection({
   items,
   attempts,
-  pending,
   anonymous,
   canAuthor,
-  onStart,
 }: {
   items: Summary[];
   attempts: Attempt[];
-  pending: boolean;
   anonymous: boolean;
   canAuthor: boolean;
-  onStart: (id: string) => void;
 }) {
   const emptyText = canAuthor
     ? "No assessments yet. Create one in Authoring from published questions."
@@ -146,14 +126,7 @@ function AvailableSection({
       {items.length > 0 ? (
         <ul className="list">
           {items.map((i) => (
-            <AvailableRow
-              key={i.id}
-              item={i}
-              attempts={attempts}
-              pending={pending}
-              anonymous={anonymous}
-              onStart={onStart}
-            />
+            <AvailableRow key={i.id} item={i} attempts={attempts} anonymous={anonymous} />
           ))}
         </ul>
       ) : (
@@ -195,17 +168,6 @@ export function AssessmentsPage() {
   const nav = useNavigate();
   const [items, attempts] = state.data ?? [[], []];
   const go = useCallback((d: AttemptDetail) => nav(attemptHref(d.attempt.id)), [nav]);
-  const start = useCallback(
-    (id: string) =>
-      action.run(
-        () =>
-          session.isAnonymous
-            ? startLocalAssessment(id)
-            : operation<AttemptDetail>("start_assessment", { id }),
-        go
-      ),
-    [action, go, session.isAnonymous]
-  );
   const startReview = useCallback(
     () => action.run(() => operation<AttemptDetail>("start_review", { limit: 6 }), go),
     [action, go]
@@ -240,10 +202,8 @@ export function AssessmentsPage() {
           <AvailableSection
             items={items}
             attempts={attempts}
-            pending={action.pending}
             anonymous={session.isAnonymous}
             canAuthor={session.canAuthor}
-            onStart={start}
           />
           <CompletedSection attempts={done} />
         </>

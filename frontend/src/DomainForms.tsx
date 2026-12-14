@@ -309,15 +309,15 @@ export function ResourceForm({ index, existing, onSaved }: EditorProps) {
 const BLANK_PATH: PathData = { type: "path", goal: "", primary: [], branches: [] };
 
 function initialPath(doc: Document | undefined) {
-  const {
-    goal,
-    primary,
-    branches,
-    outcomes = [],
-    exclusions = [],
-    authoring_emphasis = "",
-  } = dataOf(doc, BLANK_PATH);
-  return { ...baseFields(doc), goal, primary, branches, outcomes, exclusions, authoring_emphasis };
+  const data = dataOf(doc, BLANK_PATH);
+  return {
+    ...baseFields(doc),
+    ...data,
+    assessments: data.assessments ?? [],
+    outcomes: data.outcomes ?? [],
+    exclusions: data.exclusions ?? [],
+    authoring_emphasis: data.authoring_emphasis ?? "",
+  };
 }
 
 function pathPayload(
@@ -333,6 +333,7 @@ function pathPayload(
     goal: d.goal,
     primary: d.primary,
     branches: d.branches,
+    assessments: d.assessments,
     outcomes: d.outcomes,
     exclusions: d.exclusions,
     authoring_emphasis: d.authoring_emphasis,
@@ -381,6 +382,14 @@ export function PathForm({ index, existing, onSaved }: EditorProps) {
           branches from the path page.
         </p>
       )}
+      <ContentPicker
+        label="Path assessments"
+        options={index.options}
+        kinds={ASSESSMENT_KINDS}
+        value={d.assessments}
+        onChange={field("assessments")}
+        multiple
+      />
       <ExclusionsEditor path={d} options={index.options} onChange={field("exclusions")} />
       <TextAreaField
         label="Authoring emphasis"

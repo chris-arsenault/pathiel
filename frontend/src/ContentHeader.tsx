@@ -141,7 +141,7 @@ export function ContentHeader({
       </div>
       {session.isAuthenticated && (
         <div className="doc-actions">
-          {topic && (
+          {!["assessment", "question", "widget"].includes(doc.data.type) && (
             <StudyAction activity={ctx.profile.activity} pending={pending} onMark={onMark} />
           )}
           {menuItems.length > 0 && <Menu label="More actions" items={menuItems} />}

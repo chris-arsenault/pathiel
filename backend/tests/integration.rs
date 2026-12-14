@@ -2481,3 +2481,116 @@ async fn only_current_exemplar_references_block_withdrawal() {
         StatusCode::OK
     );
 }
+
+#[tokio::test]
+async fn instructional_routes_are_versioned_and_resolve_from_both_directions() {
+    let (_container, state) = seeded_state().await;
+    let sections = json!([
+        {"id":"first","title":"First", "objective_ids":["obj-wd"],
+         "materials":[
+            {"item_id":"dl:guided","role":"instruction","required":true,"objective_ids":["obj-wd"]},
+            {"item_id":"dl:adamw","role":"reference","required":false,"lesson_id":"dl:guided"}
+         ], "assessments":["dl:opt-quiz"]},
+        {"id":"second","title":"Second","prerequisites":["first"]}
+    ]);
+    mcp_result(
+        &state,
+        "batch_save",
+        json!({"collection":"deep-learning","items":[
+            {"kind":"lesson","id":"dl:guided","title":"Guided","assessments":["dl:opt-quiz"]},
+            {"kind":"topic","id":"dl:opt","sections":sections},
+            {"kind":"path","id":"dl:path","assessments":["dl:opt-quiz"]}
+        ]}),
+    )
+    .await;
+    mcp_result(
+        &state,
+        "save_topic",
+        json!({"id":"dl:opt","summary":"Edited"}),
+    )
+    .await;
+    let path = mcp_result(&state, "get_path", json!({"id":"dl:path"})).await;
+    assert_eq!(path["document"]["data"]["assessments"][0], "dl:opt-quiz");
+    let topics = path["topics"].as_array().unwrap();
+    let opt = &topics.iter().find(|t| t["id"] == "dl:opt").unwrap()["data"];
+    assert_eq!(opt["sections"][1]["prerequisites"][0], "first");
+    assert_eq!(opt["materials"][0], "dl:adamw");
+    assert!(
+        topics.iter().find(|t| t["id"] == "dl:moe").unwrap()["data"]
+            .get("sections")
+            .is_none()
+    );
+
+    for event in ["completed", "opened"] {
+        mcp_result(
+            &state,
+            "record_activity",
+            json!({"id":"dl:guided","event":event}),
+        )
+        .await;
+    }
+    let query = json!({"item_ids":["dl:adamw"]});
+    let route = mcp_result(&state, "get_instruction", query.clone()).await;
+    assert_eq!(
+        route["owners"][0]["sections"][0]["materials"][1]["lesson_id"],
+        "dl:guided"
+    );
+    assert_eq!(route["items"]["dl:guided"]["title"], "Guided");
+    assert_eq!(route["activity"][0]["event"], "completed");
+    assert_eq!(route["understanding"], json!([]));
+    let bob = mcp_call_json(&state, "bob", "get_instruction", query).await;
+    assert_eq!(
+        bob["result"]["structuredContent"]["result"]["activity"],
+        json!([])
+    );
+    let scopes = author_op(
+        &state,
+        "get_instruction",
+        json!({"item_ids":["dl:opt-quiz","dl:q-choice"]}),
+    )
+    .await
+    .1;
+    assert_eq!(scopes["owners"].as_array().unwrap().len(), 3);
+    assert!(scopes["items"].get("dl:q-choice").is_none());
+    let deleted = mcp_result(
+        &state,
+        "delete_question_bank",
+        json!({"collection":"deep-learning"}),
+    )
+    .await;
+    assert_eq!(deleted["paths_updated"], 1);
+    assert_eq!(deleted["topics_updated"], 1);
+    let route = mcp_result(&state, "get_instruction", json!({"item_ids":["dl:opt"]})).await;
+    assert_eq!(route["owners"][0]["sections"][0]["assessments"], json!([]));
+}
+
+#[tokio::test]
+async fn instructional_routes_reject_dangling_or_mistyped_associations() {
+    let (_container, state) = seeded_state().await;
+    for patch in [
+        json!({"objective_ids":["obj-route"]}),
+        json!({"prerequisites":["missing"]}),
+        json!({"prerequisites":["s"]}),
+        json!({"assessments":["dl:adamw"]}),
+        json!({"materials":[{"item_id":"dl:q-choice","role":"instruction","required":true}]}),
+        json!({"materials":[{"item_id":"dl:adamw","role":"instruction","required":true},
+            {"item_id":"dl:opt","role":"reference","required":false,"lesson_id":"dl:adamw"}]}),
+        json!({"materials":[{"item_id":"dl:adamw","role":"reference","required":false,"lesson_id":"missing"}]}),
+    ] {
+        let mut section = json!({"id":"s","title":"Section"});
+        section
+            .as_object_mut()
+            .unwrap()
+            .extend(patch.as_object().unwrap().clone());
+        let reply = mcp_call_json(
+            &state,
+            "alice",
+            "save_topic",
+            json!({"id":"dl:opt","sections":[section]}),
+        )
+        .await;
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+    }
+    let route = mcp_result(&state, "get_instruction", json!({"item_ids":["dl:opt"]})).await;
+    assert_eq!(route["owners"][0]["sections"], json!([]));
+}

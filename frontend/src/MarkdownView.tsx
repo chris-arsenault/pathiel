@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ArrowRight, ChevronDown, ChevronRight, ClipboardCheck } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -7,12 +7,8 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeHighlight from "rehype-highlight";
 import DOMPurify from "dompurify";
-import { attemptHref, itemHref, operation } from "./api";
-import { useAction } from "./hooks";
-import { ErrorMessage } from "./components";
+import { itemHref } from "./api";
 import { youtubeEmbed } from "./media";
-import { startLocalAssessment } from "./localPractice";
-import { useSession } from "./sessionContext";
 import { WidgetFrame } from "./WidgetFrame";
 import {
   parseCheckEmbed,
@@ -20,7 +16,7 @@ import {
   parseWidgetEmbed,
   type MarkdownSegment,
 } from "./markdownBlocks";
-import type { AttemptDetail, ResourceData } from "./types";
+import type { ResourceData } from "./types";
 import "katex/dist/katex.min.css";
 
 const MERMAID_THEME = {
@@ -108,24 +104,6 @@ function EmbeddedWidget({ raw }: { raw: string }) {
 
 function EmbeddedCheck({ raw }: { raw: string }) {
   const parsed = useMemo(() => parseCheckEmbed(raw), [raw]);
-  const nav = useNavigate();
-  const action = useAction();
-  const session = useSession();
-  const id = "id" in parsed ? parsed.id : "";
-
-  const start = useCallback(() => {
-    if (!id) {
-      return;
-    }
-    action.run(
-      () =>
-        session.isAnonymous
-          ? startLocalAssessment(id)
-          : operation<AttemptDetail>("start_assessment", { id }),
-      (d) => nav(attemptHref(d.attempt.id))
-    );
-  }, [action, id, nav, session.isAnonymous]);
-
   if ("error" in parsed) {
     return (
       <div className="inline-check inline-check-err" role="alert">
@@ -139,20 +117,11 @@ function EmbeddedCheck({ raw }: { raw: string }) {
         <ClipboardCheck size={16} aria-hidden="true" />
         <div>
           <strong>{parsed.title ?? "Check your understanding"}</strong>
-          <div className="inline-check-sub">
-            Independent assessment · <Link to={itemHref(parsed.id)}>View details</Link>
-          </div>
         </div>
       </div>
-      <button
-        type="button"
-        className="btn btn-primary btn-sm"
-        disabled={action.pending}
-        onClick={start}
-      >
-        {session.isAnonymous ? "Practice check" : "Start check"} <ArrowRight size={14} />
-      </button>
-      <ErrorMessage error={action.error} />
+      <Link className="btn btn-primary btn-sm" to={itemHref(parsed.id)}>
+        View assessment <ArrowRight size={14} />
+      </Link>
     </div>
   );
 }

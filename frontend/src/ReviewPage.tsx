@@ -1,3 +1,4 @@
+import { useInstruction } from "./instruction";
 import { useCallback } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { LogIn, RotateCcw } from "lucide-react";
@@ -18,7 +19,7 @@ import { NoteItem } from "./Annotations";
 import { EvidenceLog } from "./EvidenceLog";
 import { useSession } from "./sessionContext";
 import { UnderstandingCard } from "./understanding";
-import { groupByTarget, useObjectiveTexts } from "./understandingData";
+import { groupByTarget } from "./understandingData";
 import type { AttemptDetail, OrientData, Profile } from "./types";
 
 type View = "review" | "understanding" | "evidence";
@@ -56,7 +57,7 @@ function Pending({ orient }: { orient: OrientData }) {
 
 function ToReview({ orient, onReload }: { orient: OrientData; onReload: () => void }) {
   const groups = groupByTarget(orient.review_gaps);
-  const texts = useObjectiveTexts(orient.review_gaps);
+  const route = useInstruction(groups.map((g) => g.targetId));
   const gotchas = orient.open_notes.filter((n) => n.kind === "gotcha");
   const practice = orient.recommended_assessments ?? [];
   return (
@@ -65,7 +66,7 @@ function ToReview({ orient, onReload }: { orient: OrientData; onReload: () => vo
         <Pending orient={orient} />
         <Section title="Gaps" count={groups.length}>
           {groups.length > 0 ? (
-            groups.map((g) => <UnderstandingCard key={g.targetId} group={g} texts={texts} />)
+            groups.map((g) => <UnderstandingCard key={g.targetId} group={g} data={route.data} />)
           ) : (
             <Empty>
               No gaps in your recorded evidence. Assessments and tutor sessions add evidence.
@@ -104,7 +105,7 @@ function ToReview({ orient, onReload }: { orient: OrientData; onReload: () => vo
 
 function AllUnderstanding({ profile }: { profile: Profile }) {
   const groups = groupByTarget(profile.understanding);
-  const texts = useObjectiveTexts(profile.understanding);
+  const route = useInstruction(groups.map((g) => g.targetId));
   if (groups.length === 0) {
     return (
       <Empty>
@@ -115,7 +116,7 @@ function AllUnderstanding({ profile }: { profile: Profile }) {
   return (
     <div className="u-grid">
       {groups.map((g) => (
-        <UnderstandingCard key={g.targetId} group={g} texts={texts} showRationale={false} />
+        <UnderstandingCard key={g.targetId} group={g} data={route.data} showRationale={false} />
       ))}
     </div>
   );

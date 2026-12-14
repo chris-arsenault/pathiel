@@ -1,3 +1,5 @@
+import { useInstruction, type Instruction } from "./instruction";
+import { InstructionRoute } from "./InstructionRoute";
 import { useCallback, useEffect } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, ExternalLink } from "lucide-react";
@@ -110,10 +112,56 @@ function ReadingBody({ document, topic }: { document: Document; topic: TopicData
   if (document.body) {
     return <Markdown>{document.body}</Markdown>;
   }
-  if (topic || document.data.type === "widget") {
+  if (topic || document.data.type === "widget" || document.data.type === "assessment") {
     return null;
   }
   return <Empty>This {kindLabel(document.data.type).toLowerCase()} has no text yet.</Empty>;
+}
+
+function extraMaterials(topic: TopicData) {
+  const ids = new Set(topic.sections?.flatMap((s) => s.materials.map((m) => m.item_id)));
+  return {
+    ...topic,
+    materials: topic.materials.filter((id) => !ids.has(id)),
+    resources: topic.resources.filter((r) => !ids.has(r.resource_id)),
+  };
+}
+function TopicMaterials({ ctx, topic }: { ctx: Context; topic: TopicData }) {
+  const extra = extraMaterials(topic);
+  const list = (
+    <>
+      <Materials ctx={ctx} topic={extra} />
+      <Sources ctx={ctx} topic={extra} />
+    </>
+  );
+  if (!topic.sections?.length) {
+    return list;
+  }
+  return extra.materials.length || extra.resources.length ? (
+    <details className="route-extra">
+      <summary>More materials and sources</summary>
+      {list}
+    </details>
+  ) : null;
+}
+
+const EMPTY_ROUTE: Instruction = { owners: [], items: {}, activity: [] };
+
+function ReadingContext({ ctx, topic }: { ctx: Context; topic: TopicData | null }) {
+  const doc = ctx.content.document;
+  const route = useInstruction(topic && !topic.sections?.length ? [] : [doc.id]);
+  if (doc.data.type === "assessment" && route.loading) {
+    return <Loading />;
+  }
+  return (
+    <>
+      <ErrorMessage error={route.error} />
+      <InstructionRoute doc={doc} data={route.data ?? EMPTY_ROUTE}>
+        <ReadingBody document={doc} topic={topic} />
+        <KindExtras ctx={ctx} />
+      </InstructionRoute>
+    </>
+  );
 }
 
 function Reading({ ctx, path }: { ctx: Context; path: PathDetail | null }) {
@@ -127,13 +175,11 @@ function Reading({ ctx, path }: { ctx: Context; path: PathDetail | null }) {
       {lessonAssessments.length > 0 && (
         <LessonCheckBar ctx={ctx} assessmentIds={lessonAssessments} />
       )}
-      <ReadingBody document={document} topic={topic} />
-      <KindExtras ctx={ctx} />
+      <ReadingContext ctx={ctx} topic={topic} />
       {lessonAssessments.length > 0 && <Checks ctx={ctx} assessmentIds={lessonAssessments} />}
       {topic && (
         <>
-          <Materials ctx={ctx} topic={topic} />
-          <Sources ctx={ctx} topic={topic} />
+          <TopicMaterials ctx={ctx} topic={topic} />
           <Checks ctx={ctx} assessmentIds={topic.assessments} />
         </>
       )}

@@ -9,6 +9,7 @@ pub mod domain;
 pub mod error;
 mod guidance;
 pub mod guide;
+pub mod instruction;
 pub mod lambda_api;
 pub mod learner;
 pub mod mcp;

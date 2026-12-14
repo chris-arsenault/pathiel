@@ -1,3 +1,4 @@
+import { InstructionFeedback } from "./InstructionFeedback";
 import { useCallback, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
@@ -386,6 +387,7 @@ export function AttemptPage() {
       />
       <LocalAttemptBanner local={local} anonymous={session.isAnonymous} onSignIn={session.signIn} />
       <DiagnosticSummary detail={detail} />
+      {detail.attempt.submitted_at && <InstructionFeedback detail={detail} />}
       <ErrorMessage error={action.error} />
       <div className="attempt">
         <QuestionNav detail={detail} index={index} onSelect={setIndex} />

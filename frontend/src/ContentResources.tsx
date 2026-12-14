@@ -98,7 +98,17 @@ function Player({ src, title }: { src: string; title: string }) {
   );
 }
 
-function SourceItem({ use, fallbackTitle }: { use: ResourceUse; fallbackTitle: string }) {
+export function SourceItem({
+  use,
+  fallbackTitle,
+  label,
+  target,
+}: {
+  use: ResourceUse;
+  fallbackTitle: string;
+  label?: string;
+  target?: string;
+}) {
   const player = useToggle();
   const { doc, data } = useResource(use.resource_id);
   const title = doc?.title ?? fallbackTitle;
@@ -109,9 +119,10 @@ function SourceItem({ use, fallbackTitle }: { use: ResourceUse; fallbackTitle: s
     <li className="source">
       <KindIcon kind="resource" />
       <div className="row-main">
-        <Link className="row-title" to={itemHref(use.resource_id)}>
+        <Link className="row-title" to={itemHref(use.resource_id)} target={target} rel="noopener">
           {title}
         </Link>
+        <span className="route-meta">{label}</span>
         {data && <span className="source-cite">{citation(data)}</span>}
         {use.purpose && <p className="source-purpose">{use.purpose}</p>}
         {where && <span className="source-where">{where}</span>}

@@ -714,7 +714,7 @@ impl Store {
         Ok(personal)
     }
 
-    async fn load_path_learner_overlay(
+    pub(crate) async fn load_path_learner_overlay(
         &self,
         user: &str,
         ids: &[String],

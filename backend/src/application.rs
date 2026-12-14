@@ -265,6 +265,7 @@ fn parse_topic_item(args: &Value) -> Result<UpsertItem> {
         materials: optional_typed(args, "materials")?,
         resources: optional_typed(args, "resources")?,
         assessments: optional_typed(args, "assessments")?,
+        sections: optional_typed(args, "sections")?,
         depth: optional(args, "depth").unwrap_or("").to_owned(),
     };
     build_upsert(args, data, None, extra_links)
@@ -272,6 +273,7 @@ fn parse_topic_item(args: &Value) -> Result<UpsertItem> {
 
 fn parse_path_item(args: &Value) -> Result<UpsertItem> {
     let data = Content::Path {
+        assessments: optional_typed(args, "assessments")?,
         goal: required(args, "goal")?.to_owned(),
         primary: optional_typed(args, "primary")?,
         branches: optional_typed(args, "branches")?,
@@ -487,6 +489,10 @@ impl Application {
                     .await?
             }
             "read" | "get_path" => self.read_item(actor, operation, args).await?,
+            "get_instruction" => {
+                let ids: Vec<String> = optional_typed(args, "item_ids")?;
+                self.store.instruction(actor.user_id(), &ids).await?
+            }
             "get_widget_build" => {
                 self.store
                     .get_widget_build(required(args, "id")?, optional_i32(args, "revision"))
