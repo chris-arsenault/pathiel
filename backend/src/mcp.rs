@@ -5,6 +5,7 @@
 use crate::{
     application::{Application, Client},
     auth::Actor,
+    domain::GUIDANCE_SCOPES,
 };
 use serde_json::{Value, json};
 
@@ -122,15 +123,15 @@ fn orientation_and_reading_tools() -> Vec<Value> {
     vec![
         tool(
             "orient",
-            "Skip this tool for blind question review. Get immediate workspace context: active learning paths and next topic, recent sessions, review gaps, pending rubric evaluations, and open notes/questions/gotchas. Call get_path for outcomes and exclusions before reviewing a path.",
+            "Skip this tool for blind question review. Get north_star_revision, guidance_scopes with revisions and workspace context: active learning paths and next topic, recent sessions, review gaps, pending rubric evaluations, and open notes/questions/gotchas. Call get_path for outcomes and exclusions before reviewing a path.",
             json!({}),
             &[],
             true,
         ),
         tool(
             "guide",
-            "Read just-in-time documentation for Pathiel workflows and contracts. Omit topic for index, or pass: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown, widgets, widget_sdk. For blind review, call this first with topic='blind_review'.",
-            json!({ "topic": string() }),
+            "Read north_star or any item kind for body, exemplars and revision. Omit revision for current guidance. Also provides workflow documentation. Omit topic for index, or pass: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown, widgets, widget_sdk. For blind review, call this first with topic='blind_review'.",
+            json!({ "topic": string(), "revision":{"type":"integer","minimum":1} }),
             &[],
             true,
         ),
@@ -143,14 +144,14 @@ fn orientation_and_reading_tools() -> Vec<Value> {
         ),
         tool(
             "read",
-            "Read published material and links without answer keys. Set include_personal for learner context, provenance and related material.",
+            "Read published material and links without answer keys. Authors also see guidance_backlinks for exemplars. Set include_personal for learner context, provenance and related material.",
             json!({ "id": string(), "include_personal": { "type": "boolean" } }),
             &["id"],
             true,
         ),
         tool(
             "get_path",
-            "Check a path's outcomes and exclusions before proposing changes. Read its primary route, canonical and personal branches, topic summaries, activity, and understanding state.",
+            "Check a path's outcomes, exclusions and authoring_emphasis before proposing changes. Read its primary route, canonical and personal branches, topic summaries, activity, and understanding state.",
             json!({ "id": string() }),
             &["id"],
             true,
@@ -168,6 +169,20 @@ fn orientation_and_reading_tools() -> Vec<Value> {
 fn authoring_tools() -> Vec<Value> {
     let revision = json!({"type":["integer","null"], "minimum":1, "maximum":i32::MAX});
     vec![
+        tool(
+            "save_guidance",
+            "Author only. Read north_star and the target scope first. Edit Markdown or replace exemplar IDs. Type sections are ## Purpose, ## Shape, ## Done when, ## Anti-patterns. No content changes.",
+            json!({"scope":{"type":"string","enum":GUIDANCE_SCOPES},"body":string(),"exemplars":string_array(),"expected_revision":revision}),
+            &["scope"],
+            false,
+        ),
+        tool(
+            "list_outdated_items",
+            "Author only. List current items saved under older guidance for north_star or one kind. Omits items from before tracking. Page by 200 using offset.",
+            json!({"scope":{"type":"string","enum":GUIDANCE_SCOPES},"offset":{"type":"integer","minimum":0}}),
+            &["scope"],
+            true,
+        ),
         tool(
             "read_questions",
             "Read published questions without creating an attempt. Pass question_ids in order, or collection with optional target_id and offset (100 per page). Set include_answers=true to inspect keys, explanations and targets. For blind review, first follow guide(topic='blind_review'). Start with include_choices=false and keep answers hidden until independent findings for the entire bank are recorded.",
@@ -210,7 +225,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_knowledge",
-            "Create with id, kind and title. Lessons accept optional assessments to launch before or after reading. To edit existing knowledge, send id and only changed fields.",
+            "Read guide for north_star and the item kind (lesson, concept, term, article or worked_example) first. Create with id, kind and title. Lessons accept optional assessments to launch before or after reading. To edit existing knowledge, send id and only changed fields.",
             json!({
                 "id": string(),
                 "kind": { "type": "string", "enum": ["lesson", "concept", "term", "article", "worked_example"] },
@@ -229,7 +244,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_widget",
-            "Create a reusable interactive React/TypeScript widget with id, title and source (runtime defaults to v1). Compiles and validates before committing so failed builds never break the published revision. To edit, send id and only changed fields.",
+            "Read guide for north_star and widget first. Create a reusable interactive React/TypeScript widget with id, title and source (runtime defaults to v1). Compiles and validates before committing so failed builds never break the published revision. To edit, send id and only changed fields.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -260,7 +275,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_resource",
-            "Create an external resource with id, title, url and resource_type. To edit, send id and changed fields.",
+            "Read guide for north_star and resource first. Create an external resource with id, title, url and resource_type. To edit, send id and changed fields.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -280,7 +295,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_topic",
-            "Create a topic with id and title. To edit, send id and changed fields. Supplied lists replace those lists.",
+            "Read guide for north_star and topic first. Create a topic with id and title. To edit, send id and changed fields. Supplied lists replace those lists.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -315,12 +330,13 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_path",
-            "Create a path with id, title, goal and primary topic sequence. Set outcomes and exclusions to define scope. To edit, send id and changed fields. Lists replace the whole list.",
+            "Read guide for north_star and path first. Create a path with id, title, goal and primary topic sequence. Set outcomes and exclusions to define scope. To edit, send id and changed fields. Lists replace the whole list.",
             json!({
                 "id": string(),
                 "title": string(),
                 "summary": string(),
                 "goal": string(),
+                "authoring_emphasis": string(),
                 "body": string(),
                 "primary": string_array(),
                 "branches": { "type": "array", "items": object() },
@@ -342,7 +358,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_branch",
-            "Edit a branch by path_id and branch_id. New branches need title and topics. Scope defaults to personal. Use canonical for a shared branch.",
+            "For canonical branches, read guide for north_star and path first. Edit a branch by path_id and branch_id. New branches need title and topics. Scope defaults to personal. Use canonical for a shared branch.",
             json!({
                 "path_id": string(),
                 "scope": { "type": "string", "enum": ["personal", "canonical"] },
@@ -359,7 +375,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_question",
-            "Consult get_question_reviews first. Create with id, title, prompt, question_kind, answer and targets. Patch by id with only changed fields such as tags or difficulty. Null clears difficulty. Hidden keys are preserved.",
+            "Read guide for north_star and question, then consult get_question_reviews. Create with id, title, prompt, question_kind, answer and targets. Patch by id with only changed fields such as tags or difficulty. Null clears difficulty. Hidden keys are preserved.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -397,7 +413,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_assessment",
-            "Create with id, title, mode and fixed questions and/or draws. Each draw samples the collection or question_ids with all filters. Shuffle mixes the final order. Patch by id with only changed fields.",
+            "Read guide for north_star and assessment first. Create with id, title, mode and fixed questions and/or draws. Each draw samples the collection or question_ids with all filters. Shuffle mixes the final order. Patch by id with only changed fields.",
             json!({
                 "id": string(),
                 "title": string(),
@@ -417,7 +433,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "batch_save",
-            "For questions consult get_question_reviews first. Atomically save linked items. Patch with id and changed fields such as difficulty, tags, draws or shuffle. Supplied lists replace whole lists. For new items include kind and required creation fields from guide(topic='authoring').",
+            "Read guide for north_star and each item kind first. For questions consult get_question_reviews first. Atomically save linked items. Patch with id and changed fields such as difficulty, tags, draws or shuffle. Supplied lists replace whole lists. For new items include kind and required creation fields from guide(topic='authoring').",
             json!({
                 "items": { "type": "array", "items": object() },
                 "collection": string()
@@ -696,11 +712,13 @@ fn initialize_result(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": { "name": "pathiel", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Pathiel is the learner's persistent knowledge library and understanding store. For a blind review of questions or a question bank, call guide(topic='blind_review') first and follow it instead of orient(). Otherwise start with orient() for live workspace context and call guide(topic) on demand for authoring, curriculum, assessment, or evidence contracts. Before proposing path changes, check get_path for outcomes and exclusions. Before writing or revising questions, consult get_question_reviews for the relevant topics and question IDs. Edit by ID with only changed fields. Supplied lists replace whole lists. Revision guards are optional. Record only observed learner performance."
+        "instructions": format!("Pathiel is the learner's persistent knowledge library and understanding store. For a blind review of questions or a question bank, call guide(topic='blind_review') first and follow it instead of orient(). Otherwise start with orient() for live workspace context and call guide(topic) on demand for authoring, curriculum, assessment, or evidence contracts. Before proposing path changes, check get_path for outcomes and exclusions. Before writing or revising questions, consult get_question_reviews for the relevant topics and question IDs. Edit by ID with only changed fields. Supplied lists replace whole lists. Revision guards are optional. Record only observed learner performance. {}", crate::guide::AUTHORING_ORDER)
     })
 }
 
 const AUTHOR_ONLY_TOOLS: &[&str] = &[
+    "save_guidance",
+    "list_outdated_items",
     "submit_question_review",
     "get_question_reviews",
     "read_questions",
@@ -810,12 +828,6 @@ mod tests {
                     .contains(&json!("expected_revision"))
             );
         }
-        for name in AUTHOR_ONLY_TOOLS
-            .iter()
-            .filter(|name| name.starts_with("save_"))
-        {
-            assert_eq!(input(name)["required"], json!(["id"]));
-        }
         assert_eq!(
             input("delete_question_bank")["required"],
             json!(["collection"])
@@ -824,6 +836,29 @@ mod tests {
             input("batch_delete")["properties"]["items"]["items"]["required"],
             json!(["id", "kind"])
         );
+    }
+
+    #[test]
+    fn only_scope_is_required_for_guidance_tools() {
+        let list = tools_for_actor(&Actor::authenticated("owner", Role::Author));
+        let input = |name: &str| &list.iter().find(|t| t["name"] == name).unwrap()["inputSchema"];
+        for name in AUTHOR_ONLY_TOOLS
+            .iter()
+            .filter(|name| name.starts_with("save_"))
+        {
+            let key = if *name == "save_guidance" {
+                "scope"
+            } else {
+                "id"
+            };
+            assert_eq!(input(name)["required"], json!([key]));
+        }
+        for name in ["save_guidance", "list_outdated_items"] {
+            assert_eq!(
+                input(name)["properties"]["scope"]["enum"],
+                json!(GUIDANCE_SCOPES)
+            );
+        }
     }
 
     #[test]
@@ -902,7 +937,7 @@ mod tests {
         let author = Actor::authenticated("owner", Role::Author);
         let list = tools_for_actor(&author);
         let names: Vec<&str> = list.iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(names.len(), 38);
+        assert_eq!(names.len(), 40);
         let required = [
             "orient",
             "guide",

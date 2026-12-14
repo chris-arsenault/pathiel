@@ -33,6 +33,14 @@ Use the [local CLI](development.md#move-a-collection) or the author endpoints `P
 
 When updating an existing collection, keep the exported revision on changed entries. When copying into a fresh database, reset each entry's `expected_revision` to null and ensure referenced items exist in the destination or arrive in the same package. Omitting a document leaves it unchanged. The package version labels the snapshot. Revision checks operate on individual documents.
 
+## Authoring guidance records
+
+`orient()` lists `guidance_scopes` and `north_star_revision`. Read `guide(topic="north_star")`, then `guide(topic=<item kind>)`, followed by the relevant path and topic. Each level can narrow the earlier guidance without contradicting it. The path field `authoring_emphasis` holds author-only Markdown alongside outcomes and exclusions. Authors can read it with `get_path` and patch it with `save_path`.
+
+Each scope starts at revision 1 with no exemplars. The north star accepts free-form Markdown. Type records use four level-two headings in order, **Purpose**, **Shape**, **Done when** and **Anti-patterns**. Authors can call `save_guidance(scope, body?, exemplars?, expected_revision?)`. A supplied list replaces all exemplar IDs for that scope. Current exemplars must remain published. Author reads link them back to the citing records through `guidance_backlinks`. Use `guide(topic=<scope>, revision=<number>)` to retrieve a past revision.
+
+Publication records the current north star and item kind revisions in `provenance.guidance`. Changing guidance leaves library items untouched. Authors can use `list_outdated_items(scope, offset?)` to page through current items recorded under earlier revisions, 200 at a time. Items published before tracking began have no recorded guidance revision and are omitted.
+
 ## Publishing edits
 
 Each document has a globally unique ID. Use a stable namespace such as `example:concept-a` and keep the ID when renaming an item. An existing item retains its kind and collection. For new content, name a collection explicitly or let Pathiel infer it from an existing namespace. The fallback collection is `library`.

@@ -233,6 +233,7 @@ struct PublishContext<'a> {
     collections: &'a HashMap<String, String>,
     compiled: &'a HashMap<String, CompiledWidget>,
     provenance: &'a Value,
+    guidance: Value,
 }
 
 async fn check_existing_revision(
@@ -285,6 +286,12 @@ async fn write_single_revision(
     }
 
     let rev = current.unwrap_or(0) + 1;
+    let kind = doc.data.kind();
+    let mut provenance = ctx.provenance.clone();
+    provenance["guidance"] = json!({
+        "north_star": ctx.guidance["north_star"],
+        (kind): ctx.guidance[kind]
+    });
     sqlx::query(
         "INSERT INTO content_revisions(item_id, revision, document, digest, search_text, provenance) \
          VALUES ($1, $2, $3, $4, $5, $6)",
@@ -294,7 +301,7 @@ async fn write_single_revision(
     .bind(value)
     .bind(hash)
     .bind(doc.search_text())
-    .bind(ctx.provenance)
+    .bind(provenance)
     .execute(&mut **tx)
     .await?;
 
@@ -421,6 +428,9 @@ pub(crate) async fn publish_items_in_tx(
         collections: &collections,
         compiled: &compiled,
         provenance: &prov_json,
+        guidance: sqlx::query_scalar("SELECT jsonb_object_agg(scope,revision) FROM guidance")
+            .fetch_one(&mut **tx)
+            .await?,
     };
     let result = write_upsert_revisions(tx, items, &ctx).await?;
 

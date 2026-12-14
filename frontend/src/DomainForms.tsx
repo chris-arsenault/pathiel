@@ -11,6 +11,7 @@ import {
   useEditorSave,
   useIdentity,
   optionsWith,
+  type Identity,
   type Saved,
 } from "./formState";
 import {
@@ -308,8 +309,35 @@ export function ResourceForm({ index, existing, onSaved }: EditorProps) {
 const BLANK_PATH: PathData = { type: "path", goal: "", primary: [], branches: [] };
 
 function initialPath(doc: Document | undefined) {
-  const { goal, primary, branches, outcomes = [], exclusions = [] } = dataOf(doc, BLANK_PATH);
-  return { ...baseFields(doc), goal, primary, branches, outcomes, exclusions };
+  const {
+    goal,
+    primary,
+    branches,
+    outcomes = [],
+    exclusions = [],
+    authoring_emphasis = "",
+  } = dataOf(doc, BLANK_PATH);
+  return { ...baseFields(doc), goal, primary, branches, outcomes, exclusions, authoring_emphasis };
+}
+
+function pathPayload(
+  d: ReturnType<typeof initialPath>,
+  identity: Identity,
+  existing: IndexEntry | null
+) {
+  return {
+    ...envelope(identity, existing),
+    ...carried(existing?.document),
+    title: d.title.trim(),
+    summary: d.summary,
+    goal: d.goal,
+    primary: d.primary,
+    branches: d.branches,
+    outcomes: d.outcomes,
+    exclusions: d.exclusions,
+    authoring_emphasis: d.authoring_emphasis,
+    body: d.body,
+  };
 }
 
 export function PathForm({ index, existing, onSaved }: EditorProps) {
@@ -318,22 +346,7 @@ export function PathForm({ index, existing, onSaved }: EditorProps) {
   const identity = useIdentity(index, existing, d.title);
   const branchCount = d.branches.length;
 
-  const save = useEditorSave(
-    "save_path",
-    () => ({
-      ...envelope(identity, existing),
-      ...carried(doc),
-      title: d.title.trim(),
-      summary: d.summary,
-      goal: d.goal,
-      primary: d.primary,
-      branches: d.branches,
-      outcomes: d.outcomes,
-      exclusions: d.exclusions,
-      body: d.body,
-    }),
-    onSaved
-  );
+  const save = useEditorSave("save_path", () => pathPayload(d, identity, existing), onSaved);
 
   return (
     <form className="editor" onSubmit={save.submit}>
@@ -369,6 +382,13 @@ export function PathForm({ index, existing, onSaved }: EditorProps) {
         </p>
       )}
       <ExclusionsEditor path={d} options={index.options} onChange={field("exclusions")} />
+      <TextAreaField
+        label="Authoring emphasis"
+        hint="Markdown for authors only."
+        code
+        value={d.authoring_emphasis}
+        onChange={field("authoring_emphasis")}
+      />
       <TextAreaField
         label="About this path"
         rows={6}

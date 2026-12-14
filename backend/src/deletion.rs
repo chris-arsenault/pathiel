@@ -81,7 +81,10 @@ async fn check_references(tx: &mut Transaction<'_, Postgres>, ids: &[&str]) -> R
         "SELECT DISTINCT l.target_id, l.source_id FROM content_links l
          JOIN content_items i ON i.id = l.source_id AND i.current_revision = l.source_revision
          WHERE l.target_id = ANY($1) AND NOT (l.source_id = ANY($1))
-         ORDER BY l.target_id, l.source_id LIMIT 25",
+         UNION
+         SELECT target_id, 'guidance:' || scope::text FROM guidance, unnest(exemplars) AS e(target_id)
+         WHERE target_id = ANY($1)
+         ORDER BY 1, 2 LIMIT 25",
     )
     .bind(ids)
     .fetch_all(&mut **tx)

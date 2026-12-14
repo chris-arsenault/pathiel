@@ -27,6 +27,11 @@ pub enum Error {
     ContentInUse(Vec<(String, String)>),
     #[error("deleted ID {0} is reserved for historical attempts")]
     DeletedId(String),
+    #[error("guidance {scope} requires expected_revision {current_revision}")]
+    GuidanceConflict {
+        scope: String,
+        current_revision: i32,
+    },
     #[error("{item_id} requires expected_revision {current_revision}")]
     RevisionConflict {
         item_id: String,
@@ -67,6 +72,7 @@ impl Error {
             Self::InsufficientQuestions { .. }
             | Self::ContentInUse(_)
             | Self::DeletedId(_)
+            | Self::GuidanceConflict { .. }
             | Self::RevisionConflict { .. } => (StatusCode::CONFLICT, self.to_string()),
             Self::Forbidden(s) => (StatusCode::FORBIDDEN, s.clone()),
             Self::Unauthorized(s) => (StatusCode::UNAUTHORIZED, s.clone()),
@@ -92,13 +98,20 @@ impl Error {
                 "code": "content_in_use",
                 "error": message,
                 "references": links.iter().map(|(target,source)| json!({"target_id":target,"source_id":source})).collect::<Vec<_>>(),
-                "next_action": "Remove the listed references first, or include dependent assessments in the same batch_delete. Up to 25 references are shown."
+                "next_action": "Remove the listed references first. Use save_guidance for guidance exemplar lists, or include dependent assessments in the same batch_delete. Up to 25 references are shown."
             }),
             Self::DeletedId(id) => json!({
                 "code": "deleted_id",
                 "item_id": id,
                 "error": message,
                 "next_action": "Choose a new ID for replacement content and update its references."
+            }),
+            Self::GuidanceConflict {
+                scope,
+                current_revision,
+            } => json!({
+                "code":"revision_conflict","error":message,"scope":scope,"current_revision":current_revision,
+                "next_action":format!("Read guide(topic='{scope}') and reconcile changes before retrying with expected_revision={current_revision}.")
             }),
             Self::RevisionConflict {
                 item_id,

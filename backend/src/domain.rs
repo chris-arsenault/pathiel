@@ -253,6 +253,8 @@ pub enum Content {
         outcomes: Vec<Objective>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         exclusions: Vec<Exclusion>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        authoring_emphasis: String,
     },
     Topic {
         #[serde(default)]
@@ -316,22 +318,33 @@ pub enum Content {
     },
 }
 
-impl Content {
-    pub fn kind(&self) -> &'static str {
-        match self {
-            Self::Path { .. } => "path",
-            Self::Topic { .. } => "topic",
-            Self::Lesson { .. } => "lesson",
-            Self::Concept => "concept",
-            Self::Term { .. } => "term",
-            Self::Article => "article",
-            Self::WorkedExample => "worked_example",
-            Self::Resource { .. } => "resource",
-            Self::Question { .. } => "question",
-            Self::Assessment { .. } => "assessment",
-            Self::Widget { .. } => "widget",
+// The exhaustive match keeps the authoring scopes in step with the content model.
+macro_rules! content_kinds {
+    ($($variant:ident => $kind:literal),+ $(,)?) => {
+        pub const GUIDANCE_SCOPES: &[&str] = &["north_star", $($kind),+];
+
+        impl Content {
+            pub fn kind(&self) -> &'static str {
+                match self {
+                    $(Self::$variant { .. } => $kind),+
+                }
+            }
         }
-    }
+    };
+}
+
+content_kinds! {
+    Path => "path",
+    Topic => "topic",
+    Lesson => "lesson",
+    Concept => "concept",
+    Term => "term",
+    Article => "article",
+    WorkedExample => "worked_example",
+    Widget => "widget",
+    Resource => "resource",
+    Question => "question",
+    Assessment => "assessment",
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -717,7 +730,7 @@ fn validate_widget_content(
     Ok(())
 }
 
-fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
+pub(crate) fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
     let trimmed = line.trim_start();
     let ch = trimmed.chars().next()?;
     if ch != '`' && ch != '~' {
@@ -1193,11 +1206,12 @@ impl Document {
 
     pub fn public(&self) -> Value {
         let mut value = serde_json::to_value(self).expect("document serialization");
-        if matches!(&self.data, Content::Question { .. })
-            && let Some(data) = value.get_mut("data").and_then(Value::as_object_mut)
-        {
-            data.remove("answer");
-            data.remove("explanation");
+        if let Some(data) = value.get_mut("data").and_then(Value::as_object_mut) {
+            data.remove("authoring_emphasis");
+            if matches!(&self.data, Content::Question { .. }) {
+                data.remove("answer");
+                data.remove("explanation");
+            }
         }
         value
     }

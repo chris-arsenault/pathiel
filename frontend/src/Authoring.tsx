@@ -1,3 +1,4 @@
+import { GuidanceRecord } from "./GuidanceLinks";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Check, Search } from "lucide-react";
@@ -302,6 +303,8 @@ function AuthoringWorkspace() {
 
 export function AuthoringPage() {
   useCrumbs();
+  const [params] = useSearchParams();
+  const scope = params.get("guidance");
   const session = useSession();
   if (!session.canAuthor) {
     return (
@@ -313,5 +316,5 @@ export function AuthoringPage() {
       </div>
     );
   }
-  return <AuthoringWorkspace />;
+  return scope ? <GuidanceRecord scope={scope} /> : <AuthoringWorkspace />;
 }

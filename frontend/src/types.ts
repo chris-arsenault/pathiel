@@ -70,6 +70,7 @@ export type PathData = {
   branches: Branch[];
   outcomes?: Objective[];
   exclusions?: Exclusion[];
+  authoring_emphasis?: string;
 };
 export type TopicData = {
   type: "topic";
@@ -183,7 +184,10 @@ export type Summary = {
   tags?: string[];
 };
 export type Related = Summary & { relation: Relation };
+export type GuidanceScope = "north_star" | ContentKind;
+export type GuidanceRevision = { scope: GuidanceScope; revision: number };
 export type RevisionProvenance = {
+  guidance?: Partial<Record<GuidanceScope, number>>;
   actor?: string;
   kind?: string;
   provider?: string | null;
@@ -192,6 +196,7 @@ export type RevisionProvenance = {
   draft_id?: string | null;
 };
 export type ContentDetail = {
+  guidance_backlinks?: GuidanceRevision[];
   revision: number;
   package_id?: string;
   provenance?: RevisionProvenance;
@@ -273,6 +278,8 @@ export type ActorInfo = {
   can_author: boolean;
 };
 export type OrientData = {
+  north_star_revision: number;
+  guidance_scopes: GuidanceRevision[];
   actor?: ActorInfo;
   paths: OrientPath[];
   review_gaps: Understanding[];
@@ -291,6 +298,7 @@ export type PathUnderstanding = {
   last_evidence: string;
 };
 export type PathDetail = {
+  guidance_backlinks?: GuidanceRevision[];
   revision: number;
   document: Document & { data: PathData };
   topics: (Pick<Document, "id" | "title" | "summary"> & { data: TopicData })[];

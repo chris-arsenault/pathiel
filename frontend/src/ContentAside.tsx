@@ -1,3 +1,4 @@
+import { GuidanceLinks } from "./GuidanceLinks";
 import { Link } from "react-router-dom";
 import { LogIn, Plus } from "lucide-react";
 import { useCloseThen, useToggle } from "./hooks";
@@ -167,6 +168,7 @@ export function ContentAside({
       <LinkList title="Prerequisites" items={prerequisites} />
       <LinkList title="Related" items={related} />
       <LinkList title="Used in" items={usedIn} />
+      <GuidanceLinks links={ctx.content.guidance_backlinks} />
     </aside>
   );
 }

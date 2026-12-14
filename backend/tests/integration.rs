@@ -2287,3 +2287,197 @@ async fn path_scope_rejects_invalid_entries_and_off_route_anchors() {
     }
     assert_eq!(state.app.store.get("dl:path").await.unwrap()["revision"], 1);
 }
+
+#[tokio::test]
+async fn every_content_kind_has_one_guidance_record_and_no_library_seed() {
+    let (_container, app) = setup_app().await;
+    let actor = Actor::authenticated("alice", Role::Author);
+    let orient = app.execute(&actor, "orient", json!({})).await.unwrap();
+    let scopes = orient["guidance_scopes"].as_array().unwrap();
+    let names: Vec<_> = scopes
+        .iter()
+        .map(|g| g["scope"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, pathiel::domain::GUIDANCE_SCOPES);
+    assert_eq!(orient["north_star_revision"], 1);
+    assert_eq!(orient["paths"], json!([]));
+    for scope in names {
+        let record = app
+            .execute(&actor, "guide", json!({"topic":scope}))
+            .await
+            .unwrap();
+        assert_eq!(record["revision"], 1);
+        assert_eq!(record["exemplars"], json!([]));
+        let body = record["body"].as_str().unwrap();
+        if scope == "north_star" {
+            assert_eq!(body, "");
+        } else {
+            assert_eq!(
+                body.lines().filter(|s| !s.is_empty()).collect::<Vec<_>>(),
+                ["## Purpose", "## Shape", "## Done when", "## Anti-patterns"]
+            );
+        }
+    }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM guidance_revisions")
+        .fetch_one(&app.store.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn guidance_patches_preserve_history_and_only_current_exemplars_link_back() {
+    let (_container, state) = seeded_state().await;
+    let patch = json!({"scope":"concept","exemplars":["dl:adamw"],"expected_revision":1});
+    let denied = mcp_call_json(&state, "bob", "save_guidance", patch.clone()).await;
+    assert_eq!(denied["result"]["structuredContent"]["code"], "forbidden");
+    let saved = mcp_result(&state, "save_guidance", patch.clone()).await;
+    assert_eq!(saved["actor"], "alice");
+    assert_eq!(saved["revision"], 2);
+    let stale = mcp_call_json(&state, "alice", "save_guidance", patch).await;
+    assert_eq!(
+        stale["result"]["structuredContent"]["code"],
+        "revision_conflict"
+    );
+    let body =
+        "## Purpose\nExample\n## Shape\n```\n## Inside code\n```\n## Done when\n## Anti-patterns";
+    let (status, updated) = http_json(
+        &state,
+        "POST",
+        "/api/operations/save_guidance",
+        Some("alice"),
+        Some(json!({"scope":"concept","body":body})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["exemplars"], json!(["dl:adamw"]));
+    assert_eq!(updated["revision"], 3);
+    let old = mcp_result(&state, "guide", json!({"topic":"concept","revision":2})).await;
+    assert_eq!(old, saved);
+    let read = mcp_result(&state, "read", json!({"id":"dl:adamw"})).await;
+    assert_eq!(
+        read["content"]["guidance_backlinks"],
+        json!([{"scope":"concept","revision":3}])
+    );
+    assert_eq!(read["content"]["revision"], 1);
+    let cleared = mcp_result(
+        &state,
+        "save_guidance",
+        json!({"scope":"concept","exemplars":[]}),
+    )
+    .await;
+    assert_eq!(cleared["body"], body);
+    let read = mcp_result(&state, "read", json!({"id":"dl:adamw"})).await;
+    assert_eq!(read["content"]["guidance_backlinks"], json!([]));
+    for invalid in [
+        json!({"scope":"unknown","body":"test"}),
+        json!({"scope":"path","body":"## Shape"}),
+        json!({"scope":"path","exemplars":["absent"]}),
+    ] {
+        let response = mcp_call_json(&state, "alice", "save_guidance", invalid).await;
+        assert_eq!(
+            response["result"]["structuredContent"]["code"],
+            "invalid_input"
+        );
+    }
+}
+
+#[tokio::test]
+async fn publication_stamps_guidance_by_kind_without_rewriting_content() {
+    let (_container, state) = seeded_state().await;
+    let before = state.app.store.get("dl:opt").await.unwrap();
+    assert_eq!(
+        before["provenance"]["guidance"],
+        json!({"north_star":1,"topic":1})
+    );
+    mcp_result(
+        &state,
+        "save_guidance",
+        json!({"scope":"north_star","body":"# Example"}),
+    )
+    .await;
+    mcp_result(
+        &state,
+        "save_guidance",
+        json!({"scope":"topic","exemplars":["dl:opt"]}),
+    )
+    .await;
+    let orient = mcp_result(&state, "orient", json!({})).await;
+    assert_eq!(orient["north_star_revision"], 2);
+    assert_eq!(state.app.store.get("dl:opt").await.unwrap(), before);
+    let older = mcp_result(&state, "list_outdated_items", json!({"scope":"topic"})).await;
+    assert_eq!(older.as_array().unwrap().len(), 2);
+    mcp_result(
+        &state,
+        "batch_save",
+        json!({"items":[
+            {"id":"dl:opt","summary":"Revised example"},
+            {"id":"dl:path","authoring_emphasis":"Private example"}
+        ]}),
+    )
+    .await;
+    let after = state.app.store.get("dl:opt").await.unwrap();
+    assert_eq!(
+        after["provenance"]["guidance"],
+        json!({"north_star":2,"topic":2})
+    );
+    let path = state.app.store.get("dl:path").await.unwrap();
+    assert_eq!(
+        path["provenance"]["guidance"],
+        json!({"north_star":2,"path":1})
+    );
+    let older = mcp_result(&state, "list_outdated_items", json!({"scope":"topic"})).await;
+    assert_eq!(older.as_array().unwrap().len(), 1);
+    assert_eq!(older[0]["id"], "dl:moe");
+    assert_eq!(older[0]["saved_revision"], 1);
+    assert_eq!(older[0]["current_revision"], 2);
+    let all = mcp_result(&state, "list_outdated_items", json!({"scope":"north_star"})).await;
+    assert_eq!(all.as_array().unwrap().len(), 6);
+    let path = mcp_result(&state, "get_path", json!({"id":"dl:path"})).await;
+    assert_eq!(
+        path["document"]["data"]["authoring_emphasis"],
+        "Private example"
+    );
+    for op in ["read", "get_path"] {
+        let learner = mcp_call_json(&state, "bob", op, json!({"id":"dl:path"})).await;
+        assert_eq!(learner["result"]["isError"], false);
+        assert!(!learner.to_string().contains("Private example"));
+    }
+    let denied = mcp_call_json(
+        &state,
+        "bob",
+        "list_outdated_items",
+        json!({"scope":"topic"}),
+    )
+    .await;
+    assert_eq!(denied["result"]["structuredContent"]["code"], "forbidden");
+}
+
+#[tokio::test]
+async fn only_current_exemplar_references_block_withdrawal() {
+    let (_container, state) = seeded_state().await;
+    unlink_quiz(&state).await;
+    mcp_result(
+        &state,
+        "save_guidance",
+        json!({"scope":"assessment","exemplars":["dl:opt-quiz"]}),
+    )
+    .await;
+    let args = json!({"id":"dl:opt-quiz"});
+    let blocked = author_op(&state, "delete_assessment", args.clone()).await;
+    assert_eq!(blocked.0, StatusCode::CONFLICT);
+    assert_eq!(
+        blocked.1["references"][0]["source_id"],
+        "guidance:assessment"
+    );
+    mcp_result(
+        &state,
+        "save_guidance",
+        json!({"scope":"assessment","exemplars":[]}),
+    )
+    .await;
+    assert_eq!(
+        author_op(&state, "delete_assessment", args).await.0,
+        StatusCode::OK
+    );
+}

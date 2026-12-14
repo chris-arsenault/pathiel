@@ -1,3 +1,4 @@
+import { GuidanceLinks } from "./GuidanceLinks";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowRight, Check, GitBranch, SkipForward } from "lucide-react";
@@ -350,6 +351,7 @@ export function PathPage() {
             )}
           </Section>
           <BeyondPath detail={detail} />
+          <GuidanceLinks links={detail.guidance_backlinks} />
         </div>
         <PathAside body={path.body} anonymous={session.isAnonymous} />
       </div>

@@ -277,6 +277,7 @@ fn parse_path_item(args: &Value) -> Result<UpsertItem> {
         branches: optional_typed(args, "branches")?,
         outcomes: optional_typed(args, "outcomes")?,
         exclusions: optional_typed(args, "exclusions")?,
+        authoring_emphasis: optional_typed(args, "authoring_emphasis")?,
     };
     build_upsert(args, data, None, Vec::new())
 }
@@ -396,6 +397,67 @@ fn check_widget_source(args: &Value) -> Result<Value> {
 }
 
 impl Application {
+    async fn execute_guidance(
+        &self,
+        actor: &Actor,
+        operation: &str,
+        args: &Value,
+    ) -> Result<Option<Value>> {
+        let result = match operation {
+            "guide" => {
+                let topic = optional(args, "topic").map(str::trim);
+                if let Some(scope) = topic.filter(|s| GUIDANCE_SCOPES.contains(s)) {
+                    self.store
+                        .guidance(scope, optional_typed(args, "revision")?, actor.can_author())
+                        .await?
+                } else {
+                    guide::guide(topic)?
+                }
+            }
+            "save_guidance" => {
+                let user = actor.require_author()?;
+                let edit = serde_json::from_value(args.clone())
+                    .map_err(|e| Error::Invalid(format!("invalid guidance edit: {e}")))?;
+                self.store.save_guidance(user, edit).await?
+            }
+            "list_outdated_items" => {
+                actor.require_author()?;
+                self.store
+                    .outdated_items(required(args, "scope")?, optional_typed(args, "offset")?)
+                    .await?
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(result))
+    }
+
+    async fn read_item(&self, actor: &Actor, operation: &str, args: &Value) -> Result<Value> {
+        let id = required(args, "id")?;
+        let mut result = if operation == "get_path" {
+            self.store
+                .path(actor.user_id(), id, actor.can_author())
+                .await?
+        } else {
+            self.store
+                .read(
+                    actor.user_id(),
+                    id,
+                    args["include_personal"].as_bool().unwrap_or(false),
+                )
+                .await?
+        };
+        if actor.can_author() {
+            let links = self.store.guidance_backlinks(id).await?;
+            let item = if operation == "get_path" {
+                &mut result
+            } else {
+                &mut result["content"]
+            };
+            item["guidance_backlinks"] = json!(links);
+        }
+        Ok(result)
+    }
+
     async fn execute_public(
         &self,
         actor: &Actor,
@@ -404,7 +466,6 @@ impl Application {
     ) -> Result<Option<Value>> {
         let result = match operation {
             "orient" => self.store.orient(actor).await?,
-            "guide" => guide::guide(optional(args, "topic"))?,
             "search" => {
                 let kind = optional(args, "kind");
                 if kind == Some("question") {
@@ -425,20 +486,7 @@ impl Application {
                     })
                     .await?
             }
-            "read" => {
-                let include_personal = args
-                    .get("include_personal")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                self.store
-                    .read(actor.user_id(), required(args, "id")?, include_personal)
-                    .await?
-            }
-            "get_path" => {
-                self.store
-                    .path(actor.user_id(), required(args, "id")?)
-                    .await?
-            }
+            "read" | "get_path" => self.read_item(actor, operation, args).await?,
             "get_widget_build" => {
                 self.store
                     .get_widget_build(required(args, "id")?, optional_i32(args, "revision"))
@@ -770,6 +818,9 @@ impl Application {
         mut args: Value,
     ) -> Result<Value> {
         client.attribute(operation, &mut args);
+        if let Some(res) = self.execute_guidance(actor, operation, &args).await? {
+            return Ok(res);
+        }
         if let Some(res) = self.execute_public(actor, operation, &args).await? {
             return Ok(res);
         }

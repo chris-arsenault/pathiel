@@ -580,7 +580,7 @@ impl Store {
         path_summary: &Value,
     ) -> Result<Value> {
         let id = path_summary["id"].as_str().unwrap_or("");
-        let detail = self.path(user, id).await?;
+        let detail = self.path(user, id, false).await?;
         let total_topics = detail["topics"].as_array().map_or(0, Vec::len);
         let activity = detail["activity"].as_array();
         let completed_count = activity
@@ -622,6 +622,13 @@ impl Store {
 
     pub async fn orient(&self, actor: &Actor) -> Result<Value> {
         let user = actor.user_id();
+        let guidance: Vec<Value> = sqlx::query_scalar(
+            "SELECT jsonb_build_object('scope',scope,'revision',revision) FROM guidance ORDER BY scope",
+        ).fetch_all(&self.pool).await?;
+        let north_star = guidance
+            .iter()
+            .find(|g| g["scope"] == "north_star")
+            .map(|g| &g["revision"]);
         let raw_paths = self.search("", Some("path"), None).await?;
         let mut paths = Vec::new();
         for p in raw_paths.as_array().into_iter().flatten() {
@@ -630,6 +637,8 @@ impl Store {
         let Some(user) = user else {
             return Ok(json!({
                 "actor": actor.summary(),
+                "north_star_revision": north_star,
+                "guidance_scopes": guidance,
                 "paths": paths,
                 "review_gaps": [],
                 "pending_evaluations": [],
@@ -659,6 +668,8 @@ impl Store {
             .collect();
         Ok(json!({
             "actor": actor.summary(),
+            "north_star_revision": north_star,
+            "guidance_scopes": guidance,
             "paths": paths,
             "review_gaps": recs["gaps"],
             "pending_evaluations": recs["pending_evaluations"],
@@ -750,12 +761,30 @@ impl Store {
         Ok((activity, understanding))
     }
 
-    pub async fn path(&self, user: Option<&str>, id: &str) -> Result<Value> {
+    async fn pointer_titles(&self, exclusions: &[Exclusion]) -> Result<Value> {
+        let pointers: Vec<_> = exclusions.iter().flat_map(|e| &e.pointers).collect();
+        let pointer_titles: Value = if pointers.is_empty() {
+            json!({})
+        } else {
+            sqlx::query_scalar(
+                "SELECT COALESCE(jsonb_object_agg(id, document->>'title'), '{}'::jsonb)
+                 FROM published_content WHERE id = ANY($1) AND kind = 'resource'",
+            )
+            .bind(&pointers)
+            .fetch_one(&self.pool)
+            .await?
+        };
+
+        Ok(pointer_titles)
+    }
+
+    pub async fn path(&self, user: Option<&str>, id: &str, author: bool) -> Result<Value> {
         let (rev, doc) = self.get_doc(id).await?;
         let Content::Path {
             primary,
             branches,
             exclusions,
+            authoring_emphasis,
             ..
         } = &doc.data
         else {
@@ -795,27 +824,20 @@ impl Store {
             }));
         }
 
-        let pointers: Vec<_> = exclusions.iter().flat_map(|e| &e.pointers).collect();
-        let pointer_titles: Value = if pointers.is_empty() {
-            json!({})
-        } else {
-            sqlx::query_scalar(
-                "SELECT COALESCE(jsonb_object_agg(id, document->>'title'), '{}'::jsonb)
-                 FROM published_content WHERE id = ANY($1) AND kind = 'resource'",
-            )
-            .bind(&pointers)
-            .fetch_one(&self.pool)
-            .await?
-        };
+        let pointer_titles = self.pointer_titles(exclusions).await?;
 
         let (activity, understanding) = match user {
             Some(user) => self.load_path_learner_overlay(user, &ids).await?,
             None => (Vec::new(), Vec::new()),
         };
 
+        let mut document = doc.public();
+        if author && !authoring_emphasis.is_empty() {
+            document["data"]["authoring_emphasis"] = json!(authoring_emphasis);
+        }
         Ok(json!({
             "revision": rev,
-            "document": doc.public(),
+            "document": document,
             "topics": topics,
             "pointer_titles": pointer_titles,
             "personal_branches": personal,
