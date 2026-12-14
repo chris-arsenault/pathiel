@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Authors can set learning outcomes and exclusions on a path. Learners see scope limits and optional sources under **Beyond this path**.
+- A topic opens with its next lesson and overview. Each study route section expands and collapses, and states its objectives with their concepts. Supporting material, lesson concepts and long connection lists open on request.
 
 ## v0.1.0 - 2026-12-13
 

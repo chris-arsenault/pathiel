@@ -4,11 +4,16 @@ import { ArrowLeft, ArrowRight, ClipboardCheck } from "lucide-react";
 import { attemptHref, itemHref, operation } from "./api";
 import { useAction, useLoad } from "./hooks";
 import { DateText, ErrorMessage, KindIcon, StateLabel, Tag } from "./components";
+import { ObjectiveConcepts } from "./ConceptHub";
 import { kindLabel, MODE_LABEL, useLibrary, weakestState } from "./library";
 import { listLocalAttempts, startLocalAssessment } from "./localPractice";
 import { useSession } from "./sessionContext";
 import type { Attempt, AttemptDetail, Context, PathDetail, TopicData } from "./types";
 
+/**
+ * A topic's objectives. A sectioned topic states each objective inside the section that
+ * serves it, so this list holds only the objectives no section has claimed.
+ */
 export function Objectives({
   ctx,
   topic,
@@ -19,14 +24,16 @@ export function Objectives({
   items?: import("./instruction").Instruction["items"];
 }) {
   const session = useSession();
-  if (topic.objectives.length === 0) {
+  const placed = new Set(topic.sections?.flatMap((s) => s.objective_ids));
+  const objectives = topic.objectives.filter((o) => !placed.has(o.id));
+  if (objectives.length === 0) {
     return null;
   }
   return (
     <section className="doc-section objectives" aria-labelledby="objectives-heading">
-      <h2 id="objectives-heading">Objectives</h2>
+      <h2 id="objectives-heading">{placed.size > 0 ? "Other objectives" : "Objectives"}</h2>
       <ul>
-        {topic.objectives.map((o) => {
+        {objectives.map((o) => {
           const states = ctx.profile.understanding
             .filter((u) => u.objective_id === o.id)
             .map((u) => u.state);
@@ -34,15 +41,7 @@ export function Objectives({
             <li key={o.id}>
               <div className="row-main">
                 <span className="objective-text">{o.text}</span>
-                {o.concept_ids && (
-                  <div className="route-links">
-                    {o.concept_ids.map((id) => (
-                      <Link key={id} to={itemHref(id)}>
-                        {items?.[id]?.title ?? id}
-                      </Link>
-                    ))}
-                  </div>
-                )}
+                <ObjectiveConcepts ids={o.concept_ids} items={items} />
               </div>
               {session.isAuthenticated && <StateLabel state={weakestState(states)} />}
             </li>

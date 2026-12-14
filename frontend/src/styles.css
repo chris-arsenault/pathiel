@@ -2764,19 +2764,78 @@ h2.editor-title:only-child,
 }
 
 /* Instructional sections and lesson context */
-.study-section,
 .lesson-context {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
-  scroll-margin-top: calc(var(--topbar) + 18px);
   overflow-wrap: anywhere;
 }
 .study-section {
-  padding: 18px 0 28px 38px;
   border-top: 1px solid var(--rule-strong);
+  scroll-margin-top: calc(var(--topbar) + 18px);
+  overflow-wrap: anywhere;
 }
-.study-section header,
+.study-route > .study-section:last-child {
+  border-bottom: 1px solid var(--rule-strong);
+}
+.route-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+}
+.route-head h2 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+/* The whole header row opens and closes its section. */
+.study-section > summary {
+  display: grid;
+  grid-template-columns: 25px minmax(0, 1fr) auto;
+  gap: 4px 13px;
+  align-items: start;
+  padding: 16px 0;
+  cursor: pointer;
+  list-style: none;
+}
+.study-section > summary::-webkit-details-marker {
+  display: none;
+}
+.study-section > summary:hover h3 {
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 4px;
+}
+.study-section > summary > :not(.route-number, .route-chevron) {
+  grid-column: 2;
+}
+.route-chevron {
+  grid-area: 1 / 3;
+  margin-top: 4px;
+  color: var(--text-3);
+  transition: transform 140ms ease;
+}
+.study-section[open] > summary .route-chevron {
+  transform: rotate(180deg);
+}
+.route-description {
+  line-height: 1.55;
+}
+.route-contents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.study-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 2px 0 26px 38px;
+}
 .route-order,
 .route-links,
 .route-goal,
@@ -2786,17 +2845,13 @@ h2.editor-title:only-child,
   flex-wrap: wrap;
   gap: 6px 12px;
 }
-.study-section header {
-  position: relative;
-}
 .study-section h3 {
   font: 600 22px/1.22 var(--serif);
   color: var(--ink-strong);
 }
 .route-number {
-  position: absolute;
-  left: -38px;
-  top: 1px;
+  grid-area: 1 / 1;
+  margin-top: 1px;
   display: grid;
   place-items: center;
   width: 25px;
@@ -2805,10 +2860,6 @@ h2.editor-title:only-child,
   background: var(--ink);
   color: var(--surface);
   font: 500 13px var(--mono);
-}
-.study-section p {
-  margin: 0;
-  line-height: 1.55;
 }
 .study-section h4,
 .lesson-context h4 {
@@ -2825,7 +2876,7 @@ h2.editor-title:only-child,
   color: var(--text-2);
 }
 .route-progress {
-  margin-left: auto;
+  color: var(--text-2);
 }
 .route-meta::first-letter {
   text-transform: uppercase;
@@ -2836,8 +2887,7 @@ h2.editor-title:only-child,
 .route-links {
   align-items: center;
 }
-.route-links a,
-.route-extra summary {
+.route-links a {
   color: var(--ink);
   text-decoration: underline;
   text-decoration-color: var(--rule-strong);
@@ -2846,12 +2896,69 @@ h2.editor-title:only-child,
 .route-links a:hover {
   text-decoration-color: currentColor;
 }
-.route-extra summary {
-  cursor: pointer;
-  margin-bottom: 12px;
-}
 .route-goal {
   justify-content: space-between;
+}
+.route-goal > .fold {
+  flex-basis: 100%;
+}
+/* Citations inside a route are supporting detail, not reading text. */
+.study-section .source-purpose,
+.lesson-context .source-purpose {
+  margin-top: 2px;
+  font: 13.5px/1.5 var(--sans);
+  color: var(--text-2);
+}
+
+/* Folds: lists that open on request */
+.fold > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fold > summary:hover > span:first-of-type {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.fold > summary > svg {
+  color: var(--text-3);
+  transition: transform 140ms ease;
+}
+.fold[open] > summary > svg {
+  transform: rotate(90deg);
+}
+.fold > summary .count {
+  margin-left: 2px;
+}
+.fold-body {
+  padding-top: 8px;
+}
+.fold-rows,
+.fold-sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.fold-sections {
+  gap: 24px;
+}
+.fold-rows strong {
+  color: var(--text);
+  font-weight: 500;
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-chevron,
+  .fold > summary > svg {
+    transition: none;
+  }
 }
 .route-goal > span:first-child {
   font: 17px/1.4 var(--serif);
@@ -2887,17 +2994,8 @@ h2.editor-title:only-child,
   background: var(--surface);
 }
 @media (max-width: 580px) {
-  .study-section {
+  .study-body {
     padding-left: 0;
-  }
-  .study-section header {
-    padding-left: 34px;
-  }
-  .route-number {
-    left: 0;
-  }
-  .route-progress {
-    margin-left: 0;
   }
   .study-section .source,
   .lesson-context .source {

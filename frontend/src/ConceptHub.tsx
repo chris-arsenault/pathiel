@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { itemHref } from "./api";
-import { KindIcon, StateLabel } from "./components";
+import { Fold, KindIcon, StateLabel } from "./components";
 import { DIMENSION_LABEL } from "./library";
 import { useSession } from "./sessionContext";
 import { conceptIds, coverageHref, coverageLabel, type ConceptLink } from "./concepts";
@@ -41,15 +41,42 @@ function LessonConcepts({ doc, data }: { doc: Document; data: Instruction }) {
   const teaches = ids("teaches");
   const assumes = ids("prerequisite");
   const examples = ids("demonstrates");
-  if (!(teaches.length || assumes.length || examples.length)) {
+  const count = new Set([...teaches, ...assumes, ...examples]).size;
+  if (count === 0) {
     return null;
   }
   return (
-    <div className="doc-section">
-      <Links label="Teaches" ids={teaches} data={data} aside />
-      <Links label="Assumes" ids={assumes} data={data} aside />
-      <Links label="Demonstrates" ids={examples} data={data} />
-    </div>
+    <Fold label="Concepts in this lesson" count={count}>
+      <div className="fold-rows">
+        <Links label="Teaches" ids={teaches} data={data} aside />
+        <Links label="Assumes" ids={assumes} data={data} aside />
+        <Links label="Demonstrates" ids={examples} data={data} />
+      </div>
+    </Fold>
+  );
+}
+
+/** The concepts behind one objective, a click away rather than a cloud of links under every line. */
+export function ObjectiveConcepts({
+  ids = [],
+  items,
+}: {
+  ids?: string[];
+  items?: Instruction["items"];
+}) {
+  if (ids.length === 0) {
+    return null;
+  }
+  return (
+    <Fold label="Concepts" count={ids.length}>
+      <div className="route-links">
+        {ids.map((id) => (
+          <Link key={id} to={itemHref(id)}>
+            {items?.[id]?.title ?? id}
+          </Link>
+        ))}
+      </div>
+    </Fold>
   );
 }
 

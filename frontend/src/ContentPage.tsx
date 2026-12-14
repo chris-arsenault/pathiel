@@ -6,7 +6,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-
 import { ArrowRight, ExternalLink } from "lucide-react";
 import { attemptHref, operation, pathHref } from "./api";
 import { useAction, useLoad } from "./hooks";
-import { Empty, ErrorMessage, Loading } from "./components";
+import { Empty, ErrorMessage, Fold, Loading } from "./components";
 import { useCrumbs } from "./crumbs";
 import { invalidateLibrary, kindLabel, KIND_PLURAL } from "./library";
 import { Markdown, ResourcePlayer } from "./MarkdownView";
@@ -133,23 +133,36 @@ function extraMaterials(topic: TopicData) {
     resources: topic.resources.filter((r) => !ids.has(r.resource_id)),
   };
 }
-function TopicMaterials({ ctx, topic }: { ctx: Context; topic: TopicData }) {
+/**
+ * What follows a topic's overview and route. Without sections the materials are the route, so
+ * they come before the assessments. With sections, whatever no section placed is the remainder.
+ */
+function TopicTail({ ctx, topic }: { ctx: Context; topic: TopicData }) {
+  const checks = <Checks ctx={ctx} assessmentIds={topic.assessments} />;
+  if (!topic.sections?.length) {
+    return (
+      <>
+        <Materials ctx={ctx} topic={topic} />
+        <Sources ctx={ctx} topic={topic} />
+        {checks}
+      </>
+    );
+  }
   const extra = extraMaterials(topic);
-  const list = (
+  const count = extra.materials.length + extra.resources.length;
+  return (
     <>
-      <Materials ctx={ctx} topic={extra} />
-      <Sources ctx={ctx} topic={extra} />
+      {checks}
+      {count > 0 && (
+        <Fold label="More materials and sources" count={count}>
+          <div className="fold-sections">
+            <Materials ctx={ctx} topic={extra} />
+            <Sources ctx={ctx} topic={extra} />
+          </div>
+        </Fold>
+      )}
     </>
   );
-  if (!topic.sections?.length) {
-    return list;
-  }
-  return extra.materials.length || extra.resources.length ? (
-    <details className="route-extra">
-      <summary>More materials and sources</summary>
-      {list}
-    </details>
-  ) : null;
 }
 
 const EMPTY_ROUTE: Instruction = { owners: [], items: {}, activity: [] };
@@ -163,13 +176,13 @@ function ReadingContext({ ctx, topic }: { ctx: Context; topic: TopicData | null 
   return (
     <>
       <ErrorMessage error={route.error} />
-      {topic && <Objectives ctx={ctx} topic={topic} items={route.data?.items} />}
       <InstructionRoute doc={doc} data={route.data ?? EMPTY_ROUTE}>
         <ConceptSummary doc={doc} data={route.data} />
         <ReadingBody document={doc} topic={topic} />
         <KindExtras ctx={ctx} />
         {doc.data.type === "concept" && route.data && <ConceptHub id={doc.id} data={route.data} />}
       </InstructionRoute>
+      {topic && <Objectives ctx={ctx} topic={topic} items={route.data?.items} />}
     </>
   );
 }
@@ -186,12 +199,7 @@ function Reading({ ctx, path }: { ctx: Context; path: PathDetail | null }) {
       )}
       <ReadingContext ctx={ctx} topic={topic} />
       {lessonAssessments.length > 0 && <Checks ctx={ctx} assessmentIds={lessonAssessments} />}
-      {topic && (
-        <>
-          <TopicMaterials ctx={ctx} topic={topic} />
-          <Checks ctx={ctx} assessmentIds={topic.assessments} />
-        </>
-      )}
+      {topic && <TopicTail ctx={ctx} topic={topic} />}
       {path && <PathPosition path={path} topicId={document.id} />}
       <footer className="doc-footer">
         {provenanceText(ctx.content.revision, ctx.content.provenance)}

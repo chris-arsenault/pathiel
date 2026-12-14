@@ -3,6 +3,7 @@ import {
   AlertCircle,
   BookMarked,
   BookOpen,
+  ChevronRight,
   CircleHelp,
   ClipboardCheck,
   FileText,
@@ -202,6 +203,31 @@ export function Segmented<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+/**
+ * A list that opens on request. The summary names what is inside and how much, so a page
+ * with many connections reads as a few lines until the reader asks for one of them.
+ */
+export function Fold({
+  label,
+  count,
+  children,
+}: {
+  label: ReactNode;
+  count?: number;
+  children: ReactNode;
+}) {
+  return (
+    <details className="fold">
+      <summary>
+        <ChevronRight size={14} aria-hidden="true" />
+        <span>{label}</span>
+        {count !== undefined && <span className="count">{count}</span>}
+      </summary>
+      <div className="fold-body">{children}</div>
+    </details>
   );
 }
 

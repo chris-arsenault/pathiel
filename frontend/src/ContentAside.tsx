@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { LogIn, Plus } from "lucide-react";
 import { useCloseThen, useToggle } from "./hooks";
 import { itemHref, pathHref } from "./api";
-import { DateText, KindIcon } from "./components";
+import { DateText, Fold, KindIcon } from "./components";
 import { NoteComposer, NoteItem } from "./Annotations";
 import { DIMENSION_LABEL, OUTCOME_LABEL, sourceLabel } from "./library";
 import { useSession } from "./sessionContext";
@@ -22,21 +22,36 @@ function uniqueLinks(items: LinkItem[], exclude: Set<string>): LinkItem[] {
   });
 }
 
+const SHOWN_LINKS = 5;
+
+function LinkRows({ items }: { items: LinkItem[] }) {
+  return (
+    <ul className="link-list">
+      {items.map((i) => (
+        <li key={i.id}>
+          <KindIcon kind={i.kind} size={14} />
+          <Link to={i.kind === "path" ? pathHref(i.id) : itemHref(i.id)}>{i.title}</Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function LinkList({ title, items }: { title: string; items: LinkItem[] }) {
   if (items.length === 0) {
     return null;
   }
+  // One or two extra rows are cheaper to show than to hide.
+  const shown = items.length > SHOWN_LINKS + 2 ? SHOWN_LINKS : items.length;
   return (
     <div className="margin-group">
       <h3>{title}</h3>
-      <ul className="link-list">
-        {items.map((i) => (
-          <li key={i.id}>
-            <KindIcon kind={i.kind} size={14} />
-            <Link to={i.kind === "path" ? pathHref(i.id) : itemHref(i.id)}>{i.title}</Link>
-          </li>
-        ))}
-      </ul>
+      <LinkRows items={items.slice(0, shown)} />
+      {shown < items.length && (
+        <Fold label={`${items.length - shown} more`}>
+          <LinkRows items={items.slice(shown)} />
+        </Fold>
+      )}
     </div>
   );
 }
