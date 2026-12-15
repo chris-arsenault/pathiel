@@ -9,3 +9,4 @@
 | [0005](0005-markdown-blocks.md) | Compose lessons from Markdown blocks | Superseded by ADR 0006 and ADR 0007 (tombstone) | 2026-12-15 |
 | [0006](0006-lesson-blocks.md) | Compose lessons from Markdown blocks | Accepted | 2026-12-15 |
 | [0007](0007-media-storage.md) | Keep images and larger files in object storage | Accepted | 2026-12-15 |
+| [0008](0008-lesson-instructional-design.md) | Keep a lesson's instructional design in the lesson | Accepted | 2026-12-15 |

@@ -15,6 +15,9 @@
 
 - Improve how authors attach and cite reusable media and how readers open the relevant passage or segment.
 - Bring the lesson authoring guidance and the published lessons up to the block vocabulary: figures, definitions, asides, concept previews and annotated equations where they carry the explanation.
+- Give the published lessons instructional designs, and split a lesson whose concepts follow different premises.
+- List the lessons that have no instructional design so authors can find them.
+- Show a lesson's instructional design beside its text for authors on the reading page.
 - Play uploaded audio and video inline in lessons and on source pages.
 - Let authors list the files they uploaded and withdraw one that no published revision links.
 - Exercise path diagrams with branches that span multiple routes. Check whether learners can follow a detour and find their return point in both the diagram and the outline.

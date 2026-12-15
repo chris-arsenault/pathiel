@@ -145,6 +145,24 @@ Topic objectives accept a list of `concept_ids` alongside their stable `id` and 
 
 `get_instruction(item_ids=[...])` returns `concept_links` with source and target IDs, the associated entries in `items`, and matching topic objectives in `owners`. For a topic, the lookup includes instruction linked to its objectives' concepts. For a concept, `practice` lists assessment IDs from fixed questions, explicit question pools and targeted draws. This indicates potential coverage. A particular draw can select different material.
 
+### Lesson design
+
+A lesson carries `instructional_design`, written for other authors: a `premise` and a `concepts` list with one teaching intention for each concept the lesson teaches. An intention names its `concept_id` and answers a fixed set of questions about how this lesson will teach that concept. `guide(topic='instructional_design')` lists the questions and gives an example.
+
+Write the design before the body, then read the finished lesson against it.
+
+- **A new lesson needs a design.** A lesson published without one stays editable as it is. Add a design when revising its body. An edit cannot remove a design.
+- **The design plans exactly the taught concepts.** Each `teaches` link has one intention, and no other concept has one. Change the links and the design in the same save.
+- **Every question has an answer.** An answer can be a decision to leave something out, with the reason.
+- **Send the whole design to change it.** An edit that omits the field keeps the published design.
+
+```json
+{"id":"example:lesson","links":[{"relation":"teaches","target_id":"example:idea"}],
+ "instructional_design":{"premise":"…","concepts":[{"concept_id":"example:idea","entry_knowledge":"…"}]}}
+```
+
+A refused save has the code `instructional_design` and lists every problem with its concept and field. Authors get the design back from `read` and in package exports. Learner and public reads leave it out, and search does not look inside it. See [ADR 0008](adr/0008-lesson-instructional-design.md).
+
 ### Dependencies and sources
 
 An explicit prerequisite means the source depends on the target. Related, extension and reference links express other relationships. Ordered path steps express progression. The [architecture guide](architecture.md#following-a-path) explains how Pathiel checks personal detours when a path changes.
