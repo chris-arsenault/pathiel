@@ -4,6 +4,7 @@ use pathiel::{
     content::Store,
     db,
     lambda_api::{LambdaState, handle_request},
+    uploads::Media,
 };
 use std::{env, sync::Arc};
 
@@ -18,7 +19,7 @@ async fn main() -> Result<(), Error> {
     let pool = db::connect_from_env().await?;
     let owner_subject = env::var("OWNER_SUBJECT").ok();
     let state = Arc::new(LambdaState {
-        app: Application::new(Store { pool }, owner_subject),
+        app: Application::new(Store { pool }, owner_subject).with_media(Media::from_env()),
         api_base_url: env::var("API_BASE_URL").unwrap_or_default(),
         allowed_origin: env::var("APP_BASE_URL").unwrap_or_else(|_| "*".into()),
     });

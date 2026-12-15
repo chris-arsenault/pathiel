@@ -47,6 +47,10 @@ pub enum Error {
         item_id: String,
         problems: Vec<Value>,
     },
+    #[error("{0}")]
+    Upload(String),
+    #[error("This server has no file storage, so it cannot take uploads.")]
+    UploadsUnavailable,
     #[error("widget compilation failed: {summary}")]
     WidgetCompile {
         summary: String,
@@ -89,7 +93,8 @@ fn block_summary(problems: &[Value]) -> String {
 impl Error {
     pub fn status_and_message(&self) -> (StatusCode, String) {
         match self {
-            Self::Invalid(s) => (StatusCode::BAD_REQUEST, s.clone()),
+            Self::Invalid(s) | Self::Upload(s) => (StatusCode::BAD_REQUEST, s.clone()),
+            Self::UploadsUnavailable => (StatusCode::SERVICE_UNAVAILABLE, self.to_string()),
             Self::PayloadTooLarge(s) => (StatusCode::PAYLOAD_TOO_LARGE, s.clone()),
             Self::UnknownReferences { .. }
             | Self::WidgetCompile { .. }
@@ -175,6 +180,16 @@ impl Error {
                 "error": summary,
                 "diagnostics": diagnostics,
                 "next_action": "Fix the reported compile diagnostics and retry check_widget or save_widget. Call guide(topic='widget_sdk') or guide(topic='widgets') for exact v1 TypeScript contracts and examples."
+            }),
+            Self::Upload(_) => json!({
+                "code": "invalid_upload",
+                "error": message,
+                "next_action": "Send filename, content_type and bytes (the file's exact size) for one file. Call guide(topic='links_and_markdown') and read 'uploads' for the types and the size limit."
+            }),
+            Self::UploadsUnavailable => json!({
+                "code": "uploads_unavailable",
+                "error": message,
+                "next_action": "Use the hosted Pathiel service to upload, or link an image that is already on the web by its https address."
             }),
             Self::Invalid(_) => json!({
                 "code": "invalid_input",

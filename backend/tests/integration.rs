@@ -2870,3 +2870,92 @@ async fn tabs_trees_and_annotated_equations_are_checked_at_publication() {
     let published = state.app.store.get_doc("dl:moe-bias").await.unwrap();
     assert_eq!(published.1.body, whole);
 }
+
+#[tokio::test]
+async fn authors_get_an_upload_address_over_http_and_mcp_and_learners_do_not() {
+    use pathiel::uploads::{Credentials, Media};
+    let (_container, mut state) = seeded_state().await;
+    let request = json!({"filename":"Loss curve.png","content_type":"image/png","bytes":48211});
+
+    // A server with no media bucket says so instead of handing out an address.
+    let (status, none) = author_op(&state, "create_upload", request.clone()).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(none["code"], "uploads_unavailable");
+
+    state.app.media = Some(Media::new(
+        "pathiel-media-test",
+        "us-east-1",
+        "https://media.example.test",
+        Credentials {
+            access_key: "AKIAIOSFODNN7EXAMPLE".into(),
+            secret_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".into(),
+            session_token: None,
+        },
+    ));
+
+    let (status, made) = author_op(&state, "create_upload", request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let url = made["url"].as_str().unwrap();
+    assert!(url.starts_with("https://media.example.test/") && url.ends_with("/loss-curve.png"));
+    assert_eq!(made["markdown"], format!("![Describe the image]({url})"));
+    let key = url.trim_start_matches("https://media.example.test");
+    let upload = made["upload"]["url"].as_str().unwrap();
+    assert!(
+        upload.starts_with(&format!(
+            "https://pathiel-media-test.s3.us-east-1.amazonaws.com{key}?"
+        )),
+        "{upload}"
+    );
+    assert!(upload.contains("X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost"));
+    assert_eq!(made["upload"]["method"], "PUT");
+    assert_eq!(
+        made["upload"]["headers"],
+        json!({"Content-Type":"image/png"})
+    );
+
+    // The same operation as an MCP tool, and each request gets its own address.
+    let again = mcp_result(&state, "create_upload", request.clone()).await;
+    assert!(again["url"].as_str().unwrap().ends_with("/loss-curve.png"));
+    assert_ne!(again["url"], made["url"]);
+    let guide = mcp_result(&state, "guide", json!({"topic":"links_and_markdown"})).await;
+    assert!(
+        guide["uploads"]["content_types"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("image/png"))
+    );
+
+    // A file Pathiel will not serve is refused with what it does take.
+    let (status, refused) = author_op(
+        &state,
+        "create_upload",
+        json!({"filename":"page.html","content_type":"text/html","bytes":10}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["code"], "invalid_upload");
+    assert!(refused["error"].as_str().unwrap().contains("image/png"));
+    assert!(refused["next_action"].as_str().unwrap().contains("uploads"));
+
+    // Learners and visitors cannot upload, and the tool is not offered to a learner.
+    let (status, _) = http_json(
+        &state,
+        "POST",
+        "/api/operations/create_upload",
+        Some("bob"),
+        Some(request.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = http_json(
+        &state,
+        "POST",
+        "/api/public/operations/create_upload",
+        None,
+        Some(request.clone()),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}");
+    let learner = mcp_call_json(&state, "bob", "create_upload", request).await;
+    assert_eq!(learner["result"]["isError"], true, "{learner}");
+}

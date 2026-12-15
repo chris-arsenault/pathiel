@@ -91,7 +91,7 @@ pub(crate) fn check(rule: &DrawingRule, fence_line: usize, lines: &[&str]) -> Ve
             line: fence_line,
             code: "drawing_too_large",
             message: format!(
-                "This drawing is {} bytes and a drawing can be at most {}. Simplify it, or host the image and show it with ![description](https://...).",
+                "This drawing is {} bytes and a drawing can be at most {}. Simplify it, or upload it with create_upload and show it with ![description](address).",
                 content.len(),
                 rule.max_bytes
             ),

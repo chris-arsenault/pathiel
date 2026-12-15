@@ -309,6 +309,17 @@ fn authoring_tools() -> Vec<Value> {
             true,
         ),
         tool(
+            "create_upload",
+            "Author only. Get an address to upload one image or other larger file (up to 100 MiB) and the public address to link it by. Then PUT the file's bytes to upload.url with upload.headers within 15 minutes; the body must be exactly bytes long. The file is public once the PUT succeeds. Put an image in Markdown as ![description](url). See 'uploads' in guide(topic='links_and_markdown').",
+            json!({
+                "filename": string(),
+                "content_type": { "type": "string", "enum": crate::uploads::content_types() },
+                "bytes": { "type": "integer", "minimum": 1, "maximum": crate::uploads::MAX_BYTES }
+            }),
+            &["filename", "content_type", "bytes"],
+            false,
+        ),
+        tool(
             "save_resource",
             "Read guide for north_star and resource first. Create an external resource with id, title, url and resource_type. For each covers link to a concept supply locator or start_seconds and optional end_seconds and explanation. To edit, send id and changed fields.",
             json!({
@@ -762,6 +773,7 @@ const AUTHOR_ONLY_TOOLS: &[&str] = &[
     "save_knowledge",
     "save_widget",
     "check_widget",
+    "create_upload",
     "save_resource",
     "save_topic",
     "save_path",
@@ -997,7 +1009,7 @@ mod tests {
         let author = Actor::authenticated("owner", Role::Author);
         let list = tools_for_actor(&author);
         let names: Vec<&str> = list.iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(names.len(), 41);
+        assert_eq!(names.len(), 42);
         let required = [
             "orient",
             "guide",
@@ -1011,6 +1023,7 @@ mod tests {
             "save_knowledge",
             "save_widget",
             "check_widget",
+            "create_upload",
             "delete_widget",
             "save_resource",
             "save_topic",

@@ -212,7 +212,7 @@ pub(crate) fn drawings_guide() -> Value {
         "syntax": "A fenced ```svg block holds one <svg>...</svg> element and is shown as a drawing. Give it a viewBox. One viewBox unit is one pixel at full size, and the drawing shrinks to fit a narrow screen, so use font sizes of 12 to 16. The text column is 720 pixels wide.",
         "allowed": "Shapes, paths, text, images, gradients, markers, patterns, clipping, masks and filters. Set fill, stroke and font on the elements; use currentColor for ink that matches the text.",
         "not_allowed": "<style>, <script>, <foreignObject>, <use>, <a> and animation. The page drops them, so a save that contains one fails with a 'drawing_element' problem naming the line.",
-        "size": format!("A drawing can be at most {} bytes. Host a larger image and show it with ![description](https://...).", drawing_max_bytes()),
+        "size": format!("A drawing can be at most {} bytes. Upload a larger one as image/svg+xml with create_upload and show it with ![description](address).", drawing_max_bytes()),
         "example": "See blocks.examples.figure_with_drawing."
     })
 }

@@ -13,6 +13,7 @@ use pathiel::{
     domain::{Package, RevisionProvenance},
     error::{Error, Result},
     mcp::{self, MCP_PROTOCOL_VERSION, McpHttpReply},
+    uploads,
 };
 use serde_json::{Value, json};
 use std::{
@@ -179,7 +180,8 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error + Send + Sy
     let pool = db::connect_from_env().await?;
     db::run_migrations(&pool).await?;
     let owner_subject = env::var("OWNER_SUBJECT").ok();
-    let app = Application::new(Store { pool }, owner_subject);
+    let app =
+        Application::new(Store { pool }, owner_subject).with_media(uploads::Media::from_env());
 
     let mut args = env::args().skip(1);
     match args.next().as_deref() {

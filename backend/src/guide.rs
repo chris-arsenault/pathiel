@@ -53,7 +53,7 @@ fn overview_guide() -> Value {
         "workflow": [
             "1. For blind question review, follow guide(topic='blind_review') instead of the learner workflow. Otherwise call orient() to see active learning paths, recent sessions, review gaps, pending rubric evaluations, and open questions/gotchas.",
             "2. Use search(), read(id) and get_path(id). Add include_personal=true to read for notes and understanding.",
-            "3. Before authoring questions consult get_question_reviews for the topic or question IDs. Write directly in domain units with save_knowledge, save_widget, save_resource, save_topic, save_path, save_branch, save_question, save_assessment, or transactional batch_save. Use check_widget to test widget builds before saving. There are no draft or approval queues.",
+            "3. Before authoring questions consult get_question_reviews for the topic or question IDs. Write directly in domain units with save_knowledge, save_widget, save_resource, save_topic, save_path, save_branch, save_question, save_assessment, or transactional batch_save. Use check_widget to test widget builds before saving. Use create_upload for images and other larger files, then link the address it returns. There are no draft or approval queues.",
             "4. Run assessments with start_assessment / start_review, record_answer, submit_assessment, and evaluate_answer.",
             "5. Persist study outcomes with record_activity, record_session, save_note, and correct_evidence."
         ]
@@ -89,6 +89,7 @@ fn authoring_guide() -> Value {
             "save_knowledge": "kind in ['lesson', 'concept', 'term', 'article', 'worked_example']; optional aliases for term, optional assessments for lesson.",
             "save_widget": "Reusable interactive TSX widget (id, title, source; optional runtime='v1', props_schema, default_props, fallback). Compiles before commit; call guide(topic='widgets') for SDK imports.",
             "check_widget": "Stateless compile check for widget source/runtime returning diagnostics without saving.",
+            "create_upload": "Get an address to PUT one image or other larger file to, and the public address to link it by. See 'uploads' in guide(topic='links_and_markdown').",
             "save_resource": "External paper/lecture/book/video/course/repo with HTTP(S) url, resource_type, authors, publication.",
             "save_topic": "Reusable unit of study with objectives [{id, text, concept_ids?}], materials, resources [{resource_id, purpose, core, locator, start_seconds, end_seconds}], assessments, prerequisites, depth. Ordered sections [{id, title, description, objective_ids, prerequisites (section IDs), materials [{item_id, role, required, objective_ids?, lesson_id?}], assessments}]. Roles are instruction, prerequisite, reference and extension. Use lesson_id to scope an association to a guided lesson in the same section. Use get_instruction(item_ids) for reverse lookup.",
             "save_guidance": "Patch body or exemplars by scope. Each exemplar must be a published item ID. Use free Markdown for north_star and four ordered Markdown sections for every kind (## Purpose, ## Shape, ## Done when, ## Anti-patterns).",
@@ -193,12 +194,13 @@ fn markdown_guide() -> Value {
             "Use standard GitHub-flavored Markdown (headings, tables, lists, fenced code blocks). Raw HTML is sanitized.",
             "Inline math uses $...$ (KaTeX). A $$...$$ formula on a line of its own is set as a display equation; inside a sentence it stays in the line.",
             "Diagrams use fenced ```mermaid blocks; quote labels containing parentheses or brackets.",
-            "Images use ![description](https://...) with an http or https address. Put an image, drawing, diagram or widget in a ':::figure Caption' block to number and caption it.",
+            "Images use ![description](address). Upload the image with create_upload and use the address it returns, or give the https address of an image already on the web. Put an image, drawing, diagram or widget in a ':::figure Caption' block to number and caption it.",
             "Embed reusable interactive widgets with fenced ```widget blocks containing either a widget ID or JSON {\"id\":\"ns:widget\",\"props\":{...},\"caption\":\"...\",\"height\":360}. Embedded widget IDs are validated and projected as 'embeds' links.",
             "Embed inline assessment launchers with fenced ```check blocks containing either an assessment ID or JSON {\"id\":\"ns:check\",\"title\":\"...\"}. Lessons can also attach assessments structurally via save_knowledge(..., assessments=[...]).",
             "Internal links use [display text](pathiel:<item-id>); they are automatically projected into relational backlinks and validated on save.",
             "A link to a concept or term explains itself in place: the learner clicks it and sees the item's kind, title and summary, with a way to its page. Link the concept and keep its summary a one- or two-sentence explanation. Define a term in a lesson only when no concept or term holds it."
         ],
+        "uploads": crate::uploads::guide(),
         "drawings": crate::guide_blocks::drawings_guide(),
         "blocks": crate::guide_blocks::blocks_guide(),
         "relations": [

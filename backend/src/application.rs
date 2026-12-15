@@ -6,8 +6,10 @@ use crate::{
     domain::*,
     error::{Error, Result},
     guide,
+    uploads::Media,
     widget_compiler::{RUNTIME_V1, compile_widget},
 };
+use chrono::Utc;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -17,6 +19,8 @@ use uuid::Uuid;
 pub struct Application {
     pub store: Store,
     pub owner_subject: Option<String>,
+    /// Where uploaded files go. A local server started without a media bucket has none.
+    pub media: Option<Media>,
 }
 
 impl Application {
@@ -27,7 +31,13 @@ impl Application {
         Self {
             store,
             owner_subject,
+            media: None,
         }
+    }
+
+    pub fn with_media(mut self, media: Option<Media>) -> Self {
+        self.media = media;
+        self
     }
 
     pub async fn resolve_actor(&self, sub: &str) -> Result<Actor> {
@@ -563,12 +573,24 @@ impl Application {
         Ok(Some(result))
     }
 
+    /// Hand an author an address to upload one file to, and the address readers will see it at.
+    fn create_upload(&self, actor: &Actor, args: &Value) -> Result<Value> {
+        let user = actor.require_author()?;
+        let media = self.media.as_ref().ok_or(Error::UploadsUnavailable)?;
+        let made = media.create_upload(args, &Uuid::new_v4().simple().to_string(), Utc::now())?;
+        tracing::info!(author = user, url = %made["url"], bytes = %made["bytes"], "upload address issued");
+        Ok(made)
+    }
+
     async fn execute_authoring(
         &self,
         actor: &Actor,
         operation: &str,
         args: &Value,
     ) -> Result<Option<Value>> {
+        if operation == "create_upload" {
+            return Ok(Some(self.create_upload(actor, args)?));
+        }
         if operation == "save_branch" {
             return Ok(Some(self.exec_save_branch(actor, args).await?));
         }

@@ -19,5 +19,6 @@ pub mod markdown_blocks;
 mod markdown_drawings;
 pub mod mcp;
 mod question_reviews;
+pub mod uploads;
 pub mod widget_compiler;
 pub mod widget_sdk_v1;
