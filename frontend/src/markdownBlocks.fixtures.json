@@ -300,5 +300,172 @@
       }
     ],
     "problems": ["1 unknown_flag", "4 unknown_flag"]
+  },
+  {
+    "name": "columns hold columns and each column holds anything",
+    "markdown": [
+      ":::columns",
+      ":::column Formal",
+      ":::definition Slope",
+      "Rise over run.",
+      ":::",
+      ":::",
+      ":::column",
+      ":::aside[intuition]",
+      "Steepness.",
+      ":::",
+      ":::",
+      ":::"
+    ],
+    "tree": [
+      {
+        "block": "columns",
+        "flags": [],
+        "title": "",
+        "children": [
+          {
+            "block": "column",
+            "flags": [],
+            "title": "Formal",
+            "children": [
+              {
+                "block": "definition",
+                "flags": [],
+                "title": "Slope",
+                "children": ["Rise over run."]
+              }
+            ]
+          },
+          {
+            "block": "column",
+            "flags": [],
+            "title": "",
+            "children": [
+              {
+                "block": "aside",
+                "flags": ["intuition"],
+                "title": "",
+                "children": ["Steepness."]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "steps and comparison panels",
+    "markdown": [
+      ":::steps Deriving it",
+      ":::step Start",
+      "One.",
+      ":::",
+      ":::step",
+      "Two.",
+      ":::",
+      ":::",
+      ":::compare",
+      ":::panel Batch",
+      "Exact.",
+      ":::",
+      ":::panel Stochastic",
+      "Noisy.",
+      ":::",
+      ":::"
+    ],
+    "tree": [
+      {
+        "block": "steps",
+        "flags": [],
+        "title": "Deriving it",
+        "children": [
+          {
+            "block": "step",
+            "flags": [],
+            "title": "Start",
+            "children": ["One."]
+          },
+          {
+            "block": "step",
+            "flags": [],
+            "title": "",
+            "children": ["Two."]
+          }
+        ]
+      },
+      {
+        "block": "compare",
+        "flags": [],
+        "title": "",
+        "children": [
+          {
+            "block": "panel",
+            "flags": [],
+            "title": "Batch",
+            "children": ["Exact."]
+          },
+          {
+            "block": "panel",
+            "flags": [],
+            "title": "Stochastic",
+            "children": ["Noisy."]
+          }
+        ]
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "a container with loose text and none of its own blocks",
+    "markdown": [":::steps", "Loose words.", ":::"],
+    "tree": [
+      {
+        "block": "steps",
+        "flags": [],
+        "title": "",
+        "children": ["Loose words."]
+      }
+    ],
+    "problems": ["1 empty_block", "2 unexpected_content"]
+  },
+  {
+    "name": "a part outside its container, or inside the wrong one",
+    "markdown": [":::step Alone", "A.", ":::", ":::columns", ":::panel Wrong", "B.", ":::", ":::"],
+    "tree": [
+      {
+        "block": "step",
+        "flags": [],
+        "title": "Alone",
+        "children": ["A."]
+      },
+      {
+        "block": "columns",
+        "flags": [],
+        "title": "",
+        "children": [
+          {
+            "block": "panel",
+            "flags": [],
+            "title": "Wrong",
+            "children": ["B."]
+          }
+        ]
+      }
+    ],
+    "problems": ["1 misplaced_block", "5 misplaced_block"]
+  },
+  {
+    "name": "an aside kind that does not exist",
+    "markdown": [":::aside[warning] Careful", "Text.", ":::"],
+    "tree": [
+      {
+        "block": "aside",
+        "flags": ["warning"],
+        "title": "Careful",
+        "children": ["Text."]
+      }
+    ],
+    "problems": ["1 unknown_flag"]
   }
 ]

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { FigureNumbers, RevealContext } from "./blockContext";
 import { youtubeEmbed } from "./media";
 import { MarkdownChunk } from "./MarkdownProse";
@@ -7,23 +7,65 @@ import { BLOCK_VIEWS } from "./blockViews";
 import { PlainBlock } from "./RichBlocks";
 import type { ResourceData } from "./types";
 
-function Nodes({ nodes, path }: { nodes: BlockNode[]; path: string }) {
-  return (
-    <>
-      {nodes.map((node, i) => {
-        const at = `${path}${i}`;
-        if (node.type === "prose") {
-          return <MarkdownChunk key={at} content={node.content} />;
-        }
-        const View = BLOCK_VIEWS[node.name] ?? PlainBlock;
-        return (
-          <View key={at} block={node} path={at}>
-            <Nodes nodes={node.children} path={`${at}.`} />
-          </View>
-        );
-      })}
-    </>
+function renderNode(node: BlockNode, at: string): ReactNode {
+  return node.type === "prose" ? (
+    <MarkdownChunk key={at} content={node.content} />
+  ) : (
+    <BlockView key={at} block={node} path={at} />
   );
+}
+
+function isReveal(node: BlockNode | undefined): boolean {
+  return node?.type === "block" && node.name === "reveal";
+}
+
+/**
+ * The rendered nodes in order. Reveals written one after another are joined into one list, so
+ * they read as a menu of depths instead of a pile of separate boxes.
+ */
+function joinReveals(nodes: BlockNode[], parts: ReactNode[], path: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let i = 0;
+  while (i < nodes.length) {
+    let end = i;
+    while (isReveal(nodes[end])) {
+      end += 1;
+    }
+    if (end - i < 2) {
+      out.push(parts[i]);
+      i += 1;
+      continue;
+    }
+    out.push(
+      <div key={`${path}${i}-menu`} className="reveal-group">
+        {parts.slice(i, end)}
+      </div>
+    );
+    i = end;
+  }
+  return out;
+}
+
+/** A run of nodes: each rendered once, at the place its path names. */
+function useRendered(nodes: BlockNode[], path: string) {
+  return useMemo(() => {
+    const parts = nodes.map((node, i) => renderNode(node, `${path}${i}`));
+    return { parts, content: joinReveals(nodes, parts, path) };
+  }, [nodes, path]);
+}
+
+function BlockView({ block, path }: { block: Block; path: string }) {
+  const View = BLOCK_VIEWS[block.name] ?? PlainBlock;
+  const { parts, content } = useRendered(block.children, `${path}.`);
+  return (
+    <View block={block} path={path} parts={parts}>
+      {content}
+    </View>
+  );
+}
+
+function Nodes({ nodes, path }: { nodes: BlockNode[]; path: string }) {
+  return <>{useRendered(nodes, path).content}</>;
 }
 
 /** Every block of one name in the tree, at any depth and in reading order, with its path. */

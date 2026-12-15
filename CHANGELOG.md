@@ -9,6 +9,7 @@
 - Blocks in lessons nest to any depth, with math, diagrams, checks and widgets inside them. A save names each malformed block by line and leaves the published revision in place.
 - A figure block numbers and captions an image, drawing, diagram or widget. A fenced `svg` block shows an author's drawing. A definition block sets a formal statement apart.
 - A link to a concept or term opens a card with its summary and a link to its page.
+- Asides label intuition, analogies, caveats and history. Columns and comparison panels set content side by side and stack on a phone. A stepped sequence shows one step at a time with Previous and Next, or every step at once. Reveals written one after another read as one list of depths.
 - A formula written as one line of `$$…$$` is set as a display formula. Mermaid diagrams show their node labels.
 
 ## v0.1.0 - 2026-12-13

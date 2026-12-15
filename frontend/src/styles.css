@@ -2897,6 +2897,12 @@ h2.editor-title:only-child,
   padding: 14px 16px;
   border-top: 1px solid var(--rule);
 }
+.reveal-body > *:first-child {
+  margin-top: 0;
+}
+.reveal-body > *:last-child {
+  margin-bottom: 0;
+}
 
 .inline-check,
 .lesson-check-banner {
@@ -3021,6 +3027,212 @@ h2.editor-title:only-child,
 }
 .definition > *:last-child {
   margin-bottom: 0;
+}
+
+/* reveals written one after another: one list of depths */
+.reveal-group {
+  margin: 16px 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.reveal-group > .reveal-block {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.reveal-group > .reveal-block + .reveal-block {
+  border-top: 1px solid var(--rule-strong);
+}
+
+/* aside: supporting material, labelled by what it adds */
+.aside {
+  margin: 1.3em 0;
+  padding: 12px 16px 10px;
+  border-radius: 8px;
+  background: var(--canvas);
+  font-size: 0.94em;
+}
+.aside-intuition,
+.aside-analogy {
+  background: var(--ink-wash);
+}
+.aside-caveat {
+  background: var(--alert-wash);
+}
+.prose .aside-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 7px;
+  margin: 0 0 0.35em;
+  color: var(--text-2);
+}
+.aside-intuition .aside-head,
+.aside-analogy .aside-head {
+  color: var(--ink);
+}
+.aside-caveat .aside-head {
+  color: var(--alert);
+}
+.aside-label {
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.aside-head strong {
+  margin-left: 3px;
+  color: var(--text);
+}
+.aside > *:last-child,
+.column > *:last-child,
+.panel-body > *:last-child,
+.step > *:last-child {
+  margin-bottom: 0;
+}
+
+/* columns and comparison panels: side by side where two fit, stacked where they do not */
+.columns,
+.compare-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 18px 24px;
+  align-items: start;
+}
+.columns {
+  margin: 1.3em 0;
+}
+.column {
+  min-width: 0;
+}
+.column > *:first-child,
+.panel-body > *:first-child,
+.step > *:first-child {
+  margin-top: 0;
+}
+.column-title + * {
+  margin-top: 0;
+}
+.prose .column-title {
+  margin: 0 0 0.5em;
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.compare {
+  margin: 1.4em 0;
+}
+.prose .compare-title {
+  margin: 0 0 0.5em;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.compare-panels {
+  gap: 12px;
+  align-items: stretch;
+}
+.panel {
+  min-width: 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.prose .panel-title {
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--canvas);
+  font-family: var(--sans);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-strong);
+}
+.panel-body {
+  padding: 12px 14px;
+  font-size: 0.94em;
+}
+
+/* steps: one at a time at the reader's pace, or all at once */
+.steps {
+  margin: 1.4em 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  counter-reset: step;
+}
+.steps-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 8px 8px 0 0;
+  background: var(--canvas);
+  font-family: var(--sans);
+  font-size: 13.5px;
+}
+.steps-title {
+  flex: 1 1 160px;
+  color: var(--ink-strong);
+}
+.steps-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.steps-position {
+  min-width: 82px;
+  text-align: center;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.steps-bar .btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+.steps-mode {
+  margin-left: auto;
+}
+@media (max-width: 560px) {
+  /* The title and the mode switch share a row; the step controls take the next one. */
+  .steps-nav {
+    order: 3;
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+}
+.steps-body {
+  padding: 14px 16px;
+}
+.step {
+  counter-increment: step;
+}
+.prose .step-title {
+  margin: 0 0 0.5em;
+  font-weight: 600;
+}
+.steps-all .step + .step {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+.steps-all .step::before {
+  content: "Step " counter(step);
+  display: block;
+  margin-bottom: 2px;
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
 }
 
 /* a concept or term that explains itself where it is mentioned */

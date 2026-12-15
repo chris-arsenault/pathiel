@@ -166,8 +166,14 @@ A block gives part of a document its own presentation. `:::name[flags] Title` on
 | `reveal` | A prediction answer, hint or derivation the learner opens on request. `[open]` shows it expanded. |
 | `figure` | One numbered, captioned visual: an image, drawing, diagram or widget. The title is the caption. `[narrow]` keeps a small visual small. |
 | `definition` | A formal statement set apart from the explanation. The title names the term. |
+| `aside` | Supporting material labelled by kind: `[intuition]`, `[analogy]`, `[caveat]`, `[history]` or `[note]`. |
+| `columns` · `column` | Content side by side, stacked on a narrow screen. |
+| `compare` · `panel` | Titled alternatives of equal weight. |
+| `steps` · `step` | A sequence shown one step at a time, with a switch to show every step. |
 
-Keep essential explanation in the main text and put supplementary depth in a block. Opening a block records nothing about the learner.
+`columns`, `compare` and `steps` hold only their own parts, and each part sits directly inside its container. Reveals written one after another are drawn as one list of depths.
+
+Keep essential explanation in the main text and put supplementary depth in a block. Opening, stepping or switching a block records nothing about the learner. `guide(topic='links_and_markdown')` gives an example of each block.
 
 ### Illustrations, formulas and concept links
 

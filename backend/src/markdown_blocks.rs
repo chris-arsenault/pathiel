@@ -498,7 +498,7 @@ mod tests {
     #[test]
     fn agrees_with_the_browser_on_every_shared_case() {
         let cases: Vec<Case> = serde_json::from_str(CASES).unwrap();
-        assert!(cases.len() >= 17);
+        assert!(cases.len() >= 22);
         for case in cases {
             let parsed = parse(&case.markdown.join("\n"));
             assert_eq!(outline(&parsed.nodes), case.tree, "tree of '{}'", case.name);

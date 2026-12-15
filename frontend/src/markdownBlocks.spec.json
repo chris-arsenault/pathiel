@@ -2,7 +2,14 @@
   "blocks": {
     "reveal": { "flags": ["open"] },
     "figure": { "flags": ["narrow"] },
-    "definition": {}
+    "definition": {},
+    "aside": { "flags": ["intuition", "analogy", "caveat", "history", "note"] },
+    "columns": { "children": ["column"] },
+    "column": { "parent": "columns" },
+    "compare": { "children": ["panel"] },
+    "panel": { "parent": "compare" },
+    "steps": { "children": ["step"] },
+    "step": { "parent": "steps" }
   },
   "drawing": {
     "max_bytes": 65536,
