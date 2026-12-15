@@ -2727,12 +2727,9 @@ async fn question_concept_targets_follow_reveal_and_remain_pinned() {
 async fn block_structure_is_checked_at_publication_over_http_and_mcp() {
     let (_container, state) = seeded_state().await;
     let guide = mcp_result(&state, "guide", json!({"topic":"links_and_markdown"})).await;
-    assert!(
-        guide["blocks"]["names"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("reveal"))
-    );
+    for name in ["reveal", "figure", "definition"] {
+        assert!(guide["blocks"]["use"][name].is_string(), "{name}");
+    }
 
     // A block inside a block, holding math, a link and a code fence with block-like lines.
     let nested = ":::reveal Outer\nSee [experts](pathiel:dl:moe).\n\n:::reveal[open] Inner\n$$x^2$$\n```md\n:::not-a-block\n:::\n```\n:::\n:::";
@@ -2795,7 +2792,30 @@ async fn block_structure_is_checked_at_publication_over_http_and_mcp() {
         http["problems"]
     );
 
-    // Neither failed save replaced the published revision.
+    // A drawing the page would show with parts missing is reported the same way.
+    let drawing = ":::figure A dot\n```svg\n<svg viewBox=\"0 0 10 10\">\n<style>circle{fill:red}</style>\n<circle cx=\"5\" cy=\"5\" r=\"4\"/>\n</svg>\n```\n:::";
+    let (status, dropped) = author_op(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:moe-bias","body":drawing}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(dropped["problems"][0]["line"], 4);
+    assert_eq!(dropped["problems"][0]["code"], "drawing_element");
+
+    // None of the failed saves replaced the published revision.
     let after = state.app.store.get_doc("dl:moe-bias").await.unwrap();
     assert_eq!((after.0, after.1.body), (published.0, published.1.body));
+
+    // A captioned drawing and a definition publish.
+    let whole = drawing.replace("<style>circle{fill:red}</style>\n", "");
+    let rich = format!("{whole}\n\n:::definition Dot\nA filled circle.\n\n$$r=4$$\n:::");
+    let saved = mcp_result(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:moe-bias","body":rich}),
+    )
+    .await;
+    assert_eq!(saved["saved"][0]["status"], "updated", "{saved}");
 }

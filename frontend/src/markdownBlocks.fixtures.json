@@ -219,5 +219,86 @@
       }
     ],
     "problems": ["1 unclosed_block"]
+  },
+  {
+    "name": "a figure holds a drawing and a definition holds a figure",
+    "markdown": [
+      ":::definition Unit circle",
+      "All points at distance one.",
+      ":::figure[narrow] A dot",
+      "```svg",
+      "<svg viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>",
+      "```",
+      ":::",
+      ":::"
+    ],
+    "tree": [
+      {
+        "block": "definition",
+        "flags": [],
+        "title": "Unit circle",
+        "children": [
+          "All points at distance one.",
+          {
+            "block": "figure",
+            "flags": ["narrow"],
+            "title": "A dot",
+            "children": [
+              "```svg\n<svg viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>\n```"
+            ]
+          }
+        ]
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "a drawing with elements the page drops",
+    "markdown": [
+      "```svg",
+      "<svg viewBox=\"0 0 10 10\">",
+      "<style>circle{fill:red}</style>",
+      "<!-- a <script> in a comment is not an element -->",
+      "<use href=\"#a\"/><use href=\"#b\"/>",
+      "<circle cx=\"5\" cy=\"5\" r=\"4\"/>",
+      "</svg>",
+      "```"
+    ],
+    "tree": [
+      "```svg\n<svg viewBox=\"0 0 10 10\">\n<style>circle{fill:red}</style>\n<!-- a <script> in a comment is not an element -->\n<use href=\"#a\"/><use href=\"#b\"/>\n<circle cx=\"5\" cy=\"5\" r=\"4\"/>\n</svg>\n```"
+    ],
+    "problems": ["3 drawing_element", "5 drawing_element"]
+  },
+  {
+    "name": "an svg block that is not one drawing",
+    "markdown": ["Before.", "```svg", "<?xml version=\"1.0\"?>", "<svg></svg>", "```"],
+    "tree": ["Before.\n```svg\n<?xml version=\"1.0\"?>\n<svg></svg>\n```"],
+    "problems": ["2 drawing_malformed"]
+  },
+  {
+    "name": "figure and definition take only their own flags",
+    "markdown": [
+      ":::figure[wide] Caption",
+      "![x](https://example.org/x.png)",
+      ":::",
+      ":::definition[open] Term",
+      "Text.",
+      ":::"
+    ],
+    "tree": [
+      {
+        "block": "figure",
+        "flags": ["wide"],
+        "title": "Caption",
+        "children": ["![x](https://example.org/x.png)"]
+      },
+      {
+        "block": "definition",
+        "flags": ["open"],
+        "title": "Term",
+        "children": ["Text."]
+      }
+    ],
+    "problems": ["1 unknown_flag", "4 unknown_flag"]
   }
 ]

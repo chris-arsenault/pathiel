@@ -14,6 +14,7 @@ pub mod instruction;
 pub mod lambda_api;
 pub mod learner;
 pub mod markdown_blocks;
+mod markdown_drawings;
 pub mod mcp;
 mod question_reviews;
 pub mod widget_compiler;

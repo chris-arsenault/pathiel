@@ -5,6 +5,9 @@ export type BlockRule = { flags?: string[]; parent?: string; children?: string[]
 
 export const BLOCK_RULES: Record<string, BlockRule> = SPEC.blocks;
 
+/** The elements a fenced `svg` drawing may hold. */
+export const DRAWING_ELEMENTS: string[] = SPEC.drawing.elements;
+
 export type Block = {
   type: "block";
   name: string;

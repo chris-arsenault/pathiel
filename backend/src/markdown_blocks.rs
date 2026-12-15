@@ -1,12 +1,16 @@
 //! Block structure of authored Markdown, as publication checks it.
 //!
 //! `:::name[flags] Title` opens a block and `:::` closes the innermost open one, so blocks nest.
-//! Fenced code is opaque. The browser reads the same grammar leniently in
+//! Fenced code is opaque, except that a fenced `svg` drawing is checked by
+//! [`crate::markdown_drawings`]. The browser reads the same grammar leniently in
 //! `frontend/src/markdownBlocks.ts`. Both are held to the cases in
 //! `frontend/src/markdownBlocks.fixtures.json`, and both take block names and their rules from
 //! `frontend/src/markdownBlocks.spec.json`.
 
-use crate::domain::fence_marker;
+use crate::{
+    domain::fence_marker,
+    markdown_drawings::{self, DrawingRule},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::LazyLock};
@@ -30,6 +34,7 @@ pub struct Rule {
 #[derive(Debug, Deserialize)]
 pub struct Vocabulary {
     blocks: BTreeMap<String, Rule>,
+    drawing: DrawingRule,
 }
 
 static RULES: LazyLock<Vocabulary> = LazyLock::new(|| {
@@ -166,12 +171,21 @@ impl<'a> Frame<'a> {
     }
 }
 
+/// An open code fence.
+struct Fence<'a> {
+    ch: char,
+    count: usize,
+    /// The line it opened on.
+    line: usize,
+    /// The lines inside it, kept when the fence holds a drawing.
+    drawing: Option<Vec<&'a str>>,
+}
+
 struct Parser<'a> {
     rules: &'a Vocabulary,
     stack: Vec<Frame<'a>>,
     problems: Vec<Problem>,
-    /// The open code fence: its character, its length and the line it started on.
-    fence: Option<(char, usize, usize)>,
+    fence: Option<Fence<'a>>,
 }
 
 impl<'a> Parser<'a> {
@@ -206,15 +220,18 @@ impl<'a> Parser<'a> {
     }
 
     fn step(&mut self, number: usize, line: &'a str) {
-        if let Some((ch, count, _)) = self.fence {
-            self.top().buf.push(line);
-            if closes_fence(line, ch, count) {
-                self.fence = None;
-            }
+        if self.fence.is_some() {
+            self.fenced(line);
             return;
         }
-        if let Some((ch, count, _)) = fence_marker(line) {
-            self.fence = Some((ch, count, number));
+        if let Some((ch, count, info)) = fence_marker(line) {
+            let holds_drawing = info.split_whitespace().next() == Some("svg");
+            self.fence = Some(Fence {
+                ch,
+                count,
+                line: number,
+                drawing: holds_drawing.then(Vec::new),
+            });
             self.text(number, line);
             return;
         }
@@ -233,6 +250,29 @@ impl<'a> Parser<'a> {
                 self.top().buf.push(line);
             }
             Line::Text => self.text(number, line),
+        }
+    }
+
+    /// A line inside a code fence: opaque to blocks, and the end of the fence when it closes it.
+    fn fenced(&mut self, line: &'a str) {
+        self.top().buf.push(line);
+        let Some(fence) = self.fence.as_mut() else {
+            return;
+        };
+        if closes_fence(line, fence.ch, fence.count) {
+            self.end_fence();
+        } else if let Some(lines) = fence.drawing.as_mut() {
+            lines.push(line);
+        }
+    }
+
+    fn end_fence(&mut self) {
+        let Some(fence) = self.fence.take() else {
+            return;
+        };
+        if let Some(lines) = fence.drawing {
+            let found = markdown_drawings::check(&self.rules.drawing, fence.line, &lines);
+            self.problems.extend(found);
         }
     }
 
@@ -373,8 +413,8 @@ impl<'a> Parser<'a> {
                 .as_ref()
                 .map(|b| (b.name.clone(), b.line))
                 .unwrap_or_default();
-            let fence = self.fence.map_or(String::new(), |(_, _, at)| {
-                format!(" The code fence opened on line {at} is never closed.")
+            let fence = self.fence.as_ref().map_or(String::new(), |f| {
+                format!(" The code fence opened on line {} is never closed.", f.line)
             });
             self.problem(
                 line,
@@ -385,6 +425,8 @@ impl<'a> Parser<'a> {
             );
             self.pop();
         }
+        // A drawing whose fence runs to the end of the document is still shown, so check it.
+        self.end_fence();
         self.top().flush();
         self.problems.sort_by_key(|p| p.line);
         Parsed {
@@ -419,6 +461,11 @@ pub fn block_names() -> Vec<&'static str> {
     RULES.blocks.keys().map(String::as_str).collect()
 }
 
+/// The largest drawing a document can hold, in bytes.
+pub fn drawing_max_bytes() -> usize {
+    RULES.drawing.max_bytes()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -451,7 +498,7 @@ mod tests {
     #[test]
     fn agrees_with_the_browser_on_every_shared_case() {
         let cases: Vec<Case> = serde_json::from_str(CASES).unwrap();
-        assert!(cases.len() >= 13);
+        assert!(cases.len() >= 17);
         for case in cases {
             let parsed = parse(&case.markdown.join("\n"));
             assert_eq!(outline(&parsed.nodes), case.tree, "tree of '{}'", case.name);
@@ -465,11 +512,14 @@ mod tests {
     }
 
     fn synthetic() -> Vocabulary {
-        serde_json::from_value(json!({"blocks": {
-            "steps": {"children": ["step"]},
-            "step": {"parent": "steps"},
-            "note": {"flags": ["wide"]},
-        }}))
+        serde_json::from_value(json!({
+            "blocks": {
+                "steps": {"children": ["step"]},
+                "step": {"parent": "steps"},
+                "note": {"flags": ["wide"]},
+            },
+            "drawing": {"max_bytes": 120, "elements": ["svg", "path"]},
+        }))
         .unwrap()
     }
 
@@ -502,6 +552,52 @@ mod tests {
             ["2 unexpected_content"]
         );
         assert_eq!(codes(":::steps\n\n:::"), ["1 empty_block"]);
+    }
+
+    #[test]
+    fn a_drawing_is_one_svg_within_the_size_limit_made_of_listed_elements() {
+        let small = "Text.\n```svg\n<svg viewBox=\"0 0 4 4\">\n<path d=\"M0 0h4\"/>\n</svg>\n```";
+        assert!(codes(small).is_empty());
+        // An unclosed fence still shows as a drawing, so it is checked too.
+        assert_eq!(
+            codes("```svg\n<svg>\n<circle r=\"1\"/>\n</svg>"),
+            ["3 drawing_element"]
+        );
+        assert_eq!(
+            codes("~~~svg\n<p>not a drawing</p>\n~~~"),
+            ["1 drawing_malformed"]
+        );
+        assert_eq!(
+            codes("```svg\n<svgfoo></svgfoo></svg>\n```"),
+            ["1 drawing_malformed"]
+        );
+        let long = format!(
+            "```svg\n<svg>\n<path d=\"{}\"/>\n</svg>\n```",
+            "M0 0".repeat(40)
+        );
+        let parsed = parse_with(&synthetic(), &long);
+        assert_eq!(parsed.problems[0].code, "drawing_too_large");
+        assert!(parsed.problems[0].message.contains("at most 120"));
+        // Other fences stay opaque: nothing in them is a drawing.
+        assert!(codes("```xml\n<svg><script/></svg>\n```").is_empty());
+    }
+
+    #[test]
+    fn a_dropped_element_is_named_once_with_what_to_do_instead() {
+        let body = "```svg\n<svg>\n<!-- <script> in a\ncomment --> <style>a{}</style>\n<use/><USE/><foreignObject/>\n</svg>\n```";
+        let parsed = parse_with(&synthetic(), body);
+        let found: Vec<(usize, &str)> = parsed
+            .problems
+            .iter()
+            .map(|p| (p.line, p.message.as_str()))
+            .collect();
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert_eq!(found[0].0, 4);
+        assert!(found[0].1.contains("cannot hold <style>"));
+        assert!(found[0].1.contains("Set fill, stroke and font"));
+        assert_eq!(found[1].0, 5);
+        assert!(found[1].1.contains("<use>"));
+        assert!(found[2].1.contains("<foreignobject>") && found[2].1.contains("<text>"));
     }
 
     #[test]

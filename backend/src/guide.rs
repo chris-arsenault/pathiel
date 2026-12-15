@@ -185,25 +185,57 @@ fn evidence_guide() -> Value {
     })
 }
 
+/// What each block is for. Every name in the shared vocabulary has an entry.
+const BLOCK_USES: &[(&str, &str)] = &[
+    (
+        "reveal",
+        "':::reveal Title' holds a prediction answer, hint, derivation or other supplementary depth the learner opens on request. Add [open] to show it expanded. Learners can open any block or use 'Show all sections'. Keep essential explanation in the main text.",
+    ),
+    (
+        "figure",
+        "':::figure Caption' numbers and captions one visual: an image, a fenced svg drawing, a mermaid diagram or a widget. The caption takes inline Markdown and math. Add [narrow] for a small visual that should not fill the column.",
+    ),
+    (
+        "definition",
+        "':::definition Term' sets a formal statement apart from the explanation around it. Name the term in the title and state it precisely in the body, with display math where it helps. Put intuition and examples outside the block.",
+    ),
+];
+
+fn block_uses() -> Value {
+    BLOCK_USES
+        .iter()
+        .map(|(name, text)| ((*name).to_owned(), json!(text)))
+        .collect::<serde_json::Map<String, Value>>()
+        .into()
+}
+
 fn markdown_guide() -> Value {
     json!({
         "topic": "links_and_markdown",
         "summary": "Rich instructional formatting, embedded widgets/checks, advisory progressive disclosure, and typed knowledge links.",
         "markdown": [
             "Use standard GitHub-flavored Markdown (headings, tables, lists, fenced code blocks). Raw HTML is sanitized.",
-            "Inline math uses $...$ and display equations use $$...$$ (KaTeX).",
+            "Inline math uses $...$ (KaTeX). A $$...$$ formula on a line of its own is set as a display equation; inside a sentence it stays in the line.",
             "Diagrams use fenced ```mermaid blocks; quote labels containing parentheses or brackets.",
+            "Images use ![description](https://...) with an http or https address. Put an image, drawing, diagram or widget in a ':::figure Caption' block to number and caption it.",
             "Embed reusable interactive widgets with fenced ```widget blocks containing either a widget ID or JSON {\"id\":\"ns:widget\",\"props\":{...},\"caption\":\"...\",\"height\":360}. Embedded widget IDs are validated and projected as 'embeds' links.",
             "Embed inline assessment launchers with fenced ```check blocks containing either an assessment ID or JSON {\"id\":\"ns:check\",\"title\":\"...\"}. Lessons can also attach assessments structurally via save_knowledge(..., assessments=[...]).",
-            "Internal links use [display text](pathiel:<item-id>); they are automatically projected into relational backlinks and validated on save."
+            "Internal links use [display text](pathiel:<item-id>); they are automatically projected into relational backlinks and validated on save.",
+            "A link to a concept or term explains itself in place: the learner clicks it and sees the item's kind, title and summary, with a way to its page. Link the concept and keep its summary a one- or two-sentence explanation. Define a term in a lesson only when no concept or term holds it."
         ],
+        "drawings": {
+            "syntax": "A fenced ```svg block holds one <svg>...</svg> element and is shown as a drawing. Give it a viewBox. One viewBox unit is one pixel at full size, and the drawing shrinks to fit a narrow screen, so use font sizes of 12 to 16. The text column is 720 pixels wide.",
+            "allowed": "Shapes, paths, text, images, gradients, markers, patterns, clipping, masks and filters. Set fill, stroke and font on the elements; use currentColor for ink that matches the text.",
+            "not_allowed": "<style>, <script>, <foreignObject>, <use>, <a> and animation. The page drops them, so a save that contains one fails with a 'drawing_element' problem naming the line.",
+            "size": format!("A drawing can be at most {} bytes. Host a larger image and show it with ![description](https://...).", crate::markdown_blocks::drawing_max_bytes()),
+            "example": ":::figure A step from the start toward lower loss\n```svg\n<svg viewBox=\"0 0 300 120\" role=\"img\" aria-label=\"An arrow from a start point down to a lower point\">\n<defs><marker id=\"tip\" markerWidth=\"8\" markerHeight=\"8\" refX=\"7\" refY=\"4\" orient=\"auto\"><path d=\"M0,0 L8,4 L0,8 z\" fill=\"currentColor\"/></marker></defs>\n<line x1=\"40\" y1=\"30\" x2=\"240\" y2=\"90\" stroke=\"currentColor\" stroke-width=\"2\" marker-end=\"url(#tip)\"/>\n<text x=\"40\" y=\"20\" font-size=\"14\">start</text>\n</svg>\n```\n:::"
+        },
         "blocks": {
             "syntax": "':::name[flags] Title' on its own line opens a block. ':::' on its own line closes the innermost open block. Flags and the title are optional.",
             "nesting": "Blocks nest to any depth: open an inner block before closing the outer one. Three colons are enough at every depth. Prose, math, code, diagrams, checks and widgets work inside any block. Code fences hide block lines, so a ':::' inside a fence is code.",
-            "names": crate::markdown_blocks::block_names(),
-            "reveal": "':::reveal Title' holds a prediction answer, hint, derivation or other supplementary depth. Add [open] to show it expanded. Learners can expand any block or use 'Show all sections'. Keep essential explanation in the main text.",
-            "example": ":::reveal Derivation\nStart from the definition.\n\n:::reveal[open] Why this step is valid\n$$a^2-b^2=(a-b)(a+b)$$\n:::\n\nThen substitute.\n:::",
-            "errors": "A save whose body has an unknown block name, an unclosed block, a ':::' that closes nothing or a block in the wrong place fails with code 'markdown_blocks' and a 'problems' list of {line, code, message}. Nothing is published. Fix the lines and save again."
+            "use": block_uses(),
+            "example": ":::definition Directional derivative\nThe rate of change of $f$ at $x$ along a unit vector $v$:\n\n$$D_v f(x)=\\nabla f(x)^\\top v$$\n:::\n\n:::reveal Derivation\nStart from the definition.\n\n:::reveal[open] Why this step is valid\n$$a^2-b^2=(a-b)(a+b)$$\n:::\n\nThen substitute.\n:::",
+            "errors": "A save whose body has an unknown block name, an unclosed block, a ':::' that closes nothing, a block in the wrong place or a drawing the page cannot show whole fails with code 'markdown_blocks' and a 'problems' list of {line, code, message}. Nothing is published. Fix the lines and save again."
         },
         "relations": [
             "prerequisite (target must be understood before source; validated acyclic)",
@@ -285,5 +317,37 @@ pub fn guide(topic: Option<&str>) -> Result<Value> {
         Some(other) => Err(Error::Invalid(format!(
             "unknown guide topic '{other}', see orient().guidance_scopes or use: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown, widgets, widget_sdk"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_guide_describes_every_block_authors_can_use() {
+        let mut described: Vec<&str> = BLOCK_USES.iter().map(|(name, _)| *name).collect();
+        described.sort_unstable();
+        assert_eq!(described, crate::markdown_blocks::block_names());
+        let guide = markdown_guide();
+        for name in crate::markdown_blocks::block_names() {
+            let text = guide["blocks"]["use"][name].as_str().unwrap();
+            assert!(text.contains(&format!(":::{name}")), "{name}: {text}");
+        }
+    }
+
+    #[test]
+    fn the_examples_the_guide_gives_pass_publication() {
+        let guide = markdown_guide();
+        for example in [&guide["blocks"]["example"], &guide["drawings"]["example"]] {
+            let body = example.as_str().unwrap();
+            let parsed = crate::markdown_blocks::parse(body);
+            assert!(
+                parsed.problems.is_empty(),
+                "{:?} in {body}",
+                parsed.problems
+            );
+            assert!(!parsed.nodes.is_empty());
+        }
     }
 }

@@ -7,6 +7,9 @@
 - Knowledge opens as a tree of collections. A collection expands to its path's topics in study order, and a topic to its lessons, concepts, sources and assessments. Browsing and search cover every published item instead of the first 200.
 - A path shows its core route first. Branches and the sections of its description expand and collapse.
 - Blocks in lessons nest to any depth, with math, diagrams, checks and widgets inside them. A save names each malformed block by line and leaves the published revision in place.
+- A figure block numbers and captions an image, drawing, diagram or widget. A fenced `svg` block shows an author's drawing. A definition block sets a formal statement apart.
+- A link to a concept or term opens a card with its summary and a link to its page.
+- A formula written as one line of `$$…$$` is set as a display formula. Mermaid diagrams show their node labels.
 
 ## v0.1.0 - 2026-12-13
 

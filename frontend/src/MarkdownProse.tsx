@@ -1,0 +1,233 @@
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { ArrowRight, ClipboardCheck } from "lucide-react";
+import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
+import rehypeHighlight from "rehype-highlight";
+import { itemHref } from "./api";
+import { ConceptPreview } from "./ConceptPreview";
+import { remarkDisplayMath } from "./displayMath";
+import { useLibrary } from "./library";
+import { WidgetFrame } from "./WidgetFrame";
+import { parseCheckEmbed, parseWidgetEmbed } from "./markdownBlocks";
+import { sanitizeDiagram, sanitizeDrawing } from "./safeSvg";
+import "katex/dist/katex.min.css";
+
+const MERMAID_THEME = {
+  fontFamily: "IBM Plex Sans, sans-serif",
+  fontSize: "14px",
+  primaryColor: "#ffffff",
+  primaryBorderColor: "#8f99a8",
+  primaryTextColor: "#1e2227",
+  lineColor: "#5f6670",
+};
+
+const INLINE_REMARK_PLUGINS = [remarkGfm, remarkMath];
+const REMARK_PLUGINS = [...INLINE_REMARK_PLUGINS, remarkDisplayMath];
+// Fences the page draws itself reach their components as the text the author wrote.
+const HIGHLIGHT_OPTIONS = { plainText: ["svg", "mermaid", "widget", "check"] };
+const REHYPE_PLUGINS: Options["rehypePlugins"] = [
+  rehypeKatex,
+  [rehypeHighlight, HIGHLIGHT_OPTIONS],
+];
+
+function transformUrl(url: string): string {
+  return url.startsWith("pathiel:") ? url : defaultUrlTransform(url);
+}
+
+type MermaidState = {
+  code: string;
+  svg: string;
+  error: boolean;
+};
+
+function MermaidDiagram({ code }: { code: string }) {
+  const id = useId().replaceAll(":", "").replaceAll("«", "").replaceAll("»", "");
+  const [state, setState] = useState<MermaidState>({ code: "", svg: "", error: false });
+
+  useEffect(() => {
+    let active = true;
+    import("mermaid")
+      .then(async ({ default: mermaid }) => {
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme: "base",
+          themeVariables: MERMAID_THEME,
+        });
+        const result = await mermaid.render(`pathiel-diagram-${id}`, code);
+        if (active) {
+          const sanitized = sanitizeDiagram(result.svg);
+          setState({ code, svg: sanitized, error: false });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setState({ code, svg: "", error: true });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [code, id]);
+
+  if (state.code !== code) {
+    return <div className="muted">Rendering diagram…</div>;
+  }
+  if (state.error) {
+    return <pre>{code}</pre>;
+  }
+  return <div className="diagram" dangerouslySetInnerHTML={{ __html: state.svg }} />;
+}
+
+function EmbeddedWidget({ raw }: { raw: string }) {
+  const parsed = useMemo(() => parseWidgetEmbed(raw), [raw]);
+  if ("error" in parsed) {
+    return (
+      <div className="widget-card widget-recovery" role="alert">
+        {parsed.error}
+      </div>
+    );
+  }
+  return (
+    <WidgetFrame
+      widgetId={parsed.id}
+      props={parsed.props}
+      caption={parsed.caption}
+      initialHeight={parsed.height}
+    />
+  );
+}
+
+function EmbeddedCheck({ raw }: { raw: string }) {
+  const parsed = useMemo(() => parseCheckEmbed(raw), [raw]);
+  if ("error" in parsed) {
+    return (
+      <div className="inline-check inline-check-err" role="alert">
+        {parsed.error}
+      </div>
+    );
+  }
+  return (
+    <div className="inline-check">
+      <div className="inline-check-main">
+        <ClipboardCheck size={16} aria-hidden="true" />
+        <div>
+          <strong>{parsed.title ?? "Check your understanding"}</strong>
+        </div>
+      </div>
+      <Link className="btn btn-primary btn-sm" to={itemHref(parsed.id)}>
+        View assessment <ArrowRight size={14} />
+      </Link>
+    </div>
+  );
+}
+
+function extractFenceCode(children: ReactNode): { lang: string; code: string } | null {
+  const child = Array.isArray(children) ? children[0] : children;
+  if (!child || typeof child !== "object" || !("props" in child)) {
+    return null;
+  }
+  const props = child.props as { className?: string; children?: unknown };
+  if (typeof props.children !== "string" || !props.className) {
+    return null;
+  }
+  for (const token of props.className.split(/\s+/)) {
+    if (token.startsWith("language-")) {
+      return { lang: token.slice("language-".length), code: props.children };
+    }
+  }
+  return null;
+}
+
+/** A fenced `svg` block: the author's own vector drawing, shown inline once made safe. */
+function Drawing({ code }: { code: string }) {
+  const svg = useMemo(() => sanitizeDrawing(code), [code]);
+  if (!svg) {
+    return <pre>{code}</pre>;
+  }
+  return <div className="drawing" dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
+/**
+ * A link to a library item. A concept or term explains itself where it is mentioned; anything
+ * else is somewhere to go.
+ */
+function ItemLink({ id, children }: { id: string; children: ReactNode }) {
+  const item = useLibrary().byId.get(id);
+  if (item?.kind === "concept" || item?.kind === "term") {
+    return (
+      <ConceptPreview item={item} summary={<MarkdownInline>{item.summary}</MarkdownInline>}>
+        {children}
+      </ConceptPreview>
+    );
+  }
+  return <Link to={itemHref(id)}>{children}</Link>;
+}
+
+const MARKDOWN_COMPONENTS: Components = {
+  a: ({ href, children }) => {
+    if (href?.startsWith("pathiel:")) {
+      return <ItemLink id={href.slice("pathiel:".length)}>{children}</ItemLink>;
+    }
+    return (
+      <a href={href} target="_blank" rel="noreferrer noopener">
+        {children}
+      </a>
+    );
+  },
+  pre: ({ children, node: _node, ...props }) => {
+    const fence = extractFenceCode(children);
+    if (fence?.lang === "mermaid") {
+      return <MermaidDiagram code={fence.code} />;
+    }
+    if (fence?.lang === "widget") {
+      return <EmbeddedWidget raw={fence.code} />;
+    }
+    if (fence?.lang === "check") {
+      return <EmbeddedCheck raw={fence.code} />;
+    }
+    if (fence?.lang === "svg") {
+      return <Drawing code={fence.code} />;
+    }
+    return <pre {...props}>{children}</pre>;
+  },
+  img: ({ src, alt }) => (
+    <img loading="lazy" src={src} alt={alt ?? ""} referrerPolicy="no-referrer" />
+  ),
+};
+
+/** One run of prose: Markdown with math, code, diagrams, drawings, checks and widgets. */
+export function MarkdownChunk({ content }: { content: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={REMARK_PLUGINS}
+      rehypePlugins={REHYPE_PLUGINS}
+      urlTransform={transformUrl}
+      components={MARKDOWN_COMPONENTS}
+    >
+      {content}
+    </ReactMarkdown>
+  );
+}
+
+const INLINE_COMPONENTS: Components = {
+  ...MARKDOWN_COMPONENTS,
+  p: ({ children }) => <>{children}</>,
+};
+
+/** A title or caption: one line of Markdown, with math and links, and no paragraph around it. */
+export function MarkdownInline({ children }: { children: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={INLINE_REMARK_PLUGINS}
+      rehypePlugins={REHYPE_PLUGINS}
+      urlTransform={transformUrl}
+      components={INLINE_COMPONENTS}
+    >
+      {children}
+    </ReactMarkdown>
+  );
+}

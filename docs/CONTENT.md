@@ -164,12 +164,37 @@ A block gives part of a document its own presentation. `:::name[flags] Title` on
 | Block | Use |
 | --- | --- |
 | `reveal` | A prediction answer, hint or derivation the learner opens on request. `[open]` shows it expanded. |
+| `figure` | One numbered, captioned visual: an image, drawing, diagram or widget. The title is the caption. `[narrow]` keeps a small visual small. |
+| `definition` | A formal statement set apart from the explanation. The title names the term. |
 
 Keep essential explanation in the main text and put supplementary depth in a block. Opening a block records nothing about the learner.
 
-A save fails with code `markdown_blocks` when a body has an unknown block name, an unclosed block, a `:::` that closes nothing or a block in the wrong place. The `problems` list gives each line and its fix. The published revision stays as it was. [The validator](../backend/src/markdown_blocks.rs) and [the browser parser](../frontend/src/markdownBlocks.ts) share one [vocabulary](../frontend/src/markdownBlocks.spec.json).
+### Illustrations, formulas and concept links
+
+An image is `![description](https://…)`. A fenced `svg` block holds one `<svg>` element of at most 64 KiB and is shown as a drawing. One `viewBox` unit is one pixel at full size, and the drawing shrinks to fit a narrow screen. A drawing is made of shapes, paths, text, images, gradients, markers, patterns, clipping, masks and filters. The page drops `<style>`, `<script>`, `<foreignObject>`, `<use>`, `<a>` and animation, and publication reports each by line.
+
+A `$$…$$` formula on a line of its own is a display formula. Inside a sentence it stays in the line.
+
+A `pathiel:` link to a concept or term opens a card with the item's kind, title and summary and a link to its page. Links to other kinds navigate. The card shows the linked item's own summary, so a lesson links a concept instead of restating it.
+
+A save fails with code `markdown_blocks` when a body has an unknown block name, an unclosed block, a `:::` that closes nothing, a block in the wrong place or a drawing the page cannot show whole. The `problems` list gives each line and its fix. The published revision stays as it was. [The validator](../backend/src/markdown_blocks.rs) and [the browser parser](../frontend/src/markdownBlocks.ts) share one [vocabulary](../frontend/src/markdownBlocks.spec.json).
 
 ````markdown
+:::definition Directional derivative
+The rate of change of $f$ at $x$ along a unit vector $v$:
+
+$$D_v f(x)=\nabla f(x)^\top v$$
+:::
+
+:::figure[narrow] A step against the gradient
+```svg
+<svg viewBox="0 0 300 120" role="img" aria-label="An arrow from a start point down to a lower point">
+<line x1="40" y1="30" x2="240" y2="90" stroke="currentColor" stroke-width="2"/>
+<text x="40" y="20" font-size="14">start</text>
+</svg>
+```
+:::
+
 :::reveal Derivation
 Start from the definition.
 
