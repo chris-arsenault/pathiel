@@ -2074,6 +2074,21 @@ textarea.code {
   font-weight: 500;
   color: var(--text);
 }
+/* a file sent to storage from a form; sits under the field it fills */
+.upload-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: -8px;
+}
+.upload-note {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.upload-control .error-message {
+  flex-basis: 100%;
+}
 .field-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));

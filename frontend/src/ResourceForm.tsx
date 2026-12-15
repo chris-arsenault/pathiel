@@ -1,6 +1,7 @@
 import { Plus } from "lucide-react";
 import { ContentPicker, type PickerOption } from "./ContentPicker";
 import { CONCEPT_KINDS } from "./concepts";
+import { LinkUpload } from "./UploadControl";
 import { EditorFooter, IdentityFields, SelectField, TextAreaField, TextField } from "./FormFields";
 import {
   baseFields,
@@ -173,6 +174,7 @@ export function ResourceForm({ index, existing, onSaved }: EditorProps) {
         onChange={field("url")}
         hint="YouTube links play inline on topic pages."
       />
+      <LinkUpload onLink={field("url")} />
       <div className="field-row">
         <SelectField
           label="Type"

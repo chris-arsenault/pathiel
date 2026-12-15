@@ -1,6 +1,7 @@
 import { conceptRole, CONCEPT_KINDS } from "./concepts";
 import { OutcomesEditor, ExclusionsEditor } from "./PathScopeEditor";
 import { ContentPicker } from "./ContentPicker";
+import { BodyUpload } from "./UploadControl";
 import { EditorFooter, IdentityFields, SelectField, TextAreaField, TextField } from "./FormFields";
 import {
   baseFields,
@@ -204,8 +205,9 @@ export function KnowledgeForm({
         code
         value={d.body}
         onChange={field("body")}
-        hint="Markdown with $math$, ```mermaid, ```widget, ```check, :::reveal Title ... ::: and [links](pathiel:id)."
+        hint="Markdown with $math$, ```mermaid, ```widget, ```check, blocks such as :::figure Caption ... ::: and [links](pathiel:id)."
       />
+      <BodyUpload body={d.body} onBody={field("body")} />
       <KnowledgeKindExtras
         kind={d.kind}
         aliases={d.aliases}

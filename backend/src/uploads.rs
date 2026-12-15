@@ -99,10 +99,21 @@ pub struct Media {
 }
 
 /// One file an author wants to upload.
-struct Upload<'a> {
+struct Upload {
     name: String,
-    content_type: &'a str,
+    content_type: &'static str,
     bytes: u64,
+}
+
+/// The accepted type of a file and its extension: the declared type, or the one the file's
+/// extension names. A browser reports no type, or a platform's own name, for some files.
+fn accepted(declared: &str, filename: &str) -> Option<(&'static str, &'static str)> {
+    let by_type = TYPES.iter().find(|(name, _)| *name == declared);
+    let by_extension = || {
+        let extension = filename.rsplit_once('.')?.1.to_ascii_lowercase();
+        TYPES.iter().find(|(_, known)| *known == extension)
+    };
+    by_type.or_else(by_extension).copied()
 }
 
 fn rejected(message: String) -> Error {
@@ -128,20 +139,19 @@ fn stored_name(filename: &str, extension: &str) -> String {
     format!("{stem}.{extension}")
 }
 
-impl<'a> Upload<'a> {
-    fn parse(args: &'a Value) -> Result<Self> {
+impl Upload {
+    fn parse(args: &Value) -> Result<Self> {
         let text = |key: &str| {
             args.get(key)
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .ok_or_else(|| rejected(format!("{key} is required.")))
         };
-        let filename = text("filename")?;
-        let content_type = text("content_type")?;
-        let Some((_, extension)) = TYPES.iter().find(|(name, _)| *name == content_type) else {
+        let filename = text("filename").ok_or_else(|| rejected("filename is required.".into()))?;
+        let declared = text("content_type").unwrap_or_default();
+        let Some((content_type, extension)) = accepted(declared, filename) else {
             return Err(rejected(format!(
-                "content_type '{content_type}' cannot be uploaded. Use one of: {}.",
+                "content_type '{declared}' cannot be uploaded, and the name '{filename}' does not end in an accepted extension. Use one of: {}.",
                 content_types().join(", ")
             )));
         };
@@ -452,6 +462,54 @@ mod tests {
     }
 
     #[test]
+    fn settles_the_type_from_the_extension_when_the_declared_one_is_not_accepted() {
+        // What browsers report for these files: nothing, and two platform-specific names.
+        for (filename, declared, settled, stored) in [
+            (
+                "Week 3.ipynb",
+                "",
+                "application/x-ipynb+json",
+                "week-3.ipynb",
+            ),
+            (
+                "data.ZIP",
+                "application/x-zip-compressed",
+                "application/zip",
+                "data.zip",
+            ),
+            ("talk.m4a", "audio/x-m4a", "audio/mp4", "talk.m4a"),
+        ] {
+            let grant = media()
+                .create_upload(
+                    &json!({"filename": filename, "content_type": declared, "bytes": 9}),
+                    "id",
+                    at_noon(),
+                )
+                .unwrap();
+            assert_eq!(grant["content_type"], settled, "{filename}");
+            assert_eq!(
+                grant["upload"]["headers"]["Content-Type"], settled,
+                "{filename}"
+            );
+            assert!(
+                grant["url"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with(&format!("/id/{stored}"))
+            );
+        }
+        // A declared type that is accepted wins over the name.
+        let named_wrong = media()
+            .create_upload(
+                &json!({"filename":"plot.txt","content_type":"image/png","bytes":9}),
+                "id",
+                at_noon(),
+            )
+            .unwrap();
+        assert_eq!(named_wrong["content_type"], "image/png");
+    }
+
+    #[test]
     fn refuses_types_and_sizes_outside_the_limits_and_says_what_is_allowed() {
         let refused = |args: Value| match media().create_upload(&args, "id", at_noon()) {
             Err(Error::Upload(message)) => message,
@@ -469,6 +527,8 @@ mod tests {
         assert!(empty.contains("exact size"), "{empty}");
         let unnamed = refused(json!({"content_type":"image/png","bytes":5}));
         assert_eq!(unnamed, "filename is required.");
+        let untyped = refused(json!({"filename":"notes.docx","content_type":"","bytes":5}));
+        assert!(untyped.contains("'notes.docx' does not end in an accepted extension"));
         let other = media()
             .create_upload(
                 &json!({"filename":"notes.pdf","content_type":"application/pdf","bytes":MAX_BYTES}),
