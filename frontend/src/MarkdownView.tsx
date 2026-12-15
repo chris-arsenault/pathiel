@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ChevronDown, ChevronRight, ClipboardCheck } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
@@ -11,10 +20,11 @@ import { itemHref } from "./api";
 import { youtubeEmbed } from "./media";
 import { WidgetFrame } from "./WidgetFrame";
 import {
+  parseBlocks,
   parseCheckEmbed,
-  parseRevealBlocks,
   parseWidgetEmbed,
-  type MarkdownSegment,
+  type Block,
+  type BlockNode,
 } from "./markdownBlocks";
 import type { ResourceData } from "./types";
 import "katex/dist/katex.min.css";
@@ -185,112 +195,117 @@ function MarkdownChunk({ content }: { content: string }) {
   );
 }
 
-function RevealBlock({
-  index,
-  title,
-  content,
-  open,
-  onToggle,
-}: {
-  index: number;
-  title: string;
-  content: string;
-  open: boolean;
-  onToggle: (index: number) => void;
-}) {
+type Reveals = { open: Record<string, boolean>; toggle: (path: string) => void };
+
+const RevealContext = createContext<Reveals>({ open: {}, toggle: () => undefined });
+
+/** What every block component receives: the block as written and its rendered content. */
+export type BlockProps = { block: Block; path: string; children: ReactNode };
+
+function RevealBlock({ block, path, children }: BlockProps) {
+  const { open, toggle } = useContext(RevealContext);
+  const isOpen = Boolean(open[path]);
+  const onClick = useCallback(() => toggle(path), [toggle, path]);
+  const untitled = block.flags.includes("open") ? "Details" : "Reveal explanation";
   return (
-    <section className={`reveal-block${open ? " open" : ""}`}>
-      <button
-        type="button"
-        className="reveal-toggle"
-        aria-expanded={open}
-        onClick={() => onToggle(index)}
-      >
-        {open ? (
+    <section className={`reveal-block${isOpen ? " open" : ""}`}>
+      <button type="button" className="reveal-toggle" aria-expanded={isOpen} onClick={onClick}>
+        {isOpen ? (
           <ChevronDown size={15} aria-hidden="true" />
         ) : (
           <ChevronRight size={15} aria-hidden="true" />
         )}
-        <span>{title}</span>
+        <span>{block.title || untitled}</span>
       </button>
-      {open && (
-        <div className="reveal-body">
-          <MarkdownChunk content={content} />
-        </div>
-      )}
+      {isOpen && <div className="reveal-body">{children}</div>}
     </section>
   );
 }
 
-function initialOpenState(segments: MarkdownSegment[]): Record<number, boolean> {
-  const open: Record<number, boolean> = {};
-  segments.forEach((seg, idx) => {
-    if (seg.type === "reveal") {
-      open[idx] = seg.defaultOpen;
+/** A block the vocabulary names but no component draws yet: its title, then its content. */
+function PlainBlock({ block, children }: BlockProps) {
+  return (
+    <div className="block">
+      {block.title && <p className="block-title">{block.title}</p>}
+      {children}
+    </div>
+  );
+}
+
+const BLOCK_VIEWS: Record<string, (props: BlockProps) => ReactNode> = {
+  reveal: RevealBlock,
+};
+
+function Nodes({ nodes, path }: { nodes: BlockNode[]; path: string }) {
+  return (
+    <>
+      {nodes.map((node, i) => {
+        const at = `${path}${i}`;
+        if (node.type === "prose") {
+          return <MarkdownChunk key={at} content={node.content} />;
+        }
+        const View = BLOCK_VIEWS[node.name] ?? PlainBlock;
+        return (
+          <View key={at} block={node} path={at}>
+            <Nodes nodes={node.children} path={`${at}.`} />
+          </View>
+        );
+      })}
+    </>
+  );
+}
+
+/** Every reveal in the tree, at any depth, with whether it starts open. */
+function revealStates(nodes: BlockNode[], path = ""): [string, boolean][] {
+  return nodes.flatMap((node, i) => {
+    if (node.type === "prose") {
+      return [];
     }
+    const at = `${path}${i}`;
+    const nested = revealStates(node.children, `${at}.`);
+    return node.name === "reveal" ? [[at, node.flags.includes("open")], ...nested] : nested;
   });
-  return open;
 }
 
 export function Markdown({ children }: { children: string }) {
-  const segments = useMemo(() => parseRevealBlocks(children), [children]);
-  const revealIndices = useMemo(
-    () => segments.map((seg, idx) => (seg.type === "reveal" ? idx : -1)).filter((idx) => idx >= 0),
-    [segments]
-  );
-  const [state, setState] = useState(() => ({
-    source: children,
-    map: initialOpenState(segments),
-  }));
-  const openMap = useMemo(
-    () => (state.source === children ? state.map : initialOpenState(segments)),
-    [children, segments, state.map, state.source]
-  );
-
-  const allOpen = revealIndices.length > 0 && revealIndices.every((idx) => Boolean(openMap[idx]));
+  const nodes = useMemo(() => parseBlocks(children), [children]);
+  const initial = useMemo(() => Object.fromEntries(revealStates(nodes)), [nodes]);
+  const [state, setState] = useState({ source: children, open: initial });
+  // A new document starts from its own defaults; the reader's toggles belong to the old one.
+  const open = state.source === children ? state.open : initial;
+  const paths = Object.keys(initial);
+  const allOpen = paths.length > 0 && paths.every((path) => open[path]);
 
   const toggleAll = useCallback(() => {
-    const next = !allOpen;
-    const updated: Record<number, boolean> = {};
-    for (const idx of revealIndices) {
-      updated[idx] = next;
-    }
-    setState({ source: children, map: updated });
-  }, [allOpen, children, revealIndices]);
+    setState({
+      source: children,
+      open: Object.fromEntries(Object.keys(initial).map((path) => [path, !allOpen])),
+    });
+  }, [allOpen, children, initial]);
 
-  const toggleOne = useCallback(
-    (idx: number) => {
+  const toggle = useCallback(
+    (path: string) => {
       setState((prev) => {
-        const base = prev.source === children ? prev.map : initialOpenState(segments);
-        return { source: children, map: { ...base, [idx]: !base[idx] } };
+        const base = prev.source === children ? prev.open : initial;
+        return { source: children, open: { ...base, [path]: !base[path] } };
       });
     },
-    [children, segments]
+    [children, initial]
   );
+  const reveals = useMemo(() => ({ open, toggle }), [open, toggle]);
 
   return (
     <div className="prose">
-      {revealIndices.length > 0 && (
+      {paths.length > 0 && (
         <div className="reveal-bar">
           <button type="button" className="btn btn-ghost btn-sm" onClick={toggleAll}>
             {allOpen ? "Collapse reveals" : "Show all sections"}
           </button>
         </div>
       )}
-      {segments.map((seg, idx) =>
-        seg.type === "prose" ? (
-          <MarkdownChunk key={`p-${idx}`} content={seg.content} />
-        ) : (
-          <RevealBlock
-            key={`r-${idx}`}
-            index={idx}
-            title={seg.title}
-            content={seg.content}
-            open={Boolean(openMap[idx])}
-            onToggle={toggleOne}
-          />
-        )
-      )}
+      <RevealContext.Provider value={reveals}>
+        <Nodes nodes={nodes} path="" />
+      </RevealContext.Provider>
     </div>
   );
 }

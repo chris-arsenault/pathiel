@@ -1,0 +1,223 @@
+[
+  {
+    "name": "prose only",
+    "markdown": ["First paragraph.", "", "Second paragraph."],
+    "tree": ["First paragraph.\n\nSecond paragraph."],
+    "problems": []
+  },
+  {
+    "name": "reveal between prose",
+    "markdown": [
+      "Predict the result.",
+      "",
+      ":::reveal Hint",
+      "Try the simplest case.",
+      ":::",
+      "",
+      "Then continue."
+    ],
+    "tree": [
+      "Predict the result.",
+      {
+        "block": "reveal",
+        "flags": [],
+        "title": "Hint",
+        "children": ["Try the simplest case."]
+      },
+      "Then continue."
+    ],
+    "problems": []
+  },
+  {
+    "name": "flags and a missing title",
+    "markdown": [
+      ":::reveal[open] Worked steps",
+      "Shown at once.",
+      ":::",
+      ":::reveal",
+      "No title.",
+      ":::"
+    ],
+    "tree": [
+      {
+        "block": "reveal",
+        "flags": ["open"],
+        "title": "Worked steps",
+        "children": ["Shown at once."]
+      },
+      {
+        "block": "reveal",
+        "flags": [],
+        "title": "",
+        "children": ["No title."]
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "code fences hide block lines",
+    "markdown": [
+      "```md",
+      ":::reveal Not a block",
+      ":::",
+      "```",
+      ":::reveal Real",
+      "~~~text",
+      ":::",
+      "~~~",
+      "After the fence.",
+      ":::"
+    ],
+    "tree": [
+      "```md\n:::reveal Not a block\n:::\n```",
+      {
+        "block": "reveal",
+        "flags": [],
+        "title": "Real",
+        "children": ["~~~text\n:::\n~~~\nAfter the fence."]
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "a block inside a block",
+    "markdown": [
+      ":::reveal Outer",
+      "Before.",
+      ":::reveal Inner",
+      "Deep.",
+      ":::",
+      "After.",
+      ":::",
+      "Outside."
+    ],
+    "tree": [
+      {
+        "block": "reveal",
+        "flags": [],
+        "title": "Outer",
+        "children": [
+          "Before.",
+          {
+            "block": "reveal",
+            "flags": [],
+            "title": "Inner",
+            "children": ["Deep."]
+          },
+          "After."
+        ]
+      },
+      "Outside."
+    ],
+    "problems": []
+  },
+  {
+    "name": "longer fences and a space before the name",
+    "markdown": ["::::reveal Outer", "::: reveal Inner", "Deep.", ":::", "::::"],
+    "tree": [
+      {
+        "block": "reveal",
+        "flags": [],
+        "title": "Outer",
+        "children": [
+          {
+            "block": "reveal",
+            "flags": [],
+            "title": "Inner",
+            "children": ["Deep."]
+          }
+        ]
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "embeds stay whole inside nested blocks",
+    "markdown": [
+      ":::reveal Outer",
+      ":::reveal Inner",
+      "```widget",
+      "{\"id\":\"sample:plot\"}",
+      "```",
+      "$$",
+      "x^2",
+      "$$",
+      ":::",
+      ":::"
+    ],
+    "tree": [
+      {
+        "block": "reveal",
+        "flags": [],
+        "title": "Outer",
+        "children": [
+          {
+            "block": "reveal",
+            "flags": [],
+            "title": "Inner",
+            "children": ["```widget\n{\"id\":\"sample:plot\"}\n```\n$$\nx^2\n$$"]
+          }
+        ]
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "an unknown name reads as prose",
+    "markdown": ["Before.", ":::sidebar Extra", "Text.", ":::"],
+    "tree": ["Before.\n:::sidebar Extra\nText.\n:::"],
+    "problems": ["2 unknown_block", "4 stray_closer"]
+  },
+  {
+    "name": "a closer with nothing open",
+    "markdown": ["Text.", ":::", "More."],
+    "tree": ["Text.\n:::\nMore."],
+    "problems": ["2 stray_closer"]
+  },
+  {
+    "name": "a block that is never closed",
+    "markdown": ["Intro.", ":::reveal Hint", "Body to the end."],
+    "tree": [
+      "Intro.",
+      {
+        "block": "reveal",
+        "flags": [],
+        "title": "Hint",
+        "children": ["Body to the end."]
+      }
+    ],
+    "problems": ["2 unclosed_block"]
+  },
+  {
+    "name": "a colon line that opens nothing",
+    "markdown": [":::Note", "Text."],
+    "tree": [":::Note\nText."],
+    "problems": ["1 malformed_block"]
+  },
+  {
+    "name": "a flag the block does not take",
+    "markdown": [":::reveal[wide] Hint", "Text.", ":::"],
+    "tree": [
+      {
+        "block": "reveal",
+        "flags": ["wide"],
+        "title": "Hint",
+        "children": ["Text."]
+      }
+    ],
+    "problems": ["1 unknown_flag"]
+  },
+  {
+    "name": "a code fence left open swallows the closer",
+    "markdown": [":::reveal Hint", "```python", "x = 1", ":::"],
+    "tree": [
+      {
+        "block": "reveal",
+        "flags": [],
+        "title": "Hint",
+        "children": ["```python\nx = 1\n:::"]
+      }
+    ],
+    "problems": ["1 unclosed_block"]
+  }
+]

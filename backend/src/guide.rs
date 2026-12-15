@@ -31,7 +31,7 @@ const TOPICS: &[(&str, &str)] = &[
     ),
     (
         "links_and_markdown",
-        "Markdown formatting, KaTeX math, Mermaid diagrams, widget/check embeds, progressive reveals, pathiel:<id> links, and typed relations",
+        "Markdown formatting, KaTeX math, Mermaid diagrams, widget/check embeds, nestable blocks, pathiel:<id> links, and typed relations",
     ),
     (
         "widgets",
@@ -195,9 +195,16 @@ fn markdown_guide() -> Value {
             "Diagrams use fenced ```mermaid blocks; quote labels containing parentheses or brackets.",
             "Embed reusable interactive widgets with fenced ```widget blocks containing either a widget ID or JSON {\"id\":\"ns:widget\",\"props\":{...},\"caption\":\"...\",\"height\":360}. Embedded widget IDs are validated and projected as 'embeds' links.",
             "Embed inline assessment launchers with fenced ```check blocks containing either an assessment ID or JSON {\"id\":\"ns:check\",\"title\":\"...\"}. Lessons can also attach assessments structurally via save_knowledge(..., assessments=[...]).",
-            "Use advisory progressive disclosure blocks (:::reveal Title ... :::) for predictions, hints, or step-by-step formalizations. Learners can expand any block or toggle 'Show all' freely.",
             "Internal links use [display text](pathiel:<item-id>); they are automatically projected into relational backlinks and validated on save."
         ],
+        "blocks": {
+            "syntax": "':::name[flags] Title' on its own line opens a block. ':::' on its own line closes the innermost open block. Flags and the title are optional.",
+            "nesting": "Blocks nest to any depth: open an inner block before closing the outer one. Three colons are enough at every depth. Prose, math, code, diagrams, checks and widgets work inside any block. Code fences hide block lines, so a ':::' inside a fence is code.",
+            "names": crate::markdown_blocks::block_names(),
+            "reveal": "':::reveal Title' holds a prediction answer, hint, derivation or other supplementary depth. Add [open] to show it expanded. Learners can expand any block or use 'Show all sections'. Keep essential explanation in the main text.",
+            "example": ":::reveal Derivation\nStart from the definition.\n\n:::reveal[open] Why this step is valid\n$$a^2-b^2=(a-b)(a+b)$$\n:::\n\nThen substitute.\n:::",
+            "errors": "A save whose body has an unknown block name, an unclosed block, a ':::' that closes nothing or a block in the wrong place fails with code 'markdown_blocks' and a 'problems' list of {line, code, message}. Nothing is published. Fix the lines and save again."
+        },
         "relations": [
             "prerequisite (target must be understood before source; validated acyclic)",
             "related (conceptual connection)",

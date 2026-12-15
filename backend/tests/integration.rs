@@ -2722,3 +2722,80 @@ async fn question_concept_targets_follow_reveal_and_remain_pinned() {
     let route = mcp_result(&state, "get_instruction", json!({"item_ids":["dl:adamw"]})).await;
     assert_eq!(route["understanding"][0]["state"], "demonstrated");
 }
+
+#[tokio::test]
+async fn block_structure_is_checked_at_publication_over_http_and_mcp() {
+    let (_container, state) = seeded_state().await;
+    let guide = mcp_result(&state, "guide", json!({"topic":"links_and_markdown"})).await;
+    assert!(
+        guide["blocks"]["names"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("reveal"))
+    );
+
+    // A block inside a block, holding math, a link and a code fence with block-like lines.
+    let nested = ":::reveal Outer\nSee [experts](pathiel:dl:moe).\n\n:::reveal[open] Inner\n$$x^2$$\n```md\n:::not-a-block\n:::\n```\n:::\n:::";
+    let saved = mcp_result(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:moe-bias","body":nested}),
+    )
+    .await;
+    assert_eq!(saved["saved"][0]["id"], "dl:moe-bias", "{saved}");
+    let published = state.app.store.get_doc("dl:moe-bias").await.unwrap();
+    assert_eq!(published.1.body, nested);
+
+    let broken = "Intro.\n:::sidebar Extra\nText.\n:::\n:::reveal Hint\nNever closed.";
+    let (status, http) = author_op(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:moe-bias","body":broken}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(http["code"], "markdown_blocks");
+    assert_eq!(http["item_id"], "dl:moe-bias");
+    let found: Vec<(u64, &str)> = http["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["line"].as_u64().unwrap(), p["code"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (2, "unknown_block"),
+            (4, "stray_closer"),
+            (5, "unclosed_block")
+        ]
+    );
+    assert!(http["error"].as_str().unwrap().contains("line 2"));
+    assert!(
+        http["next_action"]
+            .as_str()
+            .unwrap()
+            .contains("links_and_markdown")
+    );
+
+    let mcp = mcp_call_json(
+        &state,
+        "alice",
+        "batch_save",
+        json!({"items":[{"id":"dl:moe-bias","body":broken}]}),
+    )
+    .await;
+    assert_eq!(mcp["result"]["isError"], true, "{mcp}");
+    assert_eq!(
+        mcp["result"]["structuredContent"]["code"],
+        "markdown_blocks"
+    );
+    assert_eq!(
+        mcp["result"]["structuredContent"]["problems"],
+        http["problems"]
+    );
+
+    // Neither failed save replaced the published revision.
+    let after = state.app.store.get_doc("dl:moe-bias").await.unwrap();
+    assert_eq!((after.0, after.1.body), (published.0, published.1.body));
+}

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildWidgetCsp, buildWidgetSrcdoc } from "./widgetSandboxDoc";
-import { parseCheckEmbed, parseRevealBlocks, parseWidgetEmbed } from "./markdownBlocks";
+import { parseBlocks, parseCheckEmbed, parseWidgetEmbed } from "./markdownBlocks";
 import { WIDGET_CHANNEL, parseHostMessage, parseSandboxMessage } from "./widgetRuntime/protocol";
 import { rewriteWidgetImports, type RuntimeShimUrls } from "./widgetRuntime/loader";
 import {
@@ -349,12 +349,13 @@ describe("Markdown reveals and embeds", () => {
       "```",
       ":::",
     ].join("\n");
-    const segs = parseRevealBlocks(md);
-    expect(segs).toHaveLength(2);
-    expect(segs[1]).toMatchObject({
-      type: "reveal",
+    const nodes = parseBlocks(md);
+    expect(nodes).toHaveLength(2);
+    expect(nodes[1]).toMatchObject({
+      type: "block",
+      name: "reveal",
       title: "Formal derivation",
-      defaultOpen: false,
+      flags: [],
     });
   });
 

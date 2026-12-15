@@ -155,11 +155,29 @@ Keep a source's URL, authors and publication details on the reusable resource. P
 
 Lessons, concepts, terms, articles and worked examples use Markdown. Link to another entry with `[Concept A](pathiel:example:concept-a)`. Recognized internal links, structured references and embeds participate in validation, backlinks and withdrawal checks.
 
-Use tables, images, fenced code, KaTeX math and Mermaid diagrams for explanations. Use a reveal block to let learners predict a result before reading a hint. A fenced `check` opens an assessment. Lessons can also attach assessments directly. See `guide(topic='links_and_markdown')`.
+Use tables, images, fenced code, KaTeX math and Mermaid diagrams for explanations. A fenced `check` opens an assessment. Lessons can also attach assessments directly. See `guide(topic='links_and_markdown')`.
+
+### Blocks
+
+A block gives part of a document its own presentation. `:::name[flags] Title` on its own line opens a block and `:::` closes the innermost open one. Blocks nest to any depth with three colons throughout. Prose, math, code, diagrams, checks and widgets work inside any block. A `:::` inside a code fence is code.
+
+| Block | Use |
+| --- | --- |
+| `reveal` | A prediction answer, hint or derivation the learner opens on request. `[open]` shows it expanded. |
+
+Keep essential explanation in the main text and put supplementary depth in a block. Opening a block records nothing about the learner.
+
+A save fails with code `markdown_blocks` when a body has an unknown block name, an unclosed block, a `:::` that closes nothing or a block in the wrong place. The `problems` list gives each line and its fix. The published revision stays as it was. [The validator](../backend/src/markdown_blocks.rs) and [the browser parser](../frontend/src/markdownBlocks.ts) share one [vocabulary](../frontend/src/markdownBlocks.spec.json).
 
 ````markdown
-:::reveal Hint
-Try the simplest case first.
+:::reveal Derivation
+Start from the definition.
+
+:::reveal[open] Why this step is valid
+$$a^2-b^2=(a-b)(a+b)$$
+:::
+
+Then substitute.
 :::
 
 ```check

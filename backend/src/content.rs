@@ -19,6 +19,18 @@ fn invalid(s: impl Into<String>) -> Error {
 
 type KnownItems = HashMap<String, (String, String, Option<i32>)>;
 
+/// A body whose blocks do not nest or close cannot be published; the author gets every line to fix.
+fn check_blocks(document: &Document) -> Result<()> {
+    let problems = crate::markdown_blocks::parse(&document.body).problems;
+    if problems.is_empty() {
+        return Ok(());
+    }
+    Err(Error::MarkdownBlocks {
+        item_id: document.id.clone(),
+        problems: problems.iter().map(|p| p.to_json()).collect(),
+    })
+}
+
 fn validate_upsert_items(items: &[UpsertItem]) -> Result<()> {
     if items.is_empty() {
         return Err(invalid("at least one item is required"));
@@ -26,6 +38,7 @@ fn validate_upsert_items(items: &[UpsertItem]) -> Result<()> {
     let mut ids = HashSet::new();
     for item in items {
         item.document.validate().map_err(invalid)?;
+        check_blocks(&item.document)?;
         if !ids.insert(&item.document.id) {
             return Err(invalid(format!(
                 "duplicate content ID: {}",

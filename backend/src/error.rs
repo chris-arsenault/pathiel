@@ -42,6 +42,11 @@ pub enum Error {
         item_id: String,
         missing_ids: Vec<String>,
     },
+    #[error("{item_id} has Markdown blocks to fix: {}", block_summary(problems))]
+    MarkdownBlocks {
+        item_id: String,
+        problems: Vec<Value>,
+    },
     #[error("widget compilation failed: {summary}")]
     WidgetCompile {
         summary: String,
@@ -59,14 +64,36 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// The first few block problems as one sentence each, for clients that show only the message.
+fn block_summary(problems: &[Value]) -> String {
+    let shown: Vec<String> = problems
+        .iter()
+        .take(3)
+        .map(|p| {
+            format!(
+                "line {}: {}",
+                p["line"],
+                p["message"].as_str().unwrap_or_default()
+            )
+        })
+        .collect();
+    let more = problems.len().saturating_sub(shown.len());
+    let rest = if more > 0 {
+        format!(" (and {more} more)")
+    } else {
+        String::new()
+    };
+    format!("{}{rest}", shown.join(" "))
+}
+
 impl Error {
     pub fn status_and_message(&self) -> (StatusCode, String) {
         match self {
             Self::Invalid(s) => (StatusCode::BAD_REQUEST, s.clone()),
             Self::PayloadTooLarge(s) => (StatusCode::PAYLOAD_TOO_LARGE, s.clone()),
-            Self::UnknownReferences { .. } | Self::WidgetCompile { .. } => {
-                (StatusCode::BAD_REQUEST, self.to_string())
-            }
+            Self::UnknownReferences { .. }
+            | Self::WidgetCompile { .. }
+            | Self::MarkdownBlocks { .. } => (StatusCode::BAD_REQUEST, self.to_string()),
             Self::Missing(s) => (StatusCode::NOT_FOUND, s.clone()),
             Self::Conflict(s) => (StatusCode::CONFLICT, s.clone()),
             Self::InsufficientQuestions { .. }
@@ -132,6 +159,13 @@ impl Error {
                 "item_id": item_id,
                 "missing_ids": missing_ids,
                 "next_action": "Create referenced items first (or together via batch_save), or call search() to discover existing IDs."
+            }),
+            Self::MarkdownBlocks { item_id, problems } => json!({
+                "code": "markdown_blocks",
+                "error": message,
+                "item_id": item_id,
+                "problems": problems,
+                "next_action": "Fix each listed line of the body and save again. Nothing was published. Call guide(topic='links_and_markdown') for the block names and how they nest."
             }),
             Self::WidgetCompile {
                 summary,

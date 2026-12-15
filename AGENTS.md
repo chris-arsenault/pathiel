@@ -30,6 +30,7 @@ Pathiel connects learning paths, a shared educational library and assessments. E
 | `backend/src/application.rs` | Dispatch, roles, input handling and attribution |
 | `backend/src/main.rs` · `backend/src/lambda_api.rs` · `backend/src/mcp.rs` | Local CLI and HTTP, hosted HTTP and MCP adapters |
 | `backend/src/domain.rs` · `backend/src/content.rs` · `backend/src/deletion.rs` | Document contract, publication and withdrawal |
+| `backend/src/markdown_blocks.rs` · `frontend/src/markdownBlocks.ts` | Block grammar of authored Markdown, checked at publication and read by the browser |
 | `backend/src/composition.rs` · `backend/src/assessment.rs` · `backend/src/question_reviews.rs` | Selection, attempts and shared author feedback |
 | `backend/src/learner.rs` · `backend/src/guide.rs` | Personal state and on-demand guidance |
 | `backend/src/widget_compiler.rs` · `frontend/src/widgetRuntime/` | Widget compilation and browser SDK |

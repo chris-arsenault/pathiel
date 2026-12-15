@@ -1,6 +1,20 @@
-export type MarkdownSegment =
-  | { type: "prose"; content: string }
-  | { type: "reveal"; title: string; defaultOpen: boolean; content: string };
+import SPEC from "./markdownBlocks.spec.json";
+
+/** What a block name allows. Publication enforces these rules; the browser only reads names. */
+export type BlockRule = { flags?: string[]; parent?: string; children?: string[] };
+
+export const BLOCK_RULES: Record<string, BlockRule> = SPEC.blocks;
+
+export type Block = {
+  type: "block";
+  name: string;
+  flags: string[];
+  title: string;
+  children: BlockNode[];
+};
+
+/** A document is prose runs and named blocks; a block holds the same. */
+export type BlockNode = { type: "prose"; content: string } | Block;
 
 export type WidgetEmbedConfig = {
   id: string;
@@ -46,94 +60,108 @@ function isClosingFence(line: string, open: { ch: string; len: number }): boolea
   return true;
 }
 
-function parseRevealHeader(line: string): { title: string; defaultOpen: boolean } | null {
+function colonRun(text: string): number {
+  let n = 0;
+  while (text[n] === ":") {
+    n += 1;
+  }
+  return n;
+}
+
+type Opener = { name: string; flags: string[]; title: string };
+
+/** `:::name[flag,flag] Title` as its parts, or null when the line opens nothing. */
+function parseOpener(line: string): Opener | null {
   const trimmed = line.trim();
-  if (trimmed.startsWith(":::reveal[open]")) {
-    return {
-      title: trimmed.slice(":::reveal[open]".length).trim() || "Details",
-      defaultOpen: true,
-    };
+  const colons = colonRun(trimmed);
+  const rest = trimmed.slice(colons).trimStart();
+  const name = /^[a-z][a-z0-9-]*/.exec(rest)?.[0];
+  if (colons < 3 || !name) {
+    return null;
   }
-  if (trimmed === ":::reveal" || trimmed.startsWith(":::reveal ")) {
-    return {
-      title: trimmed.slice(":::reveal".length).trim() || "Reveal explanation",
-      defaultOpen: false,
-    };
-  }
-  return null;
-}
-
-function pushProse(segments: MarkdownSegment[], lines: string[]): void {
-  const content = lines.join("\n").trim();
-  if (content) {
-    segments.push({ type: "prose", content });
-  }
-  lines.length = 0;
-}
-
-type ParseState = {
-  segments: MarkdownSegment[];
-  buf: string[];
-  fence: { ch: string; len: number } | null;
-  reveal: { title: string; defaultOpen: boolean } | null;
-};
-
-function flushReveal(state: ParseState): void {
-  if (!state.reveal) {
-    return;
-  }
-  state.segments.push({
-    type: "reveal",
-    title: state.reveal.title,
-    defaultOpen: state.reveal.defaultOpen,
-    content: state.buf.join("\n").trim(),
-  });
-  state.buf.length = 0;
-  state.reveal = null;
-}
-
-function stepRevealLine(state: ParseState, line: string): void {
-  if (state.fence) {
-    state.buf.push(line);
-    if (isClosingFence(line, state.fence)) {
-      state.fence = null;
+  let tail = rest.slice(name.length);
+  let flags: string[] = [];
+  if (tail.startsWith("[")) {
+    const end = tail.indexOf("]");
+    if (end < 0) {
+      return null;
     }
-    return;
+    flags = tail
+      .slice(1, end)
+      .split(/[\s,]+/)
+      .filter(Boolean);
+    tail = " " + tail.slice(end + 1);
   }
-  const nextFence = fenceInfo(line);
-  if (nextFence) {
-    state.fence = nextFence;
-    state.buf.push(line);
-    return;
+  return tail === "" || /^\s/.test(tail) ? { name, flags, title: tail.trim() } : null;
+}
+
+function isCloser(line: string): boolean {
+  const trimmed = line.trim();
+  return trimmed.length >= 3 && colonRun(trimmed) === trimmed.length;
+}
+
+type Frame = { block: Block | null; children: BlockNode[]; buf: string[] };
+
+function flushProse(frame: Frame): void {
+  const content = frame.buf.join("\n").trim();
+  if (content) {
+    frame.children.push({ type: "prose", content });
   }
-  if (state.reveal && line.trim() === ":::") {
-    flushReveal(state);
-    return;
+  frame.buf = [];
+}
+
+function closeBlock(stack: Frame[]): void {
+  const frame = stack.pop();
+  if (frame?.block) {
+    flushProse(frame);
+    stack[stack.length - 1].children.push(frame.block);
   }
-  const header = state.reveal ? null : parseRevealHeader(line);
-  if (header) {
-    pushProse(state.segments, state.buf);
-    state.reveal = header;
-    return;
+}
+
+/** One line outside a code fence: it opens a block, closes one, or belongs to the prose. */
+function stepLine(stack: Frame[], line: string): void {
+  const top = stack[stack.length - 1];
+  const opener = parseOpener(line);
+  if (opener && opener.name in BLOCK_RULES) {
+    flushProse(top);
+    const block: Block = { type: "block", ...opener, children: [] };
+    stack.push({ block, children: block.children, buf: [] });
+  } else if (isCloser(line) && stack.length > 1) {
+    closeBlock(stack);
+  } else {
+    // An unknown name or a closer with nothing open stays visible as written.
+    top.buf.push(line);
   }
-  state.buf.push(line);
 }
 
 /**
- * Split top-level `:::reveal Title ... :::` blocks while respecting fenced code blocks
- * so code, KaTeX math, Mermaid, and embedded widgets all work inside reveals.
+ * Read a document as a tree of blocks. `:::name[flags] Title` opens a block and `:::` closes the
+ * innermost open one, so blocks nest. Fenced code is opaque, so code, math, diagrams, checks and
+ * widgets work at any depth. Nothing fails: text that opens no known block is prose, and a block
+ * left open ends with the document. Publication applies the same grammar strictly.
  */
-export function parseRevealBlocks(markdown: string): MarkdownSegment[] {
-  const state: ParseState = { segments: [], buf: [], fence: null, reveal: null };
+export function parseBlocks(markdown: string): BlockNode[] {
+  const root: Frame = { block: null, children: [], buf: [] };
+  const stack: Frame[] = [root];
+  let fence: { ch: string; len: number } | null = null;
   for (const line of markdown.split("\n")) {
-    stepRevealLine(state, line);
+    if (fence) {
+      stack[stack.length - 1].buf.push(line);
+      fence = isClosingFence(line, fence) ? null : fence;
+      continue;
+    }
+    fence = fenceInfo(line);
+    if (fence) {
+      stack[stack.length - 1].buf.push(line);
+    } else {
+      stepLine(stack, line);
+    }
   }
-  if (state.reveal) {
-    flushReveal(state);
-  } else {
-    pushProse(state.segments, state.buf);
+  while (stack.length > 1) {
+    closeBlock(stack);
   }
-  return state.segments;
+  flushProse(root);
+  return root.children;
 }
 
 export type ProseSections = { lead: string; sections: { title: string; content: string }[] };
