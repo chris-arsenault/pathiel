@@ -1,8 +1,6 @@
-import { conceptRole, CONCEPT_KINDS } from "./concepts";
 import { OutcomesEditor, ExclusionsEditor } from "./PathScopeEditor";
 import { ContentPicker } from "./ContentPicker";
-import { BodyUpload } from "./UploadControl";
-import { EditorFooter, IdentityFields, SelectField, TextAreaField, TextField } from "./FormFields";
+import { EditorFooter, IdentityFields, TextAreaField, TextField } from "./FormFields";
 import {
   baseFields,
   carried,
@@ -15,13 +13,7 @@ import {
   type Identity,
   type Saved,
 } from "./formState";
-import {
-  keepLinks,
-  linkTargets,
-  splitList,
-  type IndexEntry,
-  type StudioIndex,
-} from "./authoringIndex";
+import { type IndexEntry, type StudioIndex } from "./authoringIndex";
 import type { Document, PathData } from "./types";
 
 export type EditorProps = {
@@ -30,222 +22,10 @@ export type EditorProps = {
   onSaved: (s: Saved) => void;
 };
 
-const KNOWLEDGE_KINDS = [
-  { value: "concept", label: "Concept (one idea or mechanism)" },
-  { value: "lesson", label: "Lesson (structured instruction)" },
-  { value: "worked_example", label: "Worked example (step-by-step solution)" },
-  { value: "article", label: "Article (extended treatment)" },
-  { value: "term", label: "Term (short definition)" },
-] as const;
-type KnowledgeKind = (typeof KNOWLEDGE_KINDS)[number]["value"];
-const CONCEPT_LABELS: Record<string, string> = {
-  teaches: "Concepts taught",
-  part_of: "Part of",
-  demonstrates: "Concepts demonstrated",
-};
 const TOPIC_KINDS = ["topic"];
 const ASSESSMENT_KINDS = ["assessment"];
-const READING_KINDS = ["topic", "lesson", "concept", "term", "article", "worked_example"];
 
-function LinkPickers({
-  options,
-  prereqs,
-  related,
-  onPrereqs,
-  onRelated,
-}: {
-  options: StudioIndex["options"];
-  prereqs: string[];
-  related: string[];
-  onPrereqs: (ids: string[]) => void;
-  onRelated: (ids: string[]) => void;
-}) {
-  return (
-    <>
-      <ContentPicker
-        label="Prerequisites"
-        options={options}
-        kinds={READING_KINDS}
-        value={prereqs}
-        onChange={onPrereqs}
-        multiple
-      />
-      <ContentPicker
-        label="Related"
-        options={options}
-        kinds={READING_KINDS}
-        value={related}
-        onChange={onRelated}
-        multiple
-      />
-    </>
-  );
-}
-
-function resolveKnowledgeKind(doc: Document | undefined, initialKind?: string): KnowledgeKind {
-  const start = doc?.data.type ?? initialKind ?? "concept";
-  return KNOWLEDGE_KINDS.find((k) => k.value === start)?.value ?? "concept";
-}
-
-function knowledgeTypeExtras(doc: Document | undefined) {
-  if (!doc) {
-    return { aliases: "", assessments: [] as string[] };
-  }
-  const aliases = doc.data.type === "term" ? doc.data.aliases.join(", ") : "";
-  const assessments = doc.data.type === "lesson" ? (doc.data.assessments ?? []) : [];
-  return { aliases, assessments };
-}
-
-function initialKnowledge(doc: Document | undefined, initialKind?: string) {
-  return {
-    ...baseFields(doc),
-    kind: resolveKnowledgeKind(doc, initialKind),
-    ...knowledgeTypeExtras(doc),
-    prereqs: linkTargets(doc?.links, "prerequisite"),
-    concepts: linkTargets(doc?.links, conceptRole(doc?.data.type)),
-    related: linkTargets(doc?.links, "related"),
-    rationale: "",
-  };
-}
-
-function KnowledgeKindExtras({
-  kind,
-  aliases,
-  assessments,
-  options,
-  onAliases,
-  onAssessments,
-}: {
-  kind: KnowledgeKind;
-  aliases: string;
-  assessments: string[];
-  options: StudioIndex["options"];
-  onAliases: (value: string) => void;
-  onAssessments: (ids: string[]) => void;
-}) {
-  if (kind === "term") {
-    return (
-      <TextField label="Also called" value={aliases} onChange={onAliases} hint="Comma-separated." />
-    );
-  }
-  if (kind === "lesson") {
-    return (
-      <ContentPicker
-        label="Attached checks (assessments)"
-        options={options}
-        kinds={ASSESSMENT_KINDS}
-        value={assessments}
-        onChange={onAssessments}
-        multiple
-        placeholder="Optional assessments to launch before or after reading"
-      />
-    );
-  }
-  return null;
-}
-
-function useKnowledgeSave(
-  d: ReturnType<typeof initialKnowledge>,
-  identity: Identity,
-  existing: IndexEntry | null,
-  onSaved: EditorProps["onSaved"]
-) {
-  const doc = existing?.document;
-  return useEditorSave(
-    "save_knowledge",
-    () => ({
-      ...envelope(identity, existing),
-      kind: d.kind,
-      title: d.title.trim(),
-      summary: d.summary,
-      body: d.body,
-      tags: splitList(d.tags),
-      aliases: d.kind === "term" ? splitList(d.aliases) : [],
-      ...(d.kind === "lesson" ? { assessments: d.assessments } : {}),
-      links: [
-        ...keepLinks(doc?.links, ["prerequisite", "related", "teaches", "part_of", "demonstrates"]),
-        ...(conceptRole(d.kind)
-          ? d.concepts.map((target_id) => ({ target_id, relation: conceptRole(d.kind) }))
-          : []),
-        ...d.prereqs.map((target_id) => ({ target_id, relation: "prerequisite" })),
-        ...d.related.map((target_id) => ({ target_id, relation: "related" })),
-      ],
-      rationale: d.rationale.trim() || null,
-    }),
-    onSaved
-  );
-}
-
-export function KnowledgeForm({
-  index,
-  existing,
-  onSaved,
-  initialKind,
-}: EditorProps & { initialKind?: string }) {
-  const doc = existing?.document;
-  const { draft: d, field } = useDraft(() => initialKnowledge(doc, initialKind));
-  const identity = useIdentity(index, existing, d.title);
-  const others = index.options.filter((o) => o.id !== identity.id);
-
-  const save = useKnowledgeSave(d, identity, existing, onSaved);
-
-  return (
-    <form className="editor" onSubmit={save.submit}>
-      <TextField label="Title" required value={d.title} onChange={field("title")} />
-      <SelectField label="Kind" value={d.kind} options={KNOWLEDGE_KINDS} onChange={field("kind")} />
-      <TextField
-        label="Summary"
-        value={d.summary}
-        onChange={field("summary")}
-        hint="One sentence shown in lists and search."
-      />
-      <TextAreaField
-        label="Text"
-        rows={18}
-        code
-        value={d.body}
-        onChange={field("body")}
-        hint="Markdown with $math$, ```mermaid, ```widget, ```check, blocks such as :::figure Caption ... ::: and [links](pathiel:id)."
-      />
-      <BodyUpload body={d.body} onBody={field("body")} />
-      <KnowledgeKindExtras
-        kind={d.kind}
-        aliases={d.aliases}
-        assessments={d.assessments}
-        options={others}
-        onAliases={field("aliases")}
-        onAssessments={field("assessments")}
-      />
-      {conceptRole(d.kind) && (
-        <ContentPicker
-          label={CONCEPT_LABELS[conceptRole(d.kind)]}
-          kinds={CONCEPT_KINDS}
-          value={d.concepts}
-          options={others}
-          onChange={field("concepts")}
-          multiple
-        />
-      )}
-      <LinkPickers
-        options={others}
-        prereqs={d.prereqs}
-        related={d.related}
-        onPrereqs={field("prereqs")}
-        onRelated={field("related")}
-      />
-      <TextField label="Tags" value={d.tags} onChange={field("tags")} hint="Comma-separated." />
-      <IdentityFields identity={identity} index={index} />
-      <EditorFooter
-        label={submitLabel(existing, "Create")}
-        pending={save.pending}
-        error={save.error}
-        rationale={d.rationale}
-        onRationale={field("rationale")}
-      />
-    </form>
-  );
-}
-
+export { KnowledgeForm } from "./KnowledgeForm";
 export { ResourceForm } from "./ResourceForm";
 
 const BLANK_PATH: PathData = { type: "path", goal: "", primary: [], branches: [] };

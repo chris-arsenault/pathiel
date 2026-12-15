@@ -1,0 +1,40 @@
+{
+  "premise": "What central understanding should the learner develop?",
+  "questions": [
+    {
+      "field": "entry_knowledge",
+      "label": "Entry knowledge",
+      "question": "What can reasonably be assumed?"
+    },
+    {
+      "field": "conceptual_transition",
+      "label": "Conceptual transition",
+      "question": "What changes in the learner's mental model when they understand this concept?"
+    },
+    {
+      "field": "motivation",
+      "label": "Motivation",
+      "question": "Why does the learner need this idea?"
+    },
+    {
+      "field": "teaching_approach",
+      "label": "Teaching approach",
+      "question": "What explanation, analogy, example or representation best establishes understanding?"
+    },
+    {
+      "field": "formal_treatment",
+      "label": "Formal treatment",
+      "question": "What definitions, notation and relationships need to be established?"
+    },
+    {
+      "field": "demonstration",
+      "label": "Demonstration of understanding",
+      "question": "How can the learner recognize or apply the idea independently?"
+    },
+    {
+      "field": "depth_boundary",
+      "label": "Depth boundary",
+      "question": "What belongs in this lesson, and what belongs in supporting reference material?"
+    }
+  ]
+}

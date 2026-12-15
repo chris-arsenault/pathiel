@@ -343,6 +343,27 @@ mod tests {
     }
 
     #[test]
+    fn the_web_form_asks_the_same_questions() {
+        let spec: Value = serde_json::from_str(include_str!(
+            "../../frontend/src/instructionalDesign.spec.json"
+        ))
+        .unwrap();
+        assert_eq!(spec["premise"], PREMISE);
+        let asked: Vec<(&str, &str)> = spec["questions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|q| {
+                (
+                    q["field"].as_str().unwrap(),
+                    q["question"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(asked, QUESTIONS);
+    }
+
+    #[test]
     fn the_guide_example_is_a_design_that_passes() {
         let example = &guide()["example"];
         let design: InstructionalDesign =

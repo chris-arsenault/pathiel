@@ -1,3 +1,4 @@
+import type { InstructionalDesign } from "./instructionalDesign";
 import type { LinkRef, Relation } from "./concepts";
 export type { LinkRef, Relation };
 import type { Objective, TopicData } from "./instruction";
@@ -103,6 +104,7 @@ export type AssessmentData = {
 export type LessonData = {
   type: "lesson";
   assessments?: string[];
+  instructional_design?: InstructionalDesign;
 };
 export type WidgetData = {
   type: "widget";
