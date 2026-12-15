@@ -52,6 +52,8 @@
 body {
   margin: 0;
   min-width: 320px;
+  /* A long address or identifier breaks inside its box instead of widening the page. */
+  overflow-wrap: break-word;
 }
 h1,
 h2,
@@ -242,17 +244,28 @@ kbd {
   color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
+  container-type: inline-size;
+}
+/* An ancestor takes at most three tenths of the trail and is cut short beyond that, so the page's own title keeps its place. */
+.crumbs > :not(svg) {
+  flex: none;
+  max-width: 16em;
+  max-width: 30cqw;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .crumbs a {
   color: var(--text-2);
 }
-.crumbs [aria-current="page"] {
+.crumbs > [aria-current="page"] {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
   color: var(--text);
   font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .crumb-sep {
+  flex-shrink: 0;
   color: var(--text-3);
 }
 .global-search {
@@ -562,11 +575,15 @@ kbd {
 }
 .tip {
   position: relative;
+  /* What a tip explains stays on one line, so the tip is centred on it. */
+  white-space: nowrap;
 }
 .tip:focus-visible {
   outline-offset: 1px;
 }
+/* A tip takes no space until it shows: one that is only invisible still widens the page near its edge. */
 .tip-body {
+  display: none;
   position: absolute;
   bottom: calc(100% + 6px);
   left: 50%;
@@ -579,14 +596,16 @@ kbd {
   font: 500 12px/1.4 var(--sans);
   white-space: nowrap;
   pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 120ms ease 250ms;
 }
 .tip:hover .tip-body,
 .tip:focus-visible .tip-body {
-  opacity: 1;
-  visibility: visible;
+  display: block;
+  animation: tip-in 120ms ease 250ms both;
+}
+@keyframes tip-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* ---------- Lists & rows ---------- */
@@ -623,10 +642,18 @@ kbd {
   padding: 6px 0;
   gap: 10px;
 }
+/* Inside a bordered list a compact row keeps clear of the border. */
+.list:not(.plain) > .row.compact {
+  padding-inline: 14px;
+}
 .row.stacked {
   flex-direction: column;
   align-items: flex-start;
   gap: 1px;
+}
+/* In a stacked row the details have a line of their own, so a long one wraps. */
+.row.stacked > .row-meta {
+  white-space: normal;
 }
 .list.plain > .row + .row {
   border-top: 0;
@@ -654,10 +681,20 @@ a.row-title:hover {
   color: var(--text-3);
   white-space: nowrap;
 }
+/* Tags take at most half of a row: they wrap, and one too long for that is cut short. */
 .row-tags {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
   flex-shrink: 0;
+  max-width: 50%;
+}
+.row-tags > .tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .kind-icon {
   color: var(--text-3);
@@ -919,15 +956,29 @@ a.row-title:hover {
 
 .doc-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 24px;
   padding-bottom: 20px;
   border-bottom: 1px solid var(--rule);
 }
+/* The title keeps a readable measure: actions too wide to sit beside it go under it instead. */
 .doc-header-main {
+  flex: 1 1 24rem;
   min-width: 0;
   max-width: 760px;
+}
+/* A label longer than the header breaks inside its button. */
+.doc-actions {
+  max-width: 100%;
+}
+.doc-actions > .btn {
+  height: auto;
+  min-height: 32px;
+  padding-block: 5px;
+  white-space: normal;
+  text-align: left;
 }
 .doc-kind {
   display: flex;
@@ -1066,6 +1117,10 @@ ol.materials > li::before {
 .materials .kind-icon,
 .sources .kind-icon {
   margin-top: 2px;
+}
+.sources > li > a {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .source-cite {
   font-size: 13px;
@@ -1709,7 +1764,7 @@ ol.materials > li::before {
 }
 .u-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr));
   gap: 12px;
   align-items: start;
 }
@@ -2441,6 +2496,11 @@ h2.editor-title:only-child,
 .prose a:hover {
   text-decoration-color: var(--ink);
 }
+/* A button-styled link inside reading text keeps the button's own colours. */
+.prose a.btn-primary {
+  color: #fff;
+  text-decoration: none;
+}
 .prose ul,
 .prose ol {
   margin: 0 0 0.9em;
@@ -2458,6 +2518,14 @@ h2.editor-title:only-child,
 .prose img {
   max-width: 100%;
   border-radius: 4px;
+}
+/* A table wider than the text column scrolls inside this box. */
+.table-scroll {
+  margin: 1.1em 0;
+  overflow-x: auto;
+}
+.prose .table-scroll > table {
+  margin: 0;
 }
 .prose table {
   width: 100%;
@@ -2665,8 +2733,120 @@ h2.editor-title:only-child,
   .doc-title {
     font-size: 30px;
   }
+  /* In a stacked header nothing is wider than the column, whatever it holds. */
+  .doc-header-main,
+  .page-header-text,
+  .continue-text {
+    max-width: 100%;
+  }
+  .doc-header-main {
+    flex: 0 1 auto;
+  }
+  /* Header actions share the column's width and wrap. */
+  .page-actions,
+  .doc-actions,
+  .section-actions,
+  .toolbar-end {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .doc-actions > .btn {
+    min-height: 36px;
+    padding-block: 7px;
+  }
+  .section-header {
+    flex-wrap: wrap;
+  }
+  /* A row's button or progress meter drops under its text instead of squeezing it into a narrow column. */
+  .row:has(> :is(.btn, .meter)) {
+    flex-wrap: wrap;
+  }
+  .row:has(> :is(.btn, .meter)) > .row-main {
+    flex-basis: calc(100% - 40px);
+  }
+  .row > :is(.kind-icon, .glyph) ~ :is(.btn, .meter) {
+    margin-left: 28px;
+  }
+  .row > .dot ~ .btn {
+    margin-left: 20px;
+  }
+  /* A card's status goes under a long title instead of beside it. */
+  .u-card-head {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  /* A session note's kind keeps to one line beside its link. */
+  .session-note {
+    align-items: baseline;
+  }
+  .session-note .note-kind {
+    flex-shrink: 0;
+  }
+  /* The same for a source that plays here: its button goes under the citation, and so does the player. */
+  .source:has(.source-actions > .btn) {
+    flex-wrap: wrap;
+  }
+  .source:has(.source-actions > .btn) > .row-main {
+    flex-basis: calc(100% - 40px);
+  }
+  .source > .source-actions:has(> .btn) {
+    margin-left: 28px;
+  }
+  /* A source's passage link goes under its title, which would otherwise be squeezed to a sliver. */
+  .sources > li:has(> a) {
+    flex-wrap: wrap;
+  }
+  .sources > li:has(> a) > .row-main {
+    flex-basis: calc(100% - 40px);
+  }
+  .sources > li > a {
+    margin-left: 28px;
+  }
+  /* Bars, banners and lines that pair text with a control stack when the two do not fit side by side. */
+  .question-bar {
+    flex-wrap: wrap;
+  }
+  .banner {
+    flex-wrap: wrap;
+  }
+  .banner > span:first-child {
+    flex: 1 1 180px;
+  }
+  .objectives li {
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+  .objectives li > .row-main {
+    flex-basis: 100%;
+  }
+  .criterion {
+    flex-wrap: wrap;
+    gap: 6px 16px;
+  }
+  .criterion > span:first-child {
+    flex: 1 1 100%;
+  }
+  /* A set of choices too long for the screen wraps onto a second line. */
+  .segmented {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  /* Every question stays in view: the numbers wrap instead of scrolling out of sight. */
+  .question-nav ol {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
   .prose {
     font-size: 17px;
+  }
+  /* A table too wide for a phone keeps readable columns and scrolls, instead of breaking every word. */
+  .prose .table-scroll > table {
+    width: max-content;
+    min-width: 100%;
+  }
+  .prose .table-scroll :is(th, td) {
+    max-width: 12em;
   }
   .row-tags,
   .depth,
@@ -3139,15 +3319,16 @@ h2.editor-title:only-child,
   margin-bottom: 0;
 }
 
-/* columns and comparison panels: side by side where two fit, stacked where they do not */
-.columns,
+/* columns and comparison panels: side by side where two fit, stacked where they do not.
+   Scoped to reading text, because a page's own two-column layout is also called .columns. */
+.prose .columns,
 .compare-panels {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: 18px 24px;
   align-items: start;
 }
-.columns {
+.prose .columns {
   margin: 1.3em 0;
 }
 .column {
@@ -3713,6 +3894,10 @@ h2.editor-title:only-child,
 }
 .route-links {
   align-items: center;
+  overflow-wrap: anywhere;
+}
+.route-links > * {
+  min-width: 0;
 }
 .route-links a {
   color: var(--ink);
@@ -3852,4 +4037,15 @@ h2.editor-title:only-child,
   color: var(--text);
   min-width: 130px;
   font-weight: 500;
+}
+
+/* ---------- Touch screens ---------- */
+
+@media (pointer: coarse) {
+  /* Safari on a phone zooms the page into any field set smaller than 16px and leaves it zoomed. */
+  :root input:not([type="checkbox"], [type="radio"], [type="range"]),
+  :root select,
+  :root textarea {
+    font-size: 16px;
+  }
 }

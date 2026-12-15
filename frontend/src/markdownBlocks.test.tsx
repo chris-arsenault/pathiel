@@ -317,3 +317,16 @@ describe("display formulas", () => {
     expect(container.querySelectorAll(".katex")).toHaveLength(5);
   });
 });
+
+describe("tables", () => {
+  it("gives a table its own box to scroll in, so a wide one never widens the page", () => {
+    const { container } = renderDoc([
+      "| Station | Regime | Range |",
+      "| --- | --- | --- |",
+      "| East mole | semidiurnal | 3.1 m |",
+    ]);
+    const table = container.querySelector(".prose table");
+    expect(table?.parentElement?.className).toBe("table-scroll");
+    expect(table?.querySelectorAll("th")).toHaveLength(3);
+  });
+});

@@ -211,6 +211,12 @@ const MARKDOWN_COMPONENTS: Components = {
   img: ({ src, alt }) => (
     <img loading="lazy" src={src} alt={alt ?? ""} referrerPolicy="no-referrer" />
   ),
+  // A table wider than the column scrolls inside its own box, so the page never does.
+  table: ({ children, node: _node, ...props }) => (
+    <div className="table-scroll">
+      <table {...props}>{children}</table>
+    </div>
+  ),
 };
 
 /** One run of prose: Markdown with math, code, diagrams, drawings, checks and widgets. */
