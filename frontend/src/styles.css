@@ -2579,7 +2579,7 @@ h2.editor-title:only-child,
   margin: 1.2em 0;
   text-align: center;
 }
-.diagram svg {
+.diagram > .zoom-content > svg {
   max-width: 100%;
   height: auto;
 }
@@ -3217,13 +3217,137 @@ h2.editor-title:only-child,
   margin: 1.2em 0;
   text-align: center;
 }
-.drawing svg {
+.drawing > .zoom-content > svg {
   width: 100%;
   height: auto;
 }
-.drawing svg[width] {
+.drawing > .zoom-content > svg[width] {
   width: auto;
   max-width: 100%;
+}
+
+/* An image, drawing or diagram the reader can open in the viewer. */
+.zoomable {
+  position: relative;
+}
+/* Set by its top edge, so the line is as tall with the picture in the viewer as with it here. */
+span.zoomable {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+.zoom-content {
+  display: block;
+  cursor: zoom-in;
+}
+/* A picture still loading has nothing to enlarge. Inside an answer choice or another control,
+   a press on the visual is a press on the control. */
+.zoom-waiting > .zoom-content,
+:is(a, button, label, summary) .zoom-content {
+  cursor: inherit;
+}
+/* Small and see-through, because on a phone it stays over a corner of the visual. */
+.zoom-open {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--text-2);
+}
+.zoom-open:hover {
+  border-color: var(--rule-strong);
+  color: var(--text);
+}
+/* With a mouse the button keeps out of the way until the pointer or the keyboard reaches the visual. */
+@media (hover: hover) {
+  .zoom-open {
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+  .zoomable:hover > .zoom-open,
+  .zoom-open:focus-visible {
+    opacity: 1;
+  }
+}
+
+/* The viewer: one visual with the whole window to itself. */
+.viewer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--text);
+}
+.viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+.viewer::backdrop {
+  background: var(--paper);
+}
+.viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px 4px 16px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+}
+.viewer-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.viewer-bar .icon-button {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+}
+.viewer-bar .icon-button:disabled {
+  opacity: 0.35;
+}
+.viewer-area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* Centred while it fits. Once it is larger than the window, every edge can be scrolled to. */
+.viewer-stage {
+  flex: none;
+  margin: auto;
+}
+/* The viewer sets the width; a width the visual carries inline gives way to it. */
+.viewer-stage svg,
+.viewer-stage img {
+  display: block;
+  width: 100% !important;
+  max-width: none !important;
+  height: auto !important;
+}
+/* The page behind the viewer stays where it was. */
+html:has(.viewer[open]) {
+  overflow: hidden;
 }
 
 /* definition: a formal statement set apart from the explanation */

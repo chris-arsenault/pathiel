@@ -15,6 +15,7 @@
 - A lesson carries an instructional design for authors: its premise and how it teaches each concept. A new lesson needs one, and learners never see it.
 - A formula written as one line of `$$…$$` is set as a display formula. Mermaid diagrams show their node labels.
 - Every page fits a phone or tablet without sideways scrolling. A wide table scrolls inside its own box, long titles and addresses wrap, and a row's button or progress goes under its text. A page header puts its actions under the title when they do not fit beside it, and the location trail shortens long ancestors so the current page stays in view.
+- A reader enlarges an image, drawing or diagram by tapping or clicking it, or with the button in its corner. It opens over the page at a size its labels can be read at, scrolls in any direction and zooms in and out. Escape or Close returns to the page.
 
 ## v0.1.0 - 2026-12-13
 

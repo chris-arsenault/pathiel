@@ -1,6 +1,6 @@
-import { useCallback, useContext } from "react";
+import { useCallback, useContext, useMemo } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { FigureNumbers, RevealContext, type BlockProps } from "./blockContext";
+import { FigureContext, FigureNumbers, RevealContext, type BlockProps } from "./blockContext";
 import { MarkdownInline } from "./MarkdownProse";
 
 export function RevealBlock({ block, path, children }: BlockProps) {
@@ -37,13 +37,25 @@ export function PlainBlock({ block, children }: BlockProps) {
 export function FigureBlock({ block, path, children }: BlockProps) {
   const number = useContext(FigureNumbers)[path];
   const narrow = block.flags.includes("narrow") ? " figure-narrow" : "";
+  // The visual inside takes its name from the figure when the reader enlarges it.
+  const name = useMemo(
+    () => ({
+      label: `Figure ${number}`,
+      caption: (
+        <>
+          <span className="figure-label">Figure {number}</span>
+          {block.title && <MarkdownInline>{block.title}</MarkdownInline>}
+        </>
+      ),
+    }),
+    [number, block.title]
+  );
   return (
     <figure className={`figure${narrow}`}>
-      <div className="figure-body">{children}</div>
-      <figcaption>
-        <span className="figure-label">Figure {number}</span>
-        {block.title && <MarkdownInline>{block.title}</MarkdownInline>}
-      </figcaption>
+      <div className="figure-body">
+        <FigureContext.Provider value={name}>{children}</FigureContext.Provider>
+      </div>
+      <figcaption>{name.caption}</figcaption>
     </figure>
   );
 }

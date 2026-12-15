@@ -1,4 +1,13 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ClipboardCheck } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from "react-markdown";
@@ -9,6 +18,7 @@ import rehypeHighlight from "rehype-highlight";
 import { itemHref } from "./api";
 import { ConceptPreview } from "./ConceptPreview";
 import { remarkDisplayMath } from "./displayMath";
+import { Enlargeable } from "./Enlarge";
 import { useLibrary } from "./library";
 import { WidgetFrame } from "./WidgetFrame";
 import { parseCheckEmbed, parseWidgetEmbed } from "./markdownBlocks";
@@ -93,7 +103,7 @@ function MermaidDiagram({ code }: { code: string }) {
   if (state.error) {
     return <pre>{code}</pre>;
   }
-  return <div className="diagram" dangerouslySetInnerHTML={{ __html: state.svg }} />;
+  return <Enlargeable kind="diagram" className="diagram" html={state.svg} />;
 }
 
 function EmbeddedWidget({ raw }: { raw: string }) {
@@ -162,7 +172,31 @@ function Drawing({ code }: { code: string }) {
   if (!svg) {
     return <pre>{code}</pre>;
   }
-  return <div className="drawing" dangerouslySetInnerHTML={{ __html: svg }} />;
+  return <Enlargeable kind="drawing" className="drawing" html={svg} />;
+}
+
+/** Whether a picture has its paragraph to itself. One set inside a sentence or a link does not. */
+const AloneInParagraph = createContext(false);
+
+/**
+ * A picture. One with a paragraph to itself is something to look at closely, so it enlarges
+ * once it has loaded.
+ */
+function Picture({ src, alt }: { src?: string; alt?: string }) {
+  const alone = useContext(AloneInParagraph);
+  const [loaded, setLoaded] = useState(false);
+  const onLoad = useCallback(() => setLoaded(true), []);
+  const img = (
+    <img loading="lazy" src={src} alt={alt ?? ""} referrerPolicy="no-referrer" onLoad={onLoad} />
+  );
+  if (!alone) {
+    return img;
+  }
+  return (
+    <Enlargeable kind="image" title={alt} inline ready={loaded}>
+      {img}
+    </Enlargeable>
+  );
 }
 
 /**
@@ -208,9 +242,16 @@ const MARKDOWN_COMPONENTS: Components = {
     }
     return <pre {...props}>{children}</pre>;
   },
-  img: ({ src, alt }) => (
-    <img loading="lazy" src={src} alt={alt ?? ""} referrerPolicy="no-referrer" />
-  ),
+  p: ({ children, node, ...props }) => {
+    const only = node?.children.length === 1 ? node.children[0] : undefined;
+    const alone = only?.type === "element" && only.tagName === "img";
+    return (
+      <p {...props}>
+        <AloneInParagraph.Provider value={alone}>{children}</AloneInParagraph.Provider>
+      </p>
+    );
+  },
+  img: ({ src, alt }) => <Picture src={src} alt={alt} />,
   // A table wider than the column scrolls inside its own box, so the page never does.
   table: ({ children, node: _node, ...props }) => (
     <div className="table-scroll">

@@ -15,6 +15,12 @@ export const RevealContext = createContext<Reveals>({ open: {}, toggle: () => un
 /** The number each figure carries, by its place in the document. */
 export const FigureNumbers = createContext<Record<string, number>>({});
 
+/** What the figure around a visual calls it: its number, and its caption as the page shows it. */
+export type FigureName = { label: string; caption: ReactNode };
+
+/** The figure a visual sits in, when it sits in one. */
+export const FigureContext = createContext<FigureName | null>(null);
+
 export type NamedParts = { items: { block: Block; part: ReactNode }[]; loose: ReactNode[] };
 
 /**
