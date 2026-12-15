@@ -432,7 +432,8 @@ async fn large_export_round_trips_within_the_alb_response_budget() {
     for i in 1..=2 {
         let args = json!({
             "kind": "lesson", "id": format!("library:lesson-{i}"),
-            "collection": "library", "title": "Example", "body": text
+            "collection": "library", "title": "Example", "body": text,
+            "instructional_design": lesson_design(&[])
         });
         let author = Actor::authenticated("alice", Role::Author);
         state
@@ -755,6 +756,26 @@ async fn multi_user_roles_and_anonymous_local_practice() {
     )
     .await;
     assert_eq!(revoked_status, StatusCode::FORBIDDEN);
+}
+
+/// A complete instructional design for a lesson that teaches `taught`.
+fn lesson_design(taught: &[&str]) -> Value {
+    let concepts: Vec<Value> = taught
+        .iter()
+        .map(|id| {
+            json!({
+                "concept_id": id,
+                "entry_knowledge": "What the learner already has.",
+                "conceptual_transition": "What changes in their model.",
+                "motivation": "Why they need it.",
+                "teaching_approach": "How it is shown.",
+                "formal_treatment": "What is stated exactly.",
+                "demonstration": "What they can then do.",
+                "depth_boundary": "What is left for elsewhere."
+            })
+        })
+        .collect();
+    json!({"premise": "One understanding the lesson builds.", "concepts": concepts})
 }
 
 async fn author_op(state: &LambdaState, op: &str, args: Value) -> (StatusCode, Value) {
@@ -2121,6 +2142,7 @@ export default function QuadLab({ props }: LabProps) {
                     "summary": "Explore sign changes vs contraction",
                     "tags": ["interactive", "microlearning"],
                     "assessments": ["dl:opt-quiz"],
+                    "instructional_design": lesson_design(&[]),
                     "body": "Predict first.\n\n```widget\n{\"id\":\"dl:quad-lab\",\"props\":{\"lr\":0.9,\"curvature\":2.0},\"height\":360}\n```\n\n:::reveal Multiplier\n$m = 1 - \\eta\\lambda$\n:::\n"
                 },
                 {
@@ -2129,6 +2151,7 @@ export default function QuadLab({ props }: LabProps) {
                     "title": "Curvature and step limits",
                     "summary": "Same widget with steeper curvature",
                     "tags": ["interactive"],
+                    "instructional_design": lesson_design(&[]),
                     "body": "```widget\n{\"id\":\"dl:quad-lab\",\"props\":{\"lr\":0.3,\"curvature\":6.0}}\n```"
                 },
                 {
@@ -2195,7 +2218,7 @@ export default function QuadLab({ props }: LabProps) {
         .get_doc("dl:oscillation-lesson")
         .await
         .unwrap();
-    let pathiel::domain::Content::Lesson { assessments } = lesson_after.data else {
+    let pathiel::domain::Content::Lesson { assessments, .. } = lesson_after.data else {
         panic!("expected lesson");
     };
     assert!(assessments.is_empty());
@@ -2255,14 +2278,14 @@ async fn path_scope_survives_partial_edits_and_stays_out_of_progress() {
     let orient = mcp_result(&state, "orient", json!({})).await;
     assert_eq!(orient["paths"][0]["total_topics"], 2);
     assert_eq!(orient["open_notes"], json!([]));
-    let source = state.app.store.get("dl:source").await.unwrap();
+    let source = state.app.store.get("dl:source", false).await.unwrap();
     assert_eq!(source["backlinks"][0]["relation"], "reference");
     mcp_result(&state, "save_path", json!({"id":"dl:path","exclusions":[]})).await;
     let updated = mcp_result(&state, "get_path", args).await;
     assert!(updated["document"]["data"].get("exclusions").is_none());
     assert_eq!(updated["document"]["data"]["outcomes"], outcomes);
     assert_eq!(
-        state.app.store.get("dl:source").await.unwrap()["backlinks"],
+        state.app.store.get("dl:source", false).await.unwrap()["backlinks"],
         json!([])
     );
 }
@@ -2285,7 +2308,10 @@ async fn path_scope_rejects_invalid_entries_and_off_route_anchors() {
             "{response}"
         );
     }
-    assert_eq!(state.app.store.get("dl:path").await.unwrap()["revision"], 1);
+    assert_eq!(
+        state.app.store.get("dl:path", false).await.unwrap()["revision"],
+        1
+    );
 }
 
 #[tokio::test]
@@ -2385,7 +2411,7 @@ async fn guidance_patches_preserve_history_and_only_current_exemplars_link_back(
 #[tokio::test]
 async fn publication_stamps_guidance_by_kind_without_rewriting_content() {
     let (_container, state) = seeded_state().await;
-    let before = state.app.store.get("dl:opt").await.unwrap();
+    let before = state.app.store.get("dl:opt", false).await.unwrap();
     assert_eq!(
         before["provenance"]["guidance"],
         json!({"north_star":1,"topic":1})
@@ -2404,7 +2430,7 @@ async fn publication_stamps_guidance_by_kind_without_rewriting_content() {
     .await;
     let orient = mcp_result(&state, "orient", json!({})).await;
     assert_eq!(orient["north_star_revision"], 2);
-    assert_eq!(state.app.store.get("dl:opt").await.unwrap(), before);
+    assert_eq!(state.app.store.get("dl:opt", false).await.unwrap(), before);
     let older = mcp_result(&state, "list_outdated_items", json!({"scope":"topic"})).await;
     assert_eq!(older.as_array().unwrap().len(), 2);
     mcp_result(
@@ -2416,12 +2442,12 @@ async fn publication_stamps_guidance_by_kind_without_rewriting_content() {
         ]}),
     )
     .await;
-    let after = state.app.store.get("dl:opt").await.unwrap();
+    let after = state.app.store.get("dl:opt", false).await.unwrap();
     assert_eq!(
         after["provenance"]["guidance"],
         json!({"north_star":2,"topic":2})
     );
-    let path = state.app.store.get("dl:path").await.unwrap();
+    let path = state.app.store.get("dl:path", false).await.unwrap();
     assert_eq!(
         path["provenance"]["guidance"],
         json!({"north_star":2,"path":1})
@@ -2497,7 +2523,8 @@ async fn instructional_routes_are_versioned_and_resolve_from_both_directions() {
         &state,
         "batch_save",
         json!({"collection":"deep-learning","items":[
-            {"kind":"lesson","id":"dl:guided","title":"Guided","assessments":["dl:opt-quiz"]},
+            {"kind":"lesson","id":"dl:guided","title":"Guided","assessments":["dl:opt-quiz"],
+                "instructional_design":lesson_design(&[])},
             {"kind":"topic","id":"dl:opt","sections":sections},
             {"kind":"path","id":"dl:path","assessments":["dl:opt-quiz"]}
         ]}),
@@ -2603,7 +2630,8 @@ async fn concept_navigation_resolves_current_links_and_aggregates_practice() {
         {"kind":"concept","id":"dl:part","title":"Part","links":[{"target_id":"dl:parent","relation":"part_of"}]},
         {"kind":"lesson","id":"dl:unit","title":"Lesson","links":[
             {"target_id":"dl:part","relation":"teaches"},{"target_id":"dl:adamw","relation":"teaches"},
-            {"target_id":"dl:parent","relation":"prerequisite"}]},
+            {"target_id":"dl:parent","relation":"prerequisite"}],
+            "instructional_design":lesson_design(&["dl:part","dl:adamw"])},
         {"kind":"worked_example","id":"dl:example","title":"Example","links":[{"target_id":"dl:part","relation":"demonstrates"}]},
         {"kind":"resource","id":"dl:book","title":"Book","url":"https://example.com","resource_type":"book","links":[
             {"target_id":"dl:part","relation":"covers","locator":"p. 5","explanation":"First passage"},
@@ -2651,7 +2679,12 @@ async fn concept_navigation_resolves_current_links_and_aggregates_practice() {
     );
     let lesson = mcp_result(&state, "get_instruction", json!({"item_ids":["dl:unit"]})).await;
     assert_eq!(lesson["concept_links"].as_array().unwrap().len(), 3);
-    mcp_result(&state, "save_knowledge", json!({"id":"dl:unit","links":[]})).await;
+    mcp_result(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:unit","links":[],"instructional_design":lesson_design(&[])}),
+    )
+    .await;
     let updated = mcp_result(&state, "get_instruction", args).await;
     assert!(updated["items"].get("dl:unit").is_none());
 }
@@ -2663,7 +2696,8 @@ async fn concept_links_check_kinds_locations_and_cycles() {
     for item in [
         json!({"id":"dl:adamw","links":[{"relation":"part_of","target_id":"dl:b"}]}),
         json!({"id":"dl:adamw","links":[{"relation":"teaches","target_id":"dl:b"}]}),
-        json!({"id":"dl:new","kind":"lesson","title":"A","links":[{"relation":"teaches","target_id":"dl:opt"}]}),
+        json!({"id":"dl:new","kind":"lesson","title":"A","links":[{"relation":"teaches","target_id":"dl:opt"}],
+            "instructional_design":lesson_design(&["dl:opt"])}),
         json!({"id":"dl:opt","objectives":[{"id":"obj-wd","text":"Goal","concept_ids":["dl:moe"]}]}),
         json!({"id":"dl:r","kind":"resource","title":"R","resource_type":"book","url":"https://example.org","links":[{"relation":"covers","target_id":"dl:b","locator":" "}]}),
         json!({"id":"dl:r","kind":"resource","title":"R","resource_type":"video","url":"https://example.org","links":[{"relation":"covers","target_id":"dl:b","start_seconds":5,"end_seconds":3}]}),
@@ -2958,4 +2992,253 @@ async fn authors_get_an_upload_address_over_http_and_mcp_and_learners_do_not() {
     assert!(status.is_client_error(), "{status}");
     let learner = mcp_call_json(&state, "bob", "create_upload", request).await;
     assert_eq!(learner["result"]["isError"], true, "{learner}");
+}
+
+#[tokio::test]
+async fn a_lesson_carries_an_instructional_design_that_only_authors_read() {
+    let (_container, state) = seeded_state().await;
+    mcp_result(
+        &state,
+        "batch_save",
+        json!({"collection":"deep-learning","items":[
+            {"kind":"concept","id":"dl:idea-a","title":"Idea A"},
+            {"kind":"concept","id":"dl:idea-b","title":"Idea B"}
+        ]}),
+    )
+    .await;
+    let teaches = |ids: &[&str]| -> Value {
+        ids.iter()
+            .map(|id| json!({"relation":"teaches","target_id":id}))
+            .collect()
+    };
+    let lesson = |design: Value| {
+        json!({
+            "id":"dl:designed","kind":"lesson","title":"Designed lesson","body":"The lesson text.",
+            "links": teaches(&["dl:idea-a","dl:idea-b"]),
+            "instructional_design": design
+        })
+    };
+    let problem_codes = |refused: &Value| -> Vec<(String, String)> {
+        refused["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                let subject = p["concept_id"].as_str().unwrap_or("-");
+                (p["code"].as_str().unwrap().to_owned(), subject.to_owned())
+            })
+            .collect()
+    };
+    let pair = |code: &str, subject: &str| (code.to_owned(), subject.to_owned());
+
+    // A new lesson cannot be published without its design, over HTTP or MCP.
+    let mut bare = lesson(Value::Null);
+    bare.as_object_mut().unwrap().remove("instructional_design");
+    let (status, refused) = author_op(&state, "save_knowledge", bare.clone()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["code"], "instructional_design");
+    assert_eq!(problem_codes(&refused), vec![pair("missing_design", "-")]);
+    assert!(
+        refused["next_action"]
+            .as_str()
+            .unwrap()
+            .contains("guide(topic='instructional_design')")
+    );
+    let by_mcp = mcp_call_json(&state, "alice", "batch_save", json!({"items":[bare]})).await;
+    assert_eq!(by_mcp["result"]["isError"], true, "{by_mcp}");
+
+    // A design out of step with what the lesson teaches is refused with every problem named.
+    let mut uneven = lesson_design(&["dl:idea-a", "dl:adamw"]);
+    uneven["concepts"][0]["motivation"] = json!("");
+    let (status, refused) = author_op(&state, "save_knowledge", lesson(uneven)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(
+        problem_codes(&refused),
+        vec![
+            pair("missing_answer", "dl:idea-a"),
+            pair("untaught_concept", "dl:adamw"),
+            pair("unplanned_concept", "dl:idea-b"),
+        ]
+    );
+    assert_eq!(refused["problems"][0]["field"], "motivation");
+    let (status, _) = author_op(&state, "read", json!({"id":"dl:designed"})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A complete design is published with the lesson.
+    let mut design = lesson_design(&["dl:idea-a", "dl:idea-b"]);
+    design["premise"] = json!("Marmalade is the premise only authors may read.");
+    let (status, saved) = author_op(&state, "save_knowledge", lesson(design.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["saved"][0]["revision"], 1);
+
+    // Authors read it back over HTTP and MCP, and it travels in the author's export.
+    let (_, read) = author_op(&state, "read", json!({"id":"dl:designed"})).await;
+    assert_eq!(
+        read["content"]["document"]["data"]["instructional_design"],
+        design
+    );
+    let by_mcp = mcp_result(
+        &state,
+        "read",
+        json!({"id":"dl:designed","include_personal":true}),
+    )
+    .await;
+    assert_eq!(
+        by_mcp["content"]["document"]["data"]["instructional_design"]["concepts"][1]["concept_id"],
+        "dl:idea-b"
+    );
+    let (_, export) = http_json(
+        &state,
+        "GET",
+        "/api/packages/deep-learning",
+        Some("alice"),
+        None,
+    )
+    .await;
+    assert!(export.to_string().contains("Marmalade"));
+
+    // Learners and visitors never receive it, by any read.
+    for (user, route) in [
+        (Some("bob"), "/api/operations"),
+        (None, "/api/public/operations"),
+    ] {
+        for (operation, args) in [
+            ("read", json!({"id":"dl:designed"})),
+            ("read", json!({"id":"dl:designed","include_personal":true})),
+            (
+                "get_instruction",
+                json!({"item_ids":["dl:designed","dl:idea-a"]}),
+            ),
+            ("search", json!({"query":"Designed lesson"})),
+            ("search", json!({"query":"Marmalade"})),
+        ] {
+            let (status, seen) = http_json(
+                &state,
+                "POST",
+                &format!("{route}/{operation}"),
+                user,
+                Some(args),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{operation} {seen}");
+            let text = seen.to_string();
+            assert!(
+                !text.contains("Marmalade") && !text.contains("instructional_design"),
+                "{user:?} {operation}: {text}"
+            );
+        }
+    }
+    let learner = mcp_call_json(&state, "bob", "read", json!({"id":"dl:designed"})).await;
+    assert!(
+        !learner.to_string().contains("instructional_design"),
+        "{learner}"
+    );
+    // Search does not look inside a design, for anyone.
+    let (_, found) = author_op(&state, "search", json!({"query":"Marmalade"})).await;
+    assert!(!found.to_string().contains("dl:designed"), "{found}");
+
+    // An edit that leaves the design alone keeps it.
+    let (status, saved) = author_op(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:designed","body":"The lesson text, revised."}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["saved"][0]["revision"], 2);
+    let (_, read) = author_op(&state, "read", json!({"id":"dl:designed"})).await;
+    assert_eq!(
+        read["content"]["document"]["data"]["instructional_design"],
+        design
+    );
+
+    // Changing what the lesson teaches without its design, or removing the design, is refused.
+    let (status, refused) = author_op(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:designed","links": teaches(&["dl:idea-a"])}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        problem_codes(&refused),
+        vec![pair("untaught_concept", "dl:idea-b")]
+    );
+    let (status, refused) = author_op(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:designed","instructional_design":null}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(problem_codes(&refused), vec![pair("removed_design", "-")]);
+    // The design and the links change together in one save, as a new revision.
+    let (status, saved) = author_op(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:designed","links": teaches(&["dl:idea-a"]),
+            "instructional_design": lesson_design(&["dl:idea-a"])}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["saved"][0]["revision"], 3);
+
+    // A lesson from before designs existed still arrives by import and still takes edits.
+    let older: pathiel::domain::Package = serde_json::from_value(json!({
+        "schema_version":1,"id":"deep-learning","title":"Deep learning","version":"1",
+        "entries":[{"expected_revision":null,"document":{
+            "id":"dl:older","title":"Older lesson","body":"Text.",
+            "links": teaches(&["dl:idea-a"]),"data":{"type":"lesson"}}}]
+    }))
+    .unwrap();
+    state.app.store.import(older).await.unwrap();
+    let (status, saved) = author_op(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:older","body":"Text, corrected."}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (_, read) = author_op(&state, "read", json!({"id":"dl:older"})).await;
+    assert!(
+        read["content"]["document"]["data"]
+            .get("instructional_design")
+            .is_none()
+    );
+    // Once it gains a design, it keeps one.
+    let (status, _) = author_op(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:older","instructional_design": lesson_design(&["dl:idea-a"])}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = author_op(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:older","instructional_design":null}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // The questions are in the guide and in the tool an author saves with.
+    let guide = mcp_result(&state, "guide", json!({"topic":"instructional_design"})).await;
+    assert_eq!(guide["concepts"]["questions"].as_array().unwrap().len(), 7);
+    let (_, tools) = http_json(
+        &state,
+        "POST",
+        "/mcp",
+        Some("alice"),
+        Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })),
+    )
+    .await;
+    let save = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "save_knowledge")
+        .unwrap();
+    let intention = &save["inputSchema"]["properties"]["instructional_design"]["properties"]["concepts"]
+        ["items"];
+    assert_eq!(intention["required"].as_array().unwrap().len(), 8);
 }

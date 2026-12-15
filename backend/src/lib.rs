@@ -12,6 +12,7 @@ mod guidance;
 pub mod guide;
 mod guide_blocks;
 pub mod instruction;
+pub mod instructional_design;
 pub mod lambda_api;
 pub mod learner;
 mod markdown_block_content;

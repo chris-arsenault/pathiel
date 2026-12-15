@@ -47,6 +47,14 @@ pub enum Error {
         item_id: String,
         problems: Vec<Value>,
     },
+    #[error(
+        "{item_id} has an instructional design to fix: {}",
+        design_summary(problems)
+    )]
+    InstructionalDesign {
+        item_id: String,
+        problems: Vec<Value>,
+    },
     #[error("{0}")]
     Upload(String),
     #[error("This server has no file storage, so it cannot take uploads.")]
@@ -90,6 +98,22 @@ fn block_summary(problems: &[Value]) -> String {
     format!("{}{rest}", shown.join(" "))
 }
 
+/// The first few design problems, for clients that show only the message.
+fn design_summary(problems: &[Value]) -> String {
+    let shown: Vec<&str> = problems
+        .iter()
+        .take(3)
+        .filter_map(|p| p["message"].as_str())
+        .collect();
+    let more = problems.len().saturating_sub(shown.len());
+    let rest = if more > 0 {
+        format!(" (and {more} more)")
+    } else {
+        String::new()
+    };
+    format!("{}{rest}", shown.join(" "))
+}
+
 impl Error {
     pub fn status_and_message(&self) -> (StatusCode, String) {
         match self {
@@ -98,7 +122,8 @@ impl Error {
             Self::PayloadTooLarge(s) => (StatusCode::PAYLOAD_TOO_LARGE, s.clone()),
             Self::UnknownReferences { .. }
             | Self::WidgetCompile { .. }
-            | Self::MarkdownBlocks { .. } => (StatusCode::BAD_REQUEST, self.to_string()),
+            | Self::MarkdownBlocks { .. }
+            | Self::InstructionalDesign { .. } => (StatusCode::BAD_REQUEST, self.to_string()),
             Self::Missing(s) => (StatusCode::NOT_FOUND, s.clone()),
             Self::Conflict(s) => (StatusCode::CONFLICT, s.clone()),
             Self::InsufficientQuestions { .. }
@@ -171,6 +196,13 @@ impl Error {
                 "item_id": item_id,
                 "problems": problems,
                 "next_action": "Fix each listed line of the body and save again. Nothing was published. Call guide(topic='links_and_markdown') for the block names and how they nest."
+            }),
+            Self::InstructionalDesign { item_id, problems } => json!({
+                "code": "instructional_design",
+                "error": message,
+                "item_id": item_id,
+                "problems": problems,
+                "next_action": "Fix each listed problem in instructional_design and save again. Nothing was published. Call guide(topic='instructional_design') for the questions a design answers and an example."
             }),
             Self::WidgetCompile {
                 summary,

@@ -5,7 +5,7 @@ use crate::{
     deletion::DeleteItem,
     domain::*,
     error::{Error, Result},
-    guide,
+    guide, instructional_design,
     uploads::Media,
     widget_compiler::{RUNTIME_V1, compile_widget},
 };
@@ -243,6 +243,7 @@ fn parse_knowledge_item(args: &Value) -> Result<UpsertItem> {
     let data = match kind {
         "lesson" => Content::Lesson {
             assessments: optional_typed(args, "assessments")?,
+            instructional_design: optional_typed(args, "instructional_design")?,
         },
         "concept" => Content::Concept,
         "article" => Content::Article,
@@ -474,6 +475,7 @@ impl Application {
                     actor.user_id(),
                     id,
                     args["include_personal"].as_bool().unwrap_or(false),
+                    actor.can_author(),
                 )
                 .await?
         };
@@ -694,9 +696,18 @@ impl Application {
                 edits
                     .iter()
                     .zip(&ids)
-                    .map(|(edit, id)| match current.remove(*id) {
-                        Some(document) => parse(&edit_fields(document, edit)?),
-                        None => parse(edit),
+                    .map(|(edit, id)| {
+                        let before = current.remove(*id);
+                        let had_design = before
+                            .as_ref()
+                            .is_some_and(|doc| !doc["data"]["instructional_design"].is_null());
+                        let existed = before.is_some();
+                        let item = match before {
+                            Some(document) => parse(&edit_fields(document, edit)?)?,
+                            None => parse(edit)?,
+                        };
+                        instructional_design::require(&item.document, existed, had_design)?;
+                        Ok(item)
                     })
                     .collect()
             })

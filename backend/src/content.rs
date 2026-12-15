@@ -39,6 +39,7 @@ fn validate_upsert_items(items: &[UpsertItem]) -> Result<()> {
     for item in items {
         item.document.validate().map_err(invalid)?;
         check_blocks(&item.document)?;
+        crate::instructional_design::check(&item.document)?;
         if !ids.insert(&item.document.id) {
             return Err(invalid(format!(
                 "duplicate content ID: {}",
@@ -678,7 +679,8 @@ impl Store {
         ))
     }
 
-    pub async fn get(&self, id: &str) -> Result<Value> {
+    /// One published item as a reader sees it. An author also gets its planning fields.
+    pub async fn get(&self, id: &str, author: bool) -> Result<Value> {
         let row = sqlx::query(
             "SELECT revision, document, provenance, package_id FROM published_content WHERE id = $1",
         )
@@ -710,7 +712,7 @@ impl Store {
             "package_id": package_id,
             "collection": package_id,
             "provenance": provenance,
-            "document": doc.public(),
+            "document": doc.for_reader(author),
             "backlinks": backlinks,
             "links": outgoing
         }))

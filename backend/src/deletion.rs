@@ -156,7 +156,7 @@ async fn unlink_assessments(
                 }
                 (changed, &mut topics_updated)
             }
-            Content::Lesson { assessments } => (remove(assessments), &mut lessons_updated),
+            Content::Lesson { assessments, .. } => (remove(assessments), &mut lessons_updated),
             Content::Path { assessments, .. } => (remove(assessments), &mut paths_updated),
             _ => continue,
         };

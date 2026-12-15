@@ -116,6 +116,35 @@ fn links_schema(source: &str) -> Value {
     json!({"type":"array","items":schema(fields,&["target_id","relation"])})
 }
 
+/// A lesson's design: its premise and one teaching intention per taught concept.
+fn instructional_design_schema() -> Value {
+    use crate::instructional_design::{PREMISE, QUESTIONS};
+    let mut answers = serde_json::Map::new();
+    answers.insert(
+        "concept_id".into(),
+        json!({"type":"string","description":"A concept this lesson teaches."}),
+    );
+    for (field, question) in QUESTIONS {
+        answers.insert(
+            (*field).into(),
+            json!({"type":"string","description":question}),
+        );
+    }
+    let required: Vec<&str> = answers.keys().map(String::as_str).collect();
+    let intention = schema(Value::Object(answers.clone()), &required);
+    let mut design = schema(
+        json!({
+            "premise": {"type":"string","description":PREMISE},
+            "concepts": {"type":"array","items":intention}
+        }),
+        &["premise", "concepts"],
+    );
+    design["description"] = json!(
+        "Lessons only, read by authors only. Send the whole design when changing it. See guide(topic='instructional_design')."
+    );
+    design
+}
+
 fn note_entry_array_schema() -> Value {
     json!({
         "type": "array",
@@ -158,7 +187,7 @@ fn orientation_and_reading_tools() -> Vec<Value> {
         ),
         tool(
             "guide",
-            "Read north_star or any item kind for body, exemplars and revision. Omit revision for current guidance. Also provides workflow documentation. Omit topic for index, or pass: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown, widgets, widget_sdk. For blind review, call this first with topic='blind_review'.",
+            "Read north_star or any item kind for body, exemplars and revision. Omit revision for current guidance. Also provides workflow documentation. Omit topic for index, or pass: overview, authoring, curriculum, assessments, blind_review, evidence, instructional_design, links_and_markdown, widgets, widget_sdk. For blind review, call this first with topic='blind_review'.",
             json!({ "topic": string(), "revision":{"type":"integer","minimum":1} }),
             &[],
             true,
@@ -172,7 +201,7 @@ fn orientation_and_reading_tools() -> Vec<Value> {
         ),
         tool(
             "read",
-            "Read published material and links without answer keys. Authors also see guidance_backlinks for exemplars. Set include_personal for learner context, provenance and related material.",
+            "Read published material and links without answer keys. Authors also see guidance_backlinks for exemplars and a lesson's instructional_design. Set include_personal for learner context, provenance and related material.",
             json!({ "id": string(), "include_personal": { "type": "boolean" } }),
             &["id"],
             true,
@@ -260,7 +289,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_knowledge",
-            "Read guide for north_star and the item kind (lesson, concept, term, article or worked_example) first. Create with id, kind and title. Use links to concepts with teaches for lessons, demonstrates for worked examples, part_of for constituent concepts and prerequisite for assumed knowledge. Lessons accept assessments. To edit existing knowledge, send id and only changed fields.",
+            "Read guide for north_star and the item kind (lesson, concept, term, article or worked_example) first. Create with id, kind and title. Use links to concepts with teaches for lessons, demonstrates for worked examples, part_of for constituent concepts and prerequisite for assumed knowledge. Lessons accept assessments. A new lesson needs instructional_design, written before its body, with a teaching intention for each concept it teaches: read guide(topic='instructional_design'). To edit existing knowledge, send id and only changed fields.",
             json!({
                 "id": string(),
                 "kind": { "type": "string", "enum": ["lesson", "concept", "term", "article", "worked_example"] },
@@ -270,6 +299,7 @@ fn authoring_tools() -> Vec<Value> {
                 "tags": string_array(),
                 "aliases": string_array(),
                 "assessments": string_array(),
+                "instructional_design": instructional_design_schema(),
                 "links": links_schema("knowledge"),
                 "collection": string(),
                 "expected_revision": revision

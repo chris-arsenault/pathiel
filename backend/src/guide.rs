@@ -30,6 +30,10 @@ const TOPICS: &[(&str, &str)] = &[
         "Conservative understanding states, 6 proficiency dimensions, sessions, notes, and corrections",
     ),
     (
+        "instructional_design",
+        "The design an author writes before a lesson: its premise and how it teaches each concept",
+    ),
+    (
         "links_and_markdown",
         "Markdown formatting, KaTeX math, Mermaid diagrams, widget/check embeds, nestable blocks, pathiel:<id> links, and typed relations",
     ),
@@ -60,7 +64,7 @@ fn overview_guide() -> Value {
     })
 }
 
-pub(crate) const AUTHORING_ORDER: &str = "Before writing, read guide(topic='north_star'), then guide(topic=<item kind>), then get_path for outcomes, exclusions and authoring_emphasis, then the relevant topic objectives. Each level may narrow the previous ones but must not contradict them.";
+pub(crate) const AUTHORING_ORDER: &str = "Before writing, read guide(topic='north_star'), then guide(topic=<item kind>), then get_path for outcomes, exclusions and authoring_emphasis, then the relevant topic objectives. Each level may narrow the previous ones but must not contradict them. For a lesson, then write its instructional_design before its body, following guide(topic='instructional_design').";
 
 const PATH_SCOPE: &str = "Before reviewing or extending a path, read get_path(id) and check document.data.outcomes and exclusions. Do not propose excluded subjects again or create topics, branches or materials for them unless the author changes the relevant outcomes. Record scope changes directly with save_path. Explain each exclusion in terms of the outcomes.";
 
@@ -71,7 +75,7 @@ fn authoring_guide() -> Value {
         "permissions": "Canonical saves and deletions require the Author role. Inspect orient().actor.can_author before attempting canonical writes.",
         "id_rules": "Lowercase ASCII letters, digits, and - _ . : / (max 200 chars). Use stable namespaced IDs like 'dl:moe-routing', never title-derived slugs.",
         "saving": "To edit, send id and changed fields only, including in batch_save. Omitted fields and hidden answer keys are preserved. Supplied lists and answer objects replace the entire field. Clear optional text with an empty string or a list with []. Topic prerequisites are independent from other links. Use expected_revision to reject concurrent edits or null for a new ID. Attribution and history are automatic.",
-        "creating": "New documents need a title. Supply kind for save_knowledge and new batch items. Resources need url and resource_type, paths need goal and primary, assessments need mode and at least one fixed question or draw. Questions need prompt, question_kind, answer and targets. See guide(topic='assessments') for choices and grading.",
+        "creating": "New documents need a title. Supply kind for save_knowledge and new batch items. A new lesson needs instructional_design. Resources need url and resource_type, paths need goal and primary, assessments need mode and at least one fixed question or draw. Questions need prompt, question_kind, answer and targets. See guide(topic='assessments') for choices and grading.",
         "authoring_order": AUTHORING_ORDER,
         "guidance_scopes": crate::domain::GUIDANCE_SCOPES,
         "guidance": "Use orient().guidance_scopes for current revisions. Use guide(topic=scope, revision=...) for history. Author reads show guidance_backlinks. list_outdated_items(scope, offset) lists up to 200 current items saved under older guidance. Items from before tracking have no recorded revision and are omitted.",
@@ -86,7 +90,7 @@ fn authoring_guide() -> Value {
             "delete_question": "Remove an unused question by id.",
             "delete_widget": "Withdraw an unused widget by id. Published embeds and links block deletion.",
             "batch_delete": "Remove selected questions, assessments, and widgets together. Each item takes id, kind and optional expected_revision.",
-            "save_knowledge": "kind in ['lesson', 'concept', 'term', 'article', 'worked_example']; optional aliases for term, optional assessments for lesson.",
+            "save_knowledge": "kind in ['lesson', 'concept', 'term', 'article', 'worked_example']; optional aliases for term, optional assessments for lesson. A lesson carries instructional_design {premise, concepts [{concept_id and seven answers}]} for authors only, with one entry for each concept it teaches. See guide(topic='instructional_design').",
             "save_widget": "Reusable interactive TSX widget (id, title, source; optional runtime='v1', props_schema, default_props, fallback). Compiles before commit; call guide(topic='widgets') for SDK imports.",
             "check_widget": "Stateless compile check for widget source/runtime returning diagnostics without saving.",
             "create_upload": "Get an address to PUT one image or other larger file to, and the public address to link it by. See 'uploads' in guide(topic='links_and_markdown').",
@@ -277,11 +281,12 @@ pub fn guide(topic: Option<&str>) -> Result<Value> {
         Some("assessments") => Ok(assessments_guide()),
         Some("blind_review") => Ok(json!({"topic":"blind_review","steps":BLIND_REVIEW})),
         Some("evidence") => Ok(evidence_guide()),
+        Some("instructional_design") => Ok(crate::instructional_design::guide()),
         Some("links_and_markdown") => Ok(markdown_guide()),
         Some("widgets") => Ok(widgets_guide()),
         Some("widget_sdk") => Ok(widget_sdk_guide()),
         Some(other) => Err(Error::Invalid(format!(
-            "unknown guide topic '{other}', see orient().guidance_scopes or use: overview, authoring, curriculum, assessments, blind_review, evidence, links_and_markdown, widgets, widget_sdk"
+            "unknown guide topic '{other}', see orient().guidance_scopes or use: overview, authoring, curriculum, assessments, blind_review, evidence, instructional_design, links_and_markdown, widgets, widget_sdk"
         ))),
     }
 }

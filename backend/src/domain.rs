@@ -297,6 +297,9 @@ pub enum Content {
     Lesson {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         assessments: Vec<String>,
+        /// The author's plan for the lesson. Only authors read it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        instructional_design: Option<crate::instructional_design::InstructionalDesign>,
     },
     Concept,
     Term {
@@ -1068,7 +1071,7 @@ fn append_data_references(data: &Content, links: &mut BTreeSet<Link>) {
                 add(&resource.resource_id, Relation::Reference);
             }
         }
-        Content::Lesson { assessments } => {
+        Content::Lesson { assessments, .. } => {
             for id in assessments {
                 add(id, Relation::Contains);
             }
@@ -1173,7 +1176,7 @@ fn append_data_typed_references(
                 result.push((id.clone(), &["assessment"][..]));
             }
         }
-        Content::Lesson { assessments } => {
+        Content::Lesson { assessments, .. } => {
             for id in assessments {
                 result.push((id.clone(), &["assessment"][..]));
             }
@@ -1200,6 +1203,9 @@ fn append_data_typed_references(
     }
 }
 
+/// Planning fields that authors write for other authors.
+const AUTHOR_FIELDS: &[&str] = &["authoring_emphasis", "instructional_design"];
+
 impl Document {
     pub fn validate(&self) -> Result<(), String> {
         if !valid_id(&self.id) || self.title.trim().is_empty() {
@@ -1222,7 +1228,7 @@ impl Document {
                 validate_topic(objectives, resources)?;
                 crate::instruction::validate_sections(sections, objectives)?;
             }
-            Content::Lesson { assessments } => {
+            Content::Lesson { assessments, .. } => {
                 if !unique(assessments.clone()) {
                     return Err("lesson assessments must be distinct".into());
                 }
@@ -1305,10 +1311,21 @@ impl Document {
         result
     }
 
+    /// The document as any reader may see it.
     pub fn public(&self) -> Value {
+        self.for_reader(false)
+    }
+
+    /// The document as a reader sees it. An author also gets the planning fields. Answer keys
+    /// stay out for everyone; `read_questions` is the one way to them.
+    pub fn for_reader(&self, author: bool) -> Value {
         let mut value = serde_json::to_value(self).expect("document serialization");
         if let Some(data) = value.get_mut("data").and_then(Value::as_object_mut) {
-            data.remove("authoring_emphasis");
+            if !author {
+                for field in AUTHOR_FIELDS {
+                    data.remove(*field);
+                }
+            }
             if matches!(&self.data, Content::Question { .. }) {
                 data.remove("targets");
                 data.remove("answer");
@@ -1614,6 +1631,7 @@ mod tests {
             links: vec![],
             data: Content::Lesson {
                 assessments: vec!["dl:oscillation-quiz".into()],
+                instructional_design: None,
             },
         };
         assert!(interactive.validate().is_ok());
@@ -1659,6 +1677,7 @@ mod tests {
             links: vec![],
             data: Content::Lesson {
                 assessments: vec![],
+                instructional_design: None,
             },
         };
         assert!(bad_embed.validate().is_err());

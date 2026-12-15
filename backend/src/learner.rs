@@ -532,8 +532,9 @@ impl Store {
         user: Option<&str>,
         id: &str,
         include_personal: bool,
+        author: bool,
     ) -> Result<Value> {
-        let mut content = self.get(id).await?;
+        let mut content = self.get(id, author).await?;
         if !include_personal {
             if let Some(fields) = content.as_object_mut() {
                 fields.remove("provenance");
@@ -784,7 +785,6 @@ impl Store {
             primary,
             branches,
             exclusions,
-            authoring_emphasis,
             ..
         } = &doc.data
         else {
@@ -831,10 +831,7 @@ impl Store {
             None => (Vec::new(), Vec::new()),
         };
 
-        let mut document = doc.public();
-        if author && !authoring_emphasis.is_empty() {
-            document["data"]["authoring_emphasis"] = json!(authoring_emphasis);
-        }
+        let document = doc.for_reader(author);
         Ok(json!({
             "revision": rev,
             "document": document,
