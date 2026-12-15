@@ -17,6 +17,9 @@ module "api" {
 
   environment = local.common_env
 
+  # create_upload presigns PUTs to the media bucket as this role (media.tf).
+  iam_policy = [data.aws_iam_policy_document.media_upload.json]
+
   # The edge module (edge.tf) owns the hostname DNS record.
   dns_record = false
 

@@ -9,3 +9,7 @@ output "api_url" {
 output "mcp_server_url" {
   value = "https://${local.api_hostname}/mcp"
 }
+
+output "media_url" {
+  value = "https://${local.media_hostname}"
+}

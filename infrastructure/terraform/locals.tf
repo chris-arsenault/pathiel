@@ -18,5 +18,9 @@ locals {
     APP_BASE_URL  = "https://${local.frontend_hostname}"
     OWNER_SUBJECT = nonsensitive(data.aws_ssm_parameter.owner_subject.value)
     RUST_LOG      = "pathiel=info"
+
+    # Where create_upload sends files and where readers fetch them (media.tf).
+    MEDIA_BUCKET   = aws_s3_bucket.media.id
+    MEDIA_BASE_URL = "https://${local.media_hostname}"
   })
 }
