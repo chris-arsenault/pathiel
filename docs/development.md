@@ -4,7 +4,7 @@
 
 Follow the [quickstart](../README.md#quickstart) from the repository root. Docker Compose binds PostgreSQL to loopback and keeps its data in a named volume. The CLI applies migrations on startup. A fresh database opens with an empty library.
 
-The [local server](../backend/src/main.rs) binds to loopback and trusts a process-local identity. Keep it private to the machine. Vite proxies `/api` and `/health` to the backend. Connect a local MCP client directly to `http://127.0.0.1:8080/mcp`.
+The [local server](../backend/src/main.rs) binds to loopback and trusts a process-local identity. Keep it private to the machine. Vite proxies `/api` and `/health` to the backend. Connect a local MCP client directly to `http://127.0.0.1:8080/mcp`. A local server has no file storage, so `create_upload` answers `uploads_unavailable`. Setting `MEDIA_BUCKET`, `MEDIA_BASE_URL` and `AWS_REGION` beside AWS credentials for a bucket gives it one.
 
 ### Check the connection
 
@@ -52,6 +52,7 @@ The [platform integration guide](https://github.com/chris-arsenault/ahara/blob/m
 | [Web workspace](https://pathiel.ahara.io) | The [website module](../infrastructure/terraform/frontend.tf) serves static assets from S3 and HTML through the platform preview service. Library and path previews use published titles and summaries. Questions and personal routes use the default preview. |
 | HTTP API | The [listener rules](../infrastructure/terraform/lambdas.tf) route health checks and public operations separately. Public operations use an anonymous actor. Protected browser requests use shared Cognito access tokens. |
 | Remote MCP | Connect to `https://api.pathiel.ahara.io/mcp`. The [edge](../infrastructure/terraform/edge.tf) supports OAuth discovery through Ahara Auth. The shared load balancer validates tokens for the MCP audience. Ahara API keys for Pathiel are exchanged at the edge for protected API and MCP routes. |
+| Files | The [media bucket and its distribution](../infrastructure/terraform/media.tf) serve uploads at `https://media.pathiel.ahara.io`. The bucket is private and CloudFront reads it. Lambda receives `MEDIA_BUCKET` and `MEDIA_BASE_URL` and signs upload addresses with its execution role, which may add objects to the bucket and nothing else. |
 | Persistence | [Lambda](../backend/src/bin/pathiel_api.rs) uses `lambda_http` and a PostgreSQL pool on shared RDS. [Database setup](../backend/src/db.rs) configures TLS with rustls, ring and the embedded RDS CA bundle. |
 
 The configured owner and subjects with an author grant can publish. The administration commands `pathiel grant-author` and `pathiel revoke-author` take a subject ID and act on the configured database. Revoking a grant leaves the configured owner's authority intact.

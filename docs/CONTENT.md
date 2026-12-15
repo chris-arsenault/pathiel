@@ -176,11 +176,11 @@ A block gives part of a document its own presentation. `:::name[flags] Title` on
 
 `columns`, `compare`, `steps` and `tabs` hold only their own parts, and each part sits directly inside its container. A `tab` and a `panel` need a title. Reveals written one after another are drawn as one list of depths.
 
-Keep essential explanation in the main text and put supplementary depth in a block. Opening, stepping or switching a block records nothing about the learner. `guide(topic='links_and_markdown')` gives an example of each block, and the example below uses every one. [ADR 0005](adr/0005-markdown-blocks.md) records the grammar and the choice to keep illustrations in the document.
+Keep essential explanation in the main text and put supplementary depth in a block. Opening, stepping or switching a block records nothing about the learner. `guide(topic='links_and_markdown')` gives an example of each block, and the example below uses every one. [ADR 0006](adr/0006-lesson-blocks.md) records the grammar.
 
 ### Illustrations, formulas and concept links
 
-An image is `![description](https://…)`. A fenced `svg` block holds one `<svg>` element of at most 64 KiB and is shown as a drawing. One `viewBox` unit is one pixel at full size, and the drawing shrinks to fit a narrow screen. A drawing is made of shapes, paths, text, images, gradients, markers, patterns, clipping, masks and filters. The page drops `<style>`, `<script>`, `<foreignObject>`, `<use>`, `<a>` and animation, and publication reports each by line.
+An image is `![description](address)`. [Upload it](#upload-a-file) and use the address `create_upload` returns, or give the https address of an image already on the web. A fenced `svg` block holds one small `<svg>` drawing as part of the text. One `viewBox` unit is one pixel at full size, and the drawing shrinks to fit a narrow screen. A drawing is made of shapes, paths, text, images, gradients, markers, patterns, clipping, masks and filters. The page drops `<style>`, `<script>`, `<foreignObject>`, `<use>`, `<a>` and animation, and publication reports each by line.
 
 A `$$…$$` formula on a line of its own is a display formula. Inside a sentence it stays in the line.
 
@@ -280,6 +280,22 @@ example:quiz
 {"id":"example:plot","props":{"showGuide":true},"caption":"Compare the two curves."}
 ```
 ````
+
+### Upload a file
+
+Images and other larger files live in file storage, and documents link to them. Photographs, rendered plots, screenshots, papers, recordings and data files are uploaded. A small diagram stays in the document as a drawing.
+
+1. Call `create_upload` with the file's `filename`, `content_type` and `bytes`, its exact size. `guide(topic='links_and_markdown')` lists the accepted types and the size limit under `uploads`.
+2. Send the bytes with one `PUT` to `upload.url`, with the header in `upload.headers`, before the address expires. Storage refuses a body of another size or type.
+3. Link the returned `url`. An image goes in Markdown as `![description](url)`, inside a `figure` block when it needs a caption. Another file is an ordinary link or the address of a source.
+
+```sh
+curl --fail -X PUT -H 'Content-Type: image/png' --data-binary @loss-curve.png "$UPLOAD_URL"
+```
+
+The web workspace does the same from **Upload an image or file** under a lesson's text and **Upload the file instead** under a source's link.
+
+An uploaded file is public to anyone who has its address, and the address never changes. A corrected file is a new upload with a new address. See [ADR 0007](adr/0007-media-storage.md) for the storage design.
 
 ### Publish a widget
 

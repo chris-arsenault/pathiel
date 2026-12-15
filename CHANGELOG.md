@@ -11,6 +11,7 @@
 - A link to a concept or term opens a card with its summary and a link to its page.
 - Asides label intuition, analogies, caveats and history. Columns and comparison panels set content side by side and stack on a phone. A stepped sequence shows one step at a time with Previous and Next, or every step at once. Reveals written one after another read as one list of depths.
 - Tabs switch between equivalent views. A tree block draws a nested list as a tree, or reads a concept's parts from the library. An annotated equation colours each marked term, explains it in a list, and highlights the pair together.
+- Authors upload images and other larger files and link them from lessons and sources. The lesson and source forms have an upload button, and assistants use `create_upload`.
 - A formula written as one line of `$$…$$` is set as a display formula. Mermaid diagrams show their node labels.
 
 ## v0.1.0 - 2026-12-13

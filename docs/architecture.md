@@ -8,6 +8,7 @@ Pathiel lets a learner follow a course, take a detour, and return with a record 
 | --- | --- | --- |
 | Application | Rendering, validation, authorization, grading and review rules | Change behavior in the shared services and their clients. |
 | Library | Paths, topics, explanations, resources, questions, assessments and widgets | Publish content under stable IDs in PostgreSQL. A new subject uses the same document types. |
+| Files | Images and other larger files that documents link to | Upload through `create_upload` and link the public address. Files live in the media bucket and are read through CloudFront. |
 | Learner | Progress, personal branches, notes, attempts, feedback and evidence | Save observations against the signed-in learner and the material they concern. |
 | Author feedback | Shared findings and batch notes | Check the reviewed revision against the current one before applying feedback. |
 
@@ -60,4 +61,4 @@ For a typical tutoring session, start from an objective, inspect the learner's e
 
 - [Access and deployment](development.md#hosted-application) covers the hosted entry points.
 - [Independent review](assessments.md#blind-review) covers author feedback and disclosure.
-- [Interactive content](CONTENT.md#interactive-lessons) covers lesson blocks, illustrations, the widget compiler and the browser runtime.
+- [Interactive content](CONTENT.md#interactive-lessons) covers lesson blocks, illustrations, uploads, the widget compiler and the browser runtime.

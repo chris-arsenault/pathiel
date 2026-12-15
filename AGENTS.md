@@ -3,7 +3,7 @@
 ## Critical rules
 
 - Read [architecture](docs/architecture.md) and the [content contract](docs/CONTENT.md) before changing the system. Follow [Ahara integration](https://github.com/chris-arsenault/ahara/blob/main/INTEGRATION.md) and [engineering standards](https://github.com/chris-arsenault/ahara-standards/blob/main/standards/README.md).
-- Keep subject knowledge in PostgreSQL. Ship schema-only migrations and use synthetic test fixtures. Keep curriculum, private records, exports and credentials out of the repository.
+- Keep subject knowledge in PostgreSQL. Keep images and larger files in the media bucket, uploaded through `create_upload` and linked by address. Ship schema-only migrations and use synthetic test fixtures. Keep curriculum, private records, exports and credentials out of the repository.
 - Preserve per-revision attribution, pinned attempts, answer redaction until submission or reveal, and learner evidence provenance. Restrict explicit answer reads and author reviews to authors.
 - Keep HTTP, Lambda and MCP educational operations at parity through `Application`. Preserve direct publication, transactional batch writes and revision checks. Keep `orient`, `guide`, tool schemas and structured recovery hints aligned.
 - Use the shared ALB JWT validation, Cognito and Ahara Auth CIMD for hosted access. Keep `pathiel serve` loopback-only. Use `lambda_http` in production and rustls with ring and the embedded RDS CA bundle for RDS.
@@ -33,6 +33,7 @@ Pathiel connects learning paths, a shared educational library and assessments. E
 | `frontend/src/markdownBlocks.spec.json` · `backend/src/markdown_blocks.rs` · `backend/src/guide_blocks.rs` · `frontend/src/blockViews.ts` | Block vocabulary of authored Markdown, its publication checks, its guide entries and its browser views |
 | `backend/src/composition.rs` · `backend/src/assessment.rs` · `backend/src/question_reviews.rs` | Selection, attempts and shared author feedback |
 | `backend/src/learner.rs` · `backend/src/guide.rs` | Personal state and on-demand guidance |
+| `backend/src/uploads.rs` · `infrastructure/terraform/media.tf` · `frontend/src/UploadControl.tsx` | Presigned uploads, the media bucket and its distribution, and the upload control in the forms |
 | `backend/src/widget_compiler.rs` · `frontend/src/widgetRuntime/` | Widget compilation and browser SDK |
 | `frontend/src/` | React workspace, session, reading, study and authoring views |
 | `db/migrations/` · `backend/tests/integration.rs` | PostgreSQL migrations, rollback scripts and integration tests |
