@@ -467,5 +467,184 @@
       }
     ],
     "problems": ["1 unknown_flag"]
+  },
+  {
+    "name": "tabs hold titled tabs",
+    "markdown": [
+      ":::tabs Views",
+      ":::tab Equation",
+      "$y=mx$",
+      ":::",
+      ":::tab In words",
+      "Rise over run.",
+      ":::",
+      ":::"
+    ],
+    "tree": [
+      {
+        "block": "tabs",
+        "flags": [],
+        "title": "Views",
+        "children": [
+          {
+            "block": "tab",
+            "flags": [],
+            "title": "Equation",
+            "children": ["$y=mx$"]
+          },
+          {
+            "block": "tab",
+            "flags": [],
+            "title": "In words",
+            "children": ["Rise over run."]
+          }
+        ]
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "a tab and a panel need titles",
+    "markdown": [
+      ":::tabs",
+      ":::tab",
+      "A.",
+      ":::",
+      ":::",
+      ":::compare",
+      ":::panel",
+      "B.",
+      ":::",
+      ":::"
+    ],
+    "tree": [
+      {
+        "block": "tabs",
+        "flags": [],
+        "title": "",
+        "children": [
+          {
+            "block": "tab",
+            "flags": [],
+            "title": "",
+            "children": ["A."]
+          }
+        ]
+      },
+      {
+        "block": "compare",
+        "flags": [],
+        "title": "",
+        "children": [
+          {
+            "block": "panel",
+            "flags": [],
+            "title": "",
+            "children": ["B."]
+          }
+        ]
+      }
+    ],
+    "problems": ["2 missing_title", "7 missing_title"]
+  },
+  {
+    "name": "a tree written out and a tree of a concept's parts",
+    "markdown": [
+      ":::tree How it fits",
+      "- Root",
+      "  - Branch",
+      ":::",
+      ":::tree[parts]",
+      "[Whole](pathiel:sample:whole)",
+      ":::"
+    ],
+    "tree": [
+      {
+        "block": "tree",
+        "flags": [],
+        "title": "How it fits",
+        "children": ["- Root\n  - Branch"]
+      },
+      {
+        "block": "tree",
+        "flags": ["parts"],
+        "title": "",
+        "children": ["[Whole](pathiel:sample:whole)"]
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "a tree of parts that links no concept",
+    "markdown": ["Before.", ":::tree[parts] Parts", "- Only words", ":::"],
+    "tree": [
+      "Before.",
+      {
+        "block": "tree",
+        "flags": ["parts"],
+        "title": "Parts",
+        "children": ["- Only words"]
+      }
+    ],
+    "problems": ["2 tree_without_concept"]
+  },
+  {
+    "name": "an annotated equation explains each term it marks",
+    "markdown": [
+      ":::annotate Splitting it",
+      "$$\\term{1}{H(P,Q)}=\\term{2}{H(P)}+\\term{2}{H(P)}$$",
+      "",
+      "1. The whole.",
+      "2. The part, marked twice.",
+      "   - a nested line is not a term",
+      ":::"
+    ],
+    "tree": [
+      {
+        "block": "annotate",
+        "flags": [],
+        "title": "Splitting it",
+        "children": [
+          "$$\\term{1}{H(P,Q)}=\\term{2}{H(P)}+\\term{2}{H(P)}$$\n\n1. The whole.\n2. The part, marked twice.\n   - a nested line is not a term"
+        ]
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "terms with no explanation and terms that are not numbers",
+    "markdown": [
+      ":::annotate",
+      "$$\\term{1}{a}+\\term{3}{b}",
+      "+\\term{x}{c}+\\term{7}{d}+\\term{3}{e}$$",
+      "",
+      "- a",
+      "- b",
+      ":::"
+    ],
+    "tree": [
+      {
+        "block": "annotate",
+        "flags": [],
+        "title": "",
+        "children": [
+          "$$\\term{1}{a}+\\term{3}{b}\n+\\term{x}{c}+\\term{7}{d}+\\term{3}{e}$$\n\n- a\n- b"
+        ]
+      }
+    ],
+    "problems": ["2 annotation_term", "3 annotation_term", "3 annotation_term"]
+  },
+  {
+    "name": "an annotated equation that marks nothing",
+    "markdown": [":::annotate", "$$a+b$$", "", "1. a", ":::"],
+    "tree": [
+      {
+        "block": "annotate",
+        "flags": [],
+        "title": "",
+        "children": ["$$a+b$$\n\n1. a"]
+      }
+    ],
+    "problems": ["1 annotation_term"]
   }
 ]

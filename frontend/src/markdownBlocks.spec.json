@@ -7,9 +7,13 @@
     "columns": { "children": ["column"] },
     "column": { "parent": "columns" },
     "compare": { "children": ["panel"] },
-    "panel": { "parent": "compare" },
+    "panel": { "parent": "compare", "titled": true },
     "steps": { "children": ["step"] },
-    "step": { "parent": "steps" }
+    "step": { "parent": "steps" },
+    "tabs": { "children": ["tab"] },
+    "tab": { "parent": "tabs", "titled": true },
+    "tree": { "flags": ["parts"] },
+    "annotate": {}
   },
   "drawing": {
     "max_bytes": 65536,

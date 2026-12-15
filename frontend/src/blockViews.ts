@@ -8,7 +8,10 @@ import {
   PanelBlock,
   StepBlock,
   StepsBlock,
+  TabBlock,
+  TabsBlock,
 } from "./LayoutBlocks";
+import { AnnotateBlock, TreeBlock } from "./ExplainBlocks";
 import { DefinitionBlock, FigureBlock, RevealBlock } from "./RichBlocks";
 
 /** The component that draws each block the vocabulary names. */
@@ -23,4 +26,8 @@ export const BLOCK_VIEWS: Record<string, (props: BlockProps) => ReactNode> = {
   panel: PanelBlock,
   steps: StepsBlock,
   step: StepBlock,
+  tabs: TabsBlock,
+  tab: TabBlock,
+  tree: TreeBlock,
+  annotate: AnnotateBlock,
 };

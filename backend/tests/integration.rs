@@ -2819,3 +2819,54 @@ async fn block_structure_is_checked_at_publication_over_http_and_mcp() {
     .await;
     assert_eq!(saved["saved"][0]["status"], "updated", "{saved}");
 }
+
+#[tokio::test]
+async fn tabs_trees_and_annotated_equations_are_checked_at_publication() {
+    let (_container, state) = seeded_state().await;
+    let guide = mcp_result(&state, "guide", json!({"topic":"links_and_markdown"})).await;
+    for name in ["tabs", "tab", "tree", "annotate"] {
+        assert!(guide["blocks"]["use"][name].is_string(), "{name}");
+    }
+
+    // A tab with no label, a tree of parts with no concept and a term nobody explains.
+    let broken = ":::tabs Views\n:::tab\nOne.\n:::\n:::\n:::tree[parts] Parts\n- Only words\n:::\n:::annotate\n$$\\term{1}{a}+\\term{2}{b}$$\n\n1. a\n:::";
+    let (status, failed) = author_op(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:moe-bias","body":broken}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(failed["code"], "markdown_blocks");
+    let found: Vec<(u64, &str)> = failed["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["line"].as_u64().unwrap(), p["code"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (2, "missing_title"),
+            (6, "tree_without_concept"),
+            (10, "annotation_term")
+        ]
+    );
+    assert!(
+        failed["problems"][2]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Term 2 has no explanation")
+    );
+
+    let whole = ":::tabs Views\n:::tab Equation\n$$y=2x$$\n:::\n:::tab In words\nTwice.\n:::\n:::\n\n:::tree How it fits\n- Root\n  - [Experts](pathiel:dl:moe)\n:::\n\n:::tree[parts] Parts\n[Experts](pathiel:dl:moe)\n:::\n\n:::annotate Sum\n$$\\term{1}{a}+\\term{2}{b}$$\n\n1. $a$ is the first.\n2. $b$ is the second.\n:::";
+    let saved = mcp_result(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:moe-bias","body":whole}),
+    )
+    .await;
+    assert_eq!(saved["saved"][0]["status"], "updated", "{saved}");
+    let published = state.app.store.get_doc("dl:moe-bias").await.unwrap();
+    assert_eq!(published.1.body, whole);
+}

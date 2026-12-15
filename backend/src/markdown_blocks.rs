@@ -9,6 +9,7 @@
 
 use crate::{
     domain::fence_marker,
+    markdown_block_content::Content,
     markdown_drawings::{self, DrawingRule},
 };
 use serde::Deserialize;
@@ -29,6 +30,9 @@ pub struct Rule {
     /// When set, the block holds only these blocks and no text of its own.
     #[serde(default)]
     children: Vec<String>,
+    /// Whether the opener must carry a title.
+    #[serde(default)]
+    titled: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -150,15 +154,19 @@ struct Frame<'a> {
     buf: Vec<&'a str>,
     /// Text directly inside a block that holds only blocks is reported once.
     text_reported: bool,
+    /// The check of the block's own text, for the blocks that have one.
+    content: Option<Content>,
 }
 
 impl<'a> Frame<'a> {
     fn new(block: Option<Block>) -> Self {
+        let content = block.as_ref().and_then(|b| Content::of(&b.name, &b.flags));
         Self {
             block,
             children: Vec::new(),
             buf: Vec::new(),
             text_reported: false,
+            content,
         }
     }
 
@@ -284,6 +292,9 @@ impl<'a> Parser<'a> {
             let message = self.only_holds();
             self.problem(number, "unexpected_content", message);
         }
+        if let Some(content) = self.top().content.as_mut() {
+            content.line(number, line);
+        }
         self.top().buf.push(line);
     }
 
@@ -315,6 +326,13 @@ impl<'a> Parser<'a> {
         };
         self.check_flags(number, opener, rule);
         self.check_placement(number, opener.name, rule);
+        if rule.titled && opener.title.is_empty() {
+            self.problem(
+                number,
+                "missing_title",
+                format!("':::{0}' needs a title. Write ':::{0} Title'.", opener.name),
+            );
+        }
         self.top().flush();
         self.stack.push(Frame::new(Some(Block {
             name: opener.name.to_owned(),
@@ -383,6 +401,9 @@ impl<'a> Parser<'a> {
         };
         block.children = frame.children;
         self.check_filled(&block);
+        if let Some(content) = frame.content {
+            self.problems.extend(content.problems(block.line));
+        }
         self.top().children.push(Node::Block(block));
     }
 
@@ -498,7 +519,7 @@ mod tests {
     #[test]
     fn agrees_with_the_browser_on_every_shared_case() {
         let cases: Vec<Case> = serde_json::from_str(CASES).unwrap();
-        assert!(cases.len() >= 22);
+        assert!(cases.len() >= 29);
         for case in cases {
             let parsed = parse(&case.markdown.join("\n"));
             assert_eq!(outline(&parsed.nodes), case.tree, "tree of '{}'", case.name);

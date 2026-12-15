@@ -3235,6 +3235,232 @@ h2.editor-title:only-child,
   color: var(--text-3);
 }
 
+/* tabs: equivalent views, one at a time */
+.tabs {
+  margin: 1.4em 0;
+}
+.prose .tabs-title,
+.prose .block-tree-title,
+.prose .annotate-title {
+  margin: 0 0 0.5em;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.tabs-list {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--rule-strong);
+}
+.tabs-tab {
+  flex: none;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.tabs-tab:hover {
+  color: var(--text);
+}
+.tabs-tab[aria-selected="true"] {
+  border-bottom-color: var(--ink);
+  color: var(--ink-strong);
+}
+.tabs-panel {
+  padding: 14px 2px 0;
+}
+.tab > *:first-child {
+  margin-top: 0;
+}
+.tab > *:last-child {
+  margin-bottom: 0;
+}
+
+/* tree: a nested list drawn with its branches */
+.block-tree {
+  margin: 1.4em 0;
+}
+.block-tree-body {
+  padding: 12px 16px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  font-family: var(--sans);
+  font-size: 14.5px;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+.block-tree-body > *:last-child {
+  margin-bottom: 0;
+}
+.prose .block-tree-body ul,
+.prose .block-tree-body ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.prose .block-tree-body li {
+  position: relative;
+  margin: 0;
+  padding: 3px 0 3px 22px;
+}
+.prose .block-tree-body li > p {
+  margin: 0;
+}
+/* the trunk beside each branch, and the twig that reaches its label */
+.block-tree-body li::before,
+.block-tree-body li::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  border-color: var(--rule-strong);
+  border-style: solid;
+  border-width: 0;
+}
+.block-tree-body li::before {
+  top: 0;
+  bottom: 0;
+  border-left-width: 1px;
+}
+.block-tree-body li::after {
+  top: 0;
+  width: 11px;
+  height: 14px;
+  border-bottom-width: 1px;
+}
+.block-tree-body li:last-child::before {
+  bottom: auto;
+  height: 14px;
+}
+/* the roots have no trunk above them */
+.prose .block-tree-body > ul > li,
+.prose .block-tree-body > ol > li {
+  padding-left: 0;
+  font-weight: 600;
+}
+.prose .block-tree-body > ul > li li,
+.prose .block-tree-body > ol > li li {
+  font-weight: 400;
+}
+.block-tree-body > ul > li::before,
+.block-tree-body > ul > li::after,
+.block-tree-body > ol > li::before,
+.block-tree-body > ol > li::after {
+  display: none;
+}
+
+/* annotate: a formula whose marked terms are explained under it */
+.annotate {
+  --term-1: #2a4a7f;
+  --term-2: #ad3f28;
+  --term-3: #2c6a4c;
+  --term-4: #6a3d9a;
+  --term-5: #0b6b74;
+  --term-6: #a02c6d;
+  margin: 1.4em 0;
+  padding: 14px 18px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.annotate [data-term="1"],
+.annotate-body > :is(ol, ul) > li:nth-child(1) {
+  --term: var(--term-1);
+}
+.annotate [data-term="2"],
+.annotate-body > :is(ol, ul) > li:nth-child(2) {
+  --term: var(--term-2);
+}
+.annotate [data-term="3"],
+.annotate-body > :is(ol, ul) > li:nth-child(3) {
+  --term: var(--term-3);
+}
+.annotate [data-term="4"],
+.annotate-body > :is(ol, ul) > li:nth-child(4) {
+  --term: var(--term-4);
+}
+.annotate [data-term="5"],
+.annotate-body > :is(ol, ul) > li:nth-child(5) {
+  --term: var(--term-5);
+}
+.annotate [data-term="6"],
+.annotate-body > :is(ol, ul) > li:nth-child(6) {
+  --term: var(--term-6);
+}
+.annotate [data-term] {
+  color: var(--term, inherit);
+  border-radius: 3px;
+  transition: opacity 0.12s;
+}
+.prose .annotate-body > :is(ol, ul) {
+  margin: 0.6em 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: term;
+  font-size: 0.92em;
+}
+.prose .annotate-body > :is(ol, ul) > li {
+  position: relative;
+  margin: 0;
+  padding: 5px 8px 5px 36px;
+  border-radius: 6px;
+  counter-increment: term;
+  transition: opacity 0.12s;
+}
+.annotate-body > :is(ol, ul) > li::before {
+  content: counter(term);
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--term, var(--text-3));
+  color: #fff;
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+.annotate-body > :is(ol, ul) > li > p {
+  margin: 0;
+}
+.annotate-body > :is(ol, ul) > li:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.annotate-body > *:last-child {
+  margin-bottom: 0;
+}
+/* pointing at a term or its explanation picks out both and quietens the rest */
+.annotate[data-active] [data-term],
+.annotate[data-active] .annotate-body > :is(ol, ul) > li {
+  opacity: 0.38;
+}
+.annotate[data-active="1"] [data-term="1"],
+.annotate[data-active="1"] .annotate-body > :is(ol, ul) > li:nth-child(1),
+.annotate[data-active="2"] [data-term="2"],
+.annotate[data-active="2"] .annotate-body > :is(ol, ul) > li:nth-child(2),
+.annotate[data-active="3"] [data-term="3"],
+.annotate[data-active="3"] .annotate-body > :is(ol, ul) > li:nth-child(3),
+.annotate[data-active="4"] [data-term="4"],
+.annotate[data-active="4"] .annotate-body > :is(ol, ul) > li:nth-child(4),
+.annotate[data-active="5"] [data-term="5"],
+.annotate[data-active="5"] .annotate-body > :is(ol, ul) > li:nth-child(5),
+.annotate[data-active="6"] [data-term="6"],
+.annotate[data-active="6"] .annotate-body > :is(ol, ul) > li:nth-child(6) {
+  opacity: 1;
+  background: color-mix(in srgb, var(--term) 13%, transparent);
+}
+
 /* a concept or term that explains itself where it is mentioned */
 .prose a.preview-term {
   text-decoration-style: dotted;

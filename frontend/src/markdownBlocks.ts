@@ -1,7 +1,12 @@
 import SPEC from "./markdownBlocks.spec.json";
 
 /** What a block name allows. Publication enforces these rules; the browser only reads names. */
-export type BlockRule = { flags?: string[]; parent?: string; children?: string[] };
+export type BlockRule = {
+  flags?: string[];
+  parent?: string;
+  children?: string[];
+  titled?: boolean;
+};
 
 export const BLOCK_RULES: Record<string, BlockRule> = SPEC.blocks;
 

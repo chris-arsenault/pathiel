@@ -170,8 +170,11 @@ A block gives part of a document its own presentation. `:::name[flags] Title` on
 | `columns` · `column` | Content side by side, stacked on a narrow screen. |
 | `compare` · `panel` | Titled alternatives of equal weight. |
 | `steps` · `step` | A sequence shown one step at a time, with a switch to show every step. |
+| `tabs` · `tab` | Equivalent views of one thing, one shown at a time. |
+| `tree` | A nested list drawn as a tree. `[parts]` reads the parts of each linked concept from the library. |
+| `annotate` | A formula whose terms, marked `\term{n}{…}`, are explained by item n of the list under it. |
 
-`columns`, `compare` and `steps` hold only their own parts, and each part sits directly inside its container. Reveals written one after another are drawn as one list of depths.
+`columns`, `compare`, `steps` and `tabs` hold only their own parts, and each part sits directly inside its container. A `tab` and a `panel` need a title. Reveals written one after another are drawn as one list of depths.
 
 Keep essential explanation in the main text and put supplementary depth in a block. Opening, stepping or switching a block records nothing about the learner. `guide(topic='links_and_markdown')` gives an example of each block.
 
@@ -183,7 +186,7 @@ A `$$…$$` formula on a line of its own is a display formula. Inside a sentence
 
 A `pathiel:` link to a concept or term opens a card with the item's kind, title and summary and a link to its page. Links to other kinds navigate. The card shows the linked item's own summary, so a lesson links a concept instead of restating it.
 
-A save fails with code `markdown_blocks` when a body has an unknown block name, an unclosed block, a `:::` that closes nothing, a block in the wrong place or a drawing the page cannot show whole. The `problems` list gives each line and its fix. The published revision stays as it was. [The validator](../backend/src/markdown_blocks.rs) and [the browser parser](../frontend/src/markdownBlocks.ts) share one [vocabulary](../frontend/src/markdownBlocks.spec.json).
+A save fails with code `markdown_blocks` when a body has an unknown block name, an unclosed block, a `:::` that closes nothing, a block in the wrong place, a missing title, a term with no explanation or a drawing the page cannot show whole. The `problems` list gives each line and its fix. The published revision stays as it was. [The validator](../backend/src/markdown_blocks.rs) and [the browser parser](../frontend/src/markdownBlocks.ts) share one [vocabulary](../frontend/src/markdownBlocks.spec.json).
 
 ````markdown
 :::definition Directional derivative

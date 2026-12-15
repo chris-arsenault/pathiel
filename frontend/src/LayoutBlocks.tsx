@@ -1,4 +1,4 @@
-import { useCallback, useState, type KeyboardEvent } from "react";
+import { useCallback, useId, useState, type KeyboardEvent, type MouseEvent } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -183,4 +183,85 @@ export function StepBlock({ block, children }: BlockProps) {
       {children}
     </div>
   );
+}
+
+/** Where each key takes the selection in a row of tabs. */
+const TAB_KEYS: Record<string, (at: number, count: number) => number> = {
+  ArrowRight: (at, count) => (at + 1) % count,
+  ArrowLeft: (at, count) => (at - 1 + count) % count,
+  Home: () => 0,
+  End: (_at, count) => count - 1,
+};
+
+/**
+ * Equivalent views of one thing, one shown at a time. Click a tab or move along the row with the
+ * arrow, Home and End keys.
+ */
+export function TabsBlock({ block, parts }: BlockProps) {
+  const { items, loose } = partsNamed(block, parts, "tab");
+  const [selected, setSelected] = useState(0);
+  const id = useId();
+  const count = items.length;
+  const at = Math.min(selected, count - 1);
+  const onClick = useCallback((e: MouseEvent<HTMLButtonElement>) => {
+    setSelected(Number(e.currentTarget.dataset.index));
+  }, []);
+  const onKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLButtonElement>) => {
+      const move = TAB_KEYS[e.key];
+      if (!move) {
+        return;
+      }
+      e.preventDefault();
+      const next = move(Number(e.currentTarget.dataset.index), count);
+      setSelected(next);
+      (e.currentTarget.parentElement?.children[next] as HTMLElement | undefined)?.focus();
+    },
+    [count]
+  );
+  if (count === 0) {
+    return <>{loose}</>;
+  }
+  return (
+    <div className="tabs">
+      {block.title && (
+        <p className="tabs-title">
+          <MarkdownInline>{block.title}</MarkdownInline>
+        </p>
+      )}
+      {loose}
+      <div className="tabs-list" role="tablist">
+        {items.map((item, i) => (
+          <button
+            key={`${id}-${i}`}
+            type="button"
+            role="tab"
+            id={`${id}-tab-${i}`}
+            className="tabs-tab"
+            aria-selected={i === at}
+            aria-controls={`${id}-panel`}
+            tabIndex={i === at ? 0 : -1}
+            data-index={i}
+            onClick={onClick}
+            onKeyDown={onKeyDown}
+          >
+            <MarkdownInline>{item.block.title || `View ${i + 1}`}</MarkdownInline>
+          </button>
+        ))}
+      </div>
+      <div
+        className="tabs-panel"
+        role="tabpanel"
+        id={`${id}-panel`}
+        aria-labelledby={`${id}-tab-${at}`}
+      >
+        {items[at].part}
+      </div>
+    </div>
+  );
+}
+
+/** One view inside tabs. Its title is the tab, so only its content is drawn here. */
+export function TabBlock({ children }: BlockProps) {
+  return <div className="tab">{children}</div>;
 }

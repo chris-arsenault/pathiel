@@ -28,8 +28,22 @@ const INLINE_REMARK_PLUGINS = [remarkGfm, remarkMath];
 const REMARK_PLUGINS = [...INLINE_REMARK_PLUGINS, remarkDisplayMath];
 // Fences the page draws itself reach their components as the text the author wrote.
 const HIGHLIGHT_OPTIONS = { plainText: ["svg", "mermaid", "widget", "check"] };
+/**
+ * `\term{n}{...}` marks part of a formula as term n of an annotated equation. It becomes a
+ * `data-term` attribute, the only HTML attribute a formula is trusted to set.
+ */
+const TERM_MACRO = { "\\term": "\\htmlData{term=#1}{#2}" };
+const KATEX_OPTIONS = {
+  trust: (context: { command: string; attributes?: Record<string, string> }) =>
+    context.command === "\\htmlData" &&
+    Object.keys(context.attributes ?? {}).every((name) => name === "data-term"),
+  strict: (code: string) => (code === "htmlExtension" ? "ignore" : "warn"),
+};
+/** Each piece of text gets its own macro table, so a formula's `\gdef` stays where it was written. */
+const katexWithTerms: typeof rehypeKatex = () => (tree, file) =>
+  rehypeKatex({ ...KATEX_OPTIONS, macros: { ...TERM_MACRO } })(tree, file);
 const REHYPE_PLUGINS: Options["rehypePlugins"] = [
-  rehypeKatex,
+  katexWithTerms,
   [rehypeHighlight, HIGHLIGHT_OPTIONS],
 ];
 

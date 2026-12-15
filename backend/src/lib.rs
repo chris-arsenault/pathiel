@@ -14,6 +14,7 @@ mod guide_blocks;
 pub mod instruction;
 pub mod lambda_api;
 pub mod learner;
+mod markdown_block_content;
 pub mod markdown_blocks;
 mod markdown_drawings;
 pub mod mcp;

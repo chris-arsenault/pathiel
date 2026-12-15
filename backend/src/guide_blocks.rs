@@ -38,7 +38,7 @@ const USES: &[(&str, &str)] = &[
     ),
     (
         "panel",
-        "':::panel Title' is one alternative inside ':::compare'. Name the alternative in the title.",
+        "':::panel Title' is one alternative inside ':::compare'. Name the alternative in the title, which is required.",
     ),
     (
         "steps",
@@ -47,6 +47,22 @@ const USES: &[(&str, &str)] = &[
     (
         "step",
         "':::step Title' is one step inside ':::steps'. Give each step one move and say in the title what it achieves.",
+    ),
+    (
+        "tabs",
+        "':::tabs Title' holds ':::tab' blocks and shows one at a time, for equivalent views of the same thing: an equation, a table, a plot, the same idea in words. The learner switches by click or arrow keys. Content a learner must read belongs in the main text, since only one tab shows. It holds only ':::tab' blocks.",
+    ),
+    (
+        "tab",
+        "':::tab Title' is one view inside ':::tabs'. The title is the tab's label and is required.",
+    ),
+    (
+        "tree",
+        "':::tree Title' draws a nested Markdown list as a tree. Items take text, math and links, and a link to a concept or term previews in place. With [parts], write only links to concepts: each becomes a root and its parts are read from the part_of links of the library, so the tree stays true as concepts are added.",
+    ),
+    (
+        "annotate",
+        "':::annotate Title' explains the terms of one formula. Mark each term with \\term{n}{...}, numbered from 1 to 6, and follow the formula with a list: item n explains term n. A term and its item share a colour, and pointing at either picks out both. Start each item with the symbol it explains, so the pairing does not rest on colour.",
     ),
 ];
 
@@ -116,6 +132,48 @@ Take $d=-\eta\,\nabla f(x)$.
 :::",
     ),
     (
+        "tabs",
+        r":::tabs One line, three views
+:::tab Equation
+$$y=2x+1$$
+:::
+:::tab Table
+| $x$ | $y$ |
+| --- | --- |
+| 0 | 1 |
+| 1 | 3 |
+:::
+:::tab In words
+Start at one and rise two for every step to the right.
+:::
+:::",
+    ),
+    (
+        "tree_written_out",
+        r":::tree Where the gradient comes from
+- Derivatives of a function of many variables
+  - Partial derivatives
+  - The gradient $\nabla f$
+    - Directional derivatives
+:::",
+    ),
+    (
+        "tree_of_a_concepts_parts",
+        r":::tree[parts] What the concept is made of
+[Matrix gradients and differentials](pathiel:<concept-id>)
+:::",
+    ),
+    (
+        "annotate",
+        r":::annotate Cross-entropy is entropy plus divergence
+$$\term{1}{H(P,Q)}=\term{2}{H(P)}+\term{3}{D_{\mathrm{KL}}(P\,\|\,Q)}$$
+
+1. $H(P,Q)$ is the cross-entropy: the cost of coding $P$ with a code built for $Q$.
+2. $H(P)$ is the entropy: the cost with the best code for $P$.
+3. $D_{\mathrm{KL}}$ is the divergence: the extra cost of the wrong code.
+:::",
+    ),
+    (
         "compare",
         r":::compare Batch and stochastic gradient descent
 :::panel Batch
@@ -142,9 +200,9 @@ pub(crate) fn blocks_guide() -> Value {
         "syntax": "':::name[flags] Title' on its own line opens a block. ':::' on its own line closes the innermost open block. Flags and the title are optional.",
         "nesting": "Blocks nest to any depth: open an inner block before closing the outer one. Three colons are enough at every depth. Prose, math, code, diagrams, checks and widgets work inside any block. Code fences hide block lines, so a ':::' inside a fence is code.",
         "use": object(USES),
-        "choosing": "Keep the explanation a lesson depends on in the main text. Use a block when it changes how the learner reads: a figure to show, a definition to state, an aside to add, columns or panels to set things next to each other, steps to pace, a reveal to offer depth. Opening, stepping or switching a block records nothing about the learner.",
+        "choosing": "Keep the explanation a lesson depends on in the main text. Use a block when it changes how the learner reads: a figure to show, a definition to state, an aside to add, columns or panels to set things next to each other, steps to pace, tabs to switch between views, a tree to show structure, an annotated equation to name the terms of a formula, a reveal to offer depth. Opening, stepping or switching a block records nothing about the learner.",
         "examples": object(EXAMPLES),
-        "errors": "A save whose body has an unknown block name, an unclosed block, a ':::' that closes nothing, a block in the wrong place or a drawing the page cannot show whole fails with code 'markdown_blocks' and a 'problems' list of {line, code, message}. Nothing is published. Fix the lines and save again."
+        "errors": "A save whose body has an unknown block name, an unclosed block, a ':::' that closes nothing, a block in the wrong place, a tab or panel with no title, a term with no explanation or a drawing the page cannot show whole fails with code 'markdown_blocks' and a 'problems' list of {line, code, message}. Nothing is published. Fix the lines and save again."
     })
 }
 
