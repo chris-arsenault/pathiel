@@ -60,4 +60,4 @@ For a typical tutoring session, start from an objective, inspect the learner's e
 
 - [Access and deployment](development.md#hosted-application) covers the hosted entry points.
 - [Independent review](assessments.md#blind-review) covers author feedback and disclosure.
-- [Interactive content](CONTENT.md#interactive-lessons) covers the widget compiler and browser runtime.
+- [Interactive content](CONTENT.md#interactive-lessons) covers lesson blocks, illustrations, the widget compiler and the browser runtime.

@@ -14,4 +14,6 @@
 ## Reading and authoring
 
 - Improve how authors attach and cite reusable media and how readers open the relevant passage or segment.
+- Bring the lesson authoring guidance and the published lessons up to the block vocabulary: figures, definitions, asides, concept previews and annotated equations where they carry the explanation.
+- Decide whether the library hosts raster images such as photographs and rendered plots. Lessons hold drawings in the body and reference other images by address.
 - Exercise path diagrams with branches that span multiple routes. Check whether learners can follow a detour and find their return point in both the diagram and the outline.

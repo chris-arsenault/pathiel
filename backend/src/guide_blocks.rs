@@ -26,7 +26,7 @@ const USES: &[(&str, &str)] = &[
     ),
     (
         "columns",
-        "':::columns' sets its ':::column' blocks side by side, such as a formal definition beside its geometric picture. Two columns suit the text column. They stack on a narrow screen, so write them in reading order. It holds only ':::column' blocks.",
+        "':::columns' sets its ':::column' blocks side by side, such as a formal definition beside its geometric picture. Two columns suit the text column, and each is about half its width, so keep a display formula in a column short: a wide one scrolls inside its column. They stack on a narrow screen, so write them in reading order. It holds only ':::column' blocks.",
     ),
     (
         "column",
@@ -234,17 +234,35 @@ mod tests {
         }
     }
 
+    /// Whether a body opens a block of this name.
+    fn opens(body: &str, name: &str) -> bool {
+        let opener = format!(":::{name}");
+        body.lines().any(|line| {
+            line.strip_prefix(&opener)
+                .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_lowercase()))
+        })
+    }
+
     #[test]
     fn every_block_appears_in_an_example() {
         for name in block_names() {
-            let opener = format!(":::{name}");
-            let shown = EXAMPLES.iter().any(|(_, body)| {
-                body.lines().any(|line| {
-                    line.strip_prefix(&opener)
-                        .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_lowercase()))
-                })
-            });
-            assert!(shown, "no example uses {opener}");
+            let shown = EXAMPLES.iter().any(|(_, body)| opens(body, name));
+            assert!(shown, "no example uses :::{name}");
+        }
+    }
+
+    #[test]
+    fn the_content_contract_example_uses_every_block_and_passes_publication() {
+        let contract = include_str!("../../docs/CONTENT.md");
+        let example = contract
+            .split("````markdown\n")
+            .nth(1)
+            .and_then(|rest| rest.split("\n````").next())
+            .expect("docs/CONTENT.md holds a ````markdown example");
+        let parsed = parse(example);
+        assert!(parsed.problems.is_empty(), "{:?}", parsed.problems);
+        for name in block_names() {
+            assert!(opens(example, name), "the example has no :::{name}");
         }
     }
 

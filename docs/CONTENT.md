@@ -176,7 +176,7 @@ A block gives part of a document its own presentation. `:::name[flags] Title` on
 
 `columns`, `compare`, `steps` and `tabs` hold only their own parts, and each part sits directly inside its container. A `tab` and a `panel` need a title. Reveals written one after another are drawn as one list of depths.
 
-Keep essential explanation in the main text and put supplementary depth in a block. Opening, stepping or switching a block records nothing about the learner. `guide(topic='links_and_markdown')` gives an example of each block.
+Keep essential explanation in the main text and put supplementary depth in a block. Opening, stepping or switching a block records nothing about the learner. `guide(topic='links_and_markdown')` gives an example of each block, and the example below uses every one. [ADR 0005](adr/0005-markdown-blocks.md) records the grammar and the choice to keep illustrations in the document.
 
 ### Illustrations, formulas and concept links
 
@@ -212,6 +212,64 @@ $$a^2-b^2=(a-b)(a+b)$$
 :::
 
 Then substitute.
+:::
+
+:::aside[intuition] Why the dot product
+The gradient points uphill, so its dot product with $v$ measures how much of $v$ points uphill.
+:::
+
+:::columns
+:::column Formal
+$D_v f(x)=\nabla f(x)^\top v$
+:::
+:::column Geometric
+The slope of the surface along the direction $v$.
+:::
+:::
+
+:::compare Two step sizes
+:::panel Small
+Slow, steady progress.
+:::
+:::panel Large
+Fast, and it can overshoot.
+:::
+:::
+
+:::steps Follow a change through the computation
+:::step Perturb the input
+Nudge $x$ by $dx$.
+:::
+:::step Read the output
+The output moves by $\nabla f(x)^\top dx$.
+:::
+:::
+
+:::tabs One line, two views
+:::tab Equation
+$$y=2x+1$$
+:::
+:::tab In words
+Start at one and rise two for every step to the right.
+:::
+:::
+
+:::tree Where the gradient comes from
+- Derivatives of a function of many variables
+  - Partial derivatives
+  - The gradient $\nabla f$
+:::
+
+:::tree[parts] What the concept is made of
+[Concept A](pathiel:example:concept-a)
+:::
+
+:::annotate Cross-entropy is entropy plus divergence
+$$\term{1}{H(P,Q)}=\term{2}{H(P)}+\term{3}{D_{\mathrm{KL}}(P\,\|\,Q)}$$
+
+1. $H(P,Q)$ is the cost of coding $P$ with a code built for $Q$.
+2. $H(P)$ is the cost with the best code for $P$.
+3. $D_{\mathrm{KL}}$ is the extra cost of the wrong code.
 :::
 
 ```check
