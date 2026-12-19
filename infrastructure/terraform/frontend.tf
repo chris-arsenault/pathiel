@@ -40,7 +40,7 @@ module "frontend" {
     apiBaseUrl      = "https://${local.api_hostname}"
     authIssuer      = module.ctx.cognito_issuer
     authDomain      = module.ctx.cognito_domain
-    cognitoClientId = module.cognito_app.client_id
+    cognitoClientId = local.web_client_id
   }
 
   og_config = {

@@ -54,7 +54,7 @@ module "api" {
           paths         = ["/api/*"]
           authenticated = true
           jwt_claims = [
-            { name = "client_id", values = [module.cognito_app.client_id] },
+            { name = "client_id", values = [local.web_client_id] },
             { name = "ahara_apps", format = "string-array", values = ["pathiel"] },
             { name = "token_use", values = ["access"] },
           ]
