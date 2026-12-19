@@ -39,6 +39,7 @@ const TYPES: &[(&str, &str)] = &[
     ("text/csv", "csv"),
     ("text/plain", "txt"),
     ("application/json", "json"),
+    ("application/vnd.arconis", "arconis"),
     ("application/x-ipynb+json", "ipynb"),
     ("application/zip", "zip"),
 ];
@@ -51,7 +52,7 @@ pub fn content_types() -> Vec<&'static str> {
 /// What authors are told about uploading, from the same limits the operation enforces.
 pub(crate) fn guide() -> Value {
     json!({
-        "when": "Images and other larger files live in file storage, and documents link to them. Upload photographs, rendered plots, screenshots, PDFs, audio, video and data files. Keep a small diagram in the document as a fenced svg drawing.",
+        "when": "Images and other larger files live in file storage, and documents link to them. Upload photographs, rendered plots, screenshots, PDFs, audio, video, data files and larger or picture-bearing .arconis diagrams. Keep a small diagram in the document as a fenced svg drawing or a fenced arconis block.",
         "steps": [
             "1. Call create_upload with filename, content_type and bytes (the file's exact size).",
             "2. PUT the file's bytes to upload.url with the header in upload.headers, within 15 minutes. A body of another size or type is refused with 403.",
@@ -172,6 +173,10 @@ impl Upload {
     fn is_image(&self) -> bool {
         self.content_type.starts_with("image/")
     }
+
+    fn is_arconis(&self) -> bool {
+        self.content_type == "application/vnd.arconis"
+    }
 }
 
 impl Media {
@@ -228,6 +233,8 @@ impl Media {
         let url = format!("{}/{key}", self.base_url);
         let markdown = if upload.is_image() {
             format!("![Describe the image]({url})")
+        } else if upload.is_arconis() {
+            format!("```arconis\n{{\"url\":\"{url}\"}}\n```")
         } else {
             format!("[{}]({url})", upload.name)
         };
@@ -539,6 +546,19 @@ mod tests {
         assert_eq!(
             other["markdown"],
             "[notes.pdf](https://media.example.test/id/notes.pdf)"
+        );
+
+        let diagram = media()
+            .create_upload(
+                &json!({"filename":"Biquad Flow.arconis","content_type":"","bytes":1024}),
+                "id",
+                at_noon(),
+            )
+            .unwrap();
+        assert_eq!(diagram["content_type"], "application/vnd.arconis");
+        assert_eq!(
+            diagram["markdown"],
+            "```arconis\n{\"url\":\"https://media.example.test/id/biquad-flow.arconis\"}\n```"
         );
     }
 }

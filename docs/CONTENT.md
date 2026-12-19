@@ -173,7 +173,7 @@ Keep a source's URL, authors and publication details on the reusable resource. P
 
 Lessons, concepts, terms, articles and worked examples use Markdown. Link to another entry with `[Concept A](pathiel:example:concept-a)`. Recognized internal links, structured references and embeds participate in validation, backlinks and withdrawal checks.
 
-Use tables, images, fenced code, KaTeX math and Mermaid diagrams for explanations. A fenced `check` opens an assessment. Lessons can also attach assessments directly. See `guide(topic='links_and_markdown')`.
+Use tables, images, fenced code, KaTeX math, Mermaid diagrams and Arconis diagrams for explanations. A fenced `check` opens an assessment. Lessons can also attach assessments directly. See `guide(topic='links_and_markdown')`.
 
 ### Blocks
 
@@ -198,7 +198,7 @@ Keep essential explanation in the main text and put supplementary depth in a blo
 
 ### Illustrations, formulas and concept links
 
-An image is `![description](address)`. [Upload it](#upload-a-file) and use the address `create_upload` returns, or give the https address of an image already on the web. A fenced `svg` block holds one small `<svg>` drawing as part of the text. One `viewBox` unit is one pixel at full size, and the drawing shrinks to fit a narrow screen. A reader enlarges a drawing, a diagram or an image with a paragraph to itself by selecting it, and a drawing or diagram opens at full size on a phone. A drawing is made of shapes, paths, text, images, gradients, markers, patterns, clipping, masks and filters. The page drops `<style>`, `<script>`, `<foreignObject>`, `<use>`, `<a>` and animation, and publication reports each by line.
+An image is `![description](address)`. [Upload it](#upload-a-file) and use the address `create_upload` returns, or give the https address of an image already on the web. A fenced `svg` block holds one small `<svg>` drawing as part of the text. One `viewBox` unit is one pixel at full size, and the drawing shrinks to fit a narrow screen. A reader enlarges a drawing, a diagram or an image with a paragraph to itself by selecting it, and a drawing or diagram opens at full size on a phone. A drawing is made of shapes, paths, text, images, gradients, markers, patterns, clipping, masks and filters. The page drops `<style>`, `<script>`, `<foreignObject>`, `<use>`, `<a>` and animation, and publication reports each by line. A fenced `arconis` block renders a readonly pan-and-zoom Arconis canvas from inline canvas-language statements (up to 64 KiB, text only) or JSON `{"url":"https://...","height":360,"focus":"item_id","caption":"..."}` pointing to an uploaded `.arconis` file.
 
 A `$$…$$` formula on a line of its own is a display formula. Inside a sentence it stays in the line.
 

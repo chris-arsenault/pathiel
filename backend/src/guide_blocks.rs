@@ -14,7 +14,7 @@ const USES: &[(&str, &str)] = &[
     ),
     (
         "figure",
-        "':::figure Caption' numbers and captions one visual: an image, a fenced svg drawing, a mermaid diagram or a widget. The caption takes inline Markdown and math. Add [narrow] for a small visual that should not fill the column.",
+        "':::figure Caption' numbers and captions one visual: an image, a fenced svg drawing, a mermaid diagram, an arconis diagram or a widget. The caption takes inline Markdown and math. Add [narrow] for a small visual that should not fill the column.",
     ),
     (
         "definition",
@@ -202,7 +202,7 @@ pub(crate) fn blocks_guide() -> Value {
         "use": object(USES),
         "choosing": "Keep the explanation a lesson depends on in the main text. Use a block when it changes how the learner reads: a figure to show, a definition to state, an aside to add, columns or panels to set things next to each other, steps to pace, tabs to switch between views, a tree to show structure, an annotated equation to name the terms of a formula, a reveal to offer depth. Opening, stepping or switching a block records nothing about the learner.",
         "examples": object(EXAMPLES),
-        "errors": "A save whose body has an unknown block name, an unclosed block, a ':::' that closes nothing, a block in the wrong place, a tab or panel with no title, a term with no explanation or a drawing the page cannot show whole fails with code 'markdown_blocks' and a 'problems' list of {line, code, message}. Nothing is published. Fix the lines and save again."
+        "errors": "A save whose body has an unknown block name, an unclosed block, a ':::' that closes nothing, a block in the wrong place, a tab or panel with no title, a term with no explanation, an invalid arconis block or a drawing the page cannot show whole fails with code 'markdown_blocks' and a 'problems' list of {line, code, message}. Nothing is published. Fix the lines and save again."
     })
 }
 
@@ -214,6 +214,19 @@ pub(crate) fn drawings_guide() -> Value {
         "not_allowed": "<style>, <script>, <foreignObject>, <use>, <a> and animation. The page drops them, so a save that contains one fails with a 'drawing_element' problem naming the line.",
         "size": format!("A drawing can be at most {} bytes. Upload a larger one as image/svg+xml with create_upload and show it with ![description](address).", drawing_max_bytes()),
         "example": "See blocks.examples.figure_with_drawing."
+    })
+}
+
+/// How an author embeds a readonly Arconis diagram.
+pub(crate) fn arconis_guide() -> Value {
+    json!({
+        "syntax": "A fenced ```arconis block renders an Arconis canvas diagram in a readonly pan-and-zoom viewport. Write either inline Arconis canvas-language statements (with or without an 'arconis 1' header) or a JSON object {\"url\":\"https://...\",\"height\":360,\"focus\":\"frame_id\",\"caption\":\"...\",\"grid\":false}.",
+        "interaction": "Readers can drag to pan, pinch or Ctrl/Command+scroll to zoom, and use the corner +, - and Fit buttons. Plain vertical scrolling moves down the lesson normally; selection, editing and menus are disabled.",
+        "size_and_uploads": format!(
+            "An inline arconis block is text-only and can be at most {} bytes, with no embedded base64 'data <hash> image/...' picture lines. Upload larger or picture-bearing .arconis files via create_upload (content_type 'application/vnd.arconis' or filename ending in '.arconis'); create_upload returns ready-to-paste ```arconis Markdown.",
+            drawing_max_bytes()
+        ),
+        "example": ":::figure First-order FIR delay tap\n```arconis\nstyle block fill #f8fafc line #475569\nnode x \"$x[n]$\" block\nnode z \"$z^{-1}$\" block right of x gap 60\nnode y \"$y[n]$\" block right of z gap 60\nx -> z -> y\n```\n:::"
     })
 }
 
@@ -273,5 +286,12 @@ mod tests {
             assert!(parsed.problems.is_empty(), "{name}: {:?}", parsed.problems);
             assert!(!parsed.nodes.is_empty(), "{name}");
         }
+        let arconis_example = arconis_guide()["example"].as_str().unwrap().to_owned();
+        let parsed_arconis = parse(&arconis_example);
+        assert!(
+            parsed_arconis.problems.is_empty(),
+            "arconis guide example: {:?}",
+            parsed_arconis.problems
+        );
     }
 }

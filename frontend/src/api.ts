@@ -72,6 +72,14 @@ export const contentApi = {
     }),
 };
 
+export async function fetchMediaBytes(url: string, signal?: AbortSignal): Promise<Uint8Array> {
+  const response = await fetch(url, { method: "GET", signal });
+  if (!response.ok) {
+    throw new Error(`Could not load diagram file (${response.status}).`);
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 export const itemHref = (id: string) => `/knowledge/${encodeURIComponent(id)}`;
 export const pathHref = (id: string) => `/paths/${encodeURIComponent(id)}`;
 export const attemptHref = (id: string) => `/assessments/attempt/${encodeURIComponent(id)}`;

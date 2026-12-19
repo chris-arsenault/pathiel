@@ -9,6 +9,7 @@
 
 use crate::{
     domain::fence_marker,
+    markdown_arconis,
     markdown_block_content::Content,
     markdown_drawings::{self, DrawingRule},
 };
@@ -179,14 +180,35 @@ impl<'a> Frame<'a> {
     }
 }
 
+enum CheckedFence<'a> {
+    Drawing(Vec<&'a str>),
+    Arconis(Vec<&'a str>),
+}
+
+impl<'a> CheckedFence<'a> {
+    fn from_info(info: &str) -> Option<Self> {
+        match info.split_whitespace().next() {
+            Some("svg") => Some(Self::Drawing(Vec::new())),
+            Some("arconis") => Some(Self::Arconis(Vec::new())),
+            _ => None,
+        }
+    }
+
+    fn push(&mut self, line: &'a str) {
+        match self {
+            Self::Drawing(lines) | Self::Arconis(lines) => lines.push(line),
+        }
+    }
+}
+
 /// An open code fence.
 struct Fence<'a> {
     ch: char,
     count: usize,
     /// The line it opened on.
     line: usize,
-    /// The lines inside it, kept when the fence holds a drawing.
-    drawing: Option<Vec<&'a str>>,
+    /// The lines inside it, kept when publication checks the fence's content.
+    checked: Option<CheckedFence<'a>>,
 }
 
 struct Parser<'a> {
@@ -233,12 +255,11 @@ impl<'a> Parser<'a> {
             return;
         }
         if let Some((ch, count, info)) = fence_marker(line) {
-            let holds_drawing = info.split_whitespace().next() == Some("svg");
             self.fence = Some(Fence {
                 ch,
                 count,
                 line: number,
-                drawing: holds_drawing.then(Vec::new),
+                checked: CheckedFence::from_info(info),
             });
             self.text(number, line);
             return;
@@ -269,8 +290,8 @@ impl<'a> Parser<'a> {
         };
         if closes_fence(line, fence.ch, fence.count) {
             self.end_fence();
-        } else if let Some(lines) = fence.drawing.as_mut() {
-            lines.push(line);
+        } else if let Some(checked) = fence.checked.as_mut() {
+            checked.push(line);
         }
     }
 
@@ -278,9 +299,17 @@ impl<'a> Parser<'a> {
         let Some(fence) = self.fence.take() else {
             return;
         };
-        if let Some(lines) = fence.drawing {
-            let found = markdown_drawings::check(&self.rules.drawing, fence.line, &lines);
-            self.problems.extend(found);
+        match fence.checked {
+            Some(CheckedFence::Drawing(lines)) => {
+                let found = markdown_drawings::check(&self.rules.drawing, fence.line, &lines);
+                self.problems.extend(found);
+            }
+            Some(CheckedFence::Arconis(lines)) => {
+                let found =
+                    markdown_arconis::check(self.rules.drawing.max_bytes(), fence.line, &lines);
+                self.problems.extend(found);
+            }
+            None => {}
         }
     }
 
@@ -631,5 +660,47 @@ mod tests {
         assert!(text[1].contains("':::reveal' is never closed"));
         assert!(text[1].contains("code fence opened on line 5"));
         assert!(block_names().contains(&"reveal"));
+    }
+
+    #[test]
+    fn checks_arconis_fences_for_size_json_schema_and_inline_pictures() {
+        assert!(
+            codes("```arconis\nnode x \"$x[n]$\"\nnode y \"$y[n]$\" right of x\nx -> y\n```")
+                .is_empty()
+        );
+        assert!(
+            codes(
+                "```arconis\n{\"url\":\"https://media.example.test/id/flow.arconis\",\"height\":400,\"focus\":\"main\",\"caption\":\"Flow\",\"grid\":true}\n```"
+            )
+            .is_empty()
+        );
+        assert_eq!(codes("```arconis\n   \n```"), ["1 arconis_empty"]);
+        assert_eq!(
+            codes("```arconis\n<svg viewBox=\"0 0 10 10\"></svg>\n```"),
+            ["1 arconis_malformed"]
+        );
+        assert_eq!(codes("```arconis\n{bad json}\n```"), ["1 arconis_json"]);
+        assert_eq!(
+            codes("```arconis\n{\"url\":\"ftp://bad.example/x.arconis\",\"unknown\":1}\n```"),
+            ["1 arconis_unknown_field", "1 arconis_url"]
+        );
+        assert_eq!(
+            codes(
+                "```arconis\n{\"url\":\"https://media.example.test/a.arconis\",\"height\":80}\n```"
+            ),
+            ["1 arconis_height"]
+        );
+        let hash = "a".repeat(64);
+        let with_pic = format!(
+            "```arconis\narconis 1\npicture p \"Pic\" hash {hash} format image/png\ndata {hash} image/png \"iVBORw==\"\n```"
+        );
+        let pic_codes: Vec<String> = parse(&with_pic)
+            .problems
+            .iter()
+            .map(|p| format!("{} {}", p.line, p.code))
+            .collect();
+        assert_eq!(pic_codes, ["4 arconis_inline_picture"]);
+        let huge = format!("```arconis\n{}\n```", "node a \"box\"\n".repeat(20));
+        assert_eq!(codes(&huge), ["1 arconis_too_large"]);
     }
 }

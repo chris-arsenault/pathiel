@@ -3242,3 +3242,63 @@ async fn a_lesson_carries_an_instructional_design_that_only_authors_read() {
         ["items"];
     assert_eq!(intention["required"].as_array().unwrap().len(), 8);
 }
+
+#[tokio::test]
+async fn arconis_diagrams_and_uploads_enforce_publication_and_guide_parity() {
+    let (_container, app) = setup_app().await;
+    let state = LambdaState {
+        app,
+        api_base_url: "https://api.pathiel.ahara.io".into(),
+        allowed_origin: "https://pathiel.ahara.io".into(),
+    };
+
+    let guide = mcp_result(&state, "guide", json!({"topic":"links_and_markdown"})).await;
+    assert!(
+        guide["arconis"]["syntax"]
+            .as_str()
+            .unwrap()
+            .contains("```arconis")
+    );
+    assert!(
+        guide["uploads"]["content_types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "application/vnd.arconis")
+    );
+
+    let hash = "b".repeat(64);
+    let inline_pic_body = format!(
+        "```arconis\narconis 1\npicture p \"FFT\" hash {hash} format image/png\ndata {hash} image/png \"iVBORw==\"\n```"
+    );
+    let (bad_status, bad_resp) = author_op(
+        &state,
+        "save_knowledge",
+        json!({
+            "id": "dsp:biquad-concept",
+            "kind": "concept",
+            "title": "Biquad Topology",
+            "summary": "Direct Form I and II signal flow.",
+            "body": inline_pic_body,
+        }),
+    )
+    .await;
+    assert_eq!(bad_status, StatusCode::BAD_REQUEST, "{bad_resp}");
+    assert_eq!(bad_resp["code"], "markdown_blocks");
+    assert_eq!(bad_resp["problems"][0]["code"], "arconis_inline_picture");
+
+    let valid_body = ":::figure Direct Form delay\n```arconis\nnode x \"$x[n]$\"\nnode z \"$z^{-1}$\" right of x\nx -> z\n```\n:::\n\n```arconis\n{\"url\":\"https://media.pathiel.ahara.io/0123/full-biquad.arconis\",\"height\":420,\"caption\":\"Full biquad\"}\n```";
+    let (ok_status, ok_resp) = author_op(
+        &state,
+        "save_knowledge",
+        json!({
+            "id": "dsp:biquad-concept",
+            "kind": "concept",
+            "title": "Biquad Topology",
+            "summary": "Direct Form I and II signal flow.",
+            "body": valid_body,
+        }),
+    )
+    .await;
+    assert_eq!(ok_status, StatusCode::OK, "{ok_resp}");
+}

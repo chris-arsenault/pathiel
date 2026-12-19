@@ -130,6 +130,23 @@ resource "aws_cloudfront_response_headers_policy" "media" {
   name    = "${local.prefix}-media-${each.key}"
   comment = "Uploaded files are data: never sniffed, and never a page that runs script."
 
+  cors_config {
+    access_control_allow_credentials = false
+    origin_override                  = true
+
+    access_control_allow_headers {
+      items = ["*"]
+    }
+
+    access_control_allow_methods {
+      items = ["GET", "HEAD"]
+    }
+
+    access_control_allow_origins {
+      items = ["https://${local.frontend_hostname}"]
+    }
+  }
+
   security_headers_config {
     content_type_options {
       override = true

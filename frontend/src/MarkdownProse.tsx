@@ -16,6 +16,7 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeHighlight from "rehype-highlight";
 import { itemHref } from "./api";
+import { ArconisEmbed } from "./ArconisEmbed";
 import { ConceptPreview } from "./ConceptPreview";
 import { remarkDisplayMath } from "./displayMath";
 import { Enlargeable } from "./Enlarge";
@@ -37,7 +38,7 @@ const MERMAID_THEME = {
 const INLINE_REMARK_PLUGINS = [remarkGfm, remarkMath];
 const REMARK_PLUGINS = [...INLINE_REMARK_PLUGINS, remarkDisplayMath];
 // Fences the page draws itself reach their components as the text the author wrote.
-const HIGHLIGHT_OPTIONS = { plainText: ["svg", "mermaid", "widget", "check"] };
+const HIGHLIGHT_OPTIONS = { plainText: ["svg", "mermaid", "widget", "check", "arconis"] };
 /**
  * `\term{n}{...}` marks part of a formula as term n of an annotated equation. It becomes a
  * `data-term` attribute, the only HTML attribute a formula is trusted to set.
@@ -215,6 +216,14 @@ function ItemLink({ id, children }: { id: string; children: ReactNode }) {
   return <Link to={itemHref(id)}>{children}</Link>;
 }
 
+const FENCE_VIEWS: Record<string, (code: string) => ReactNode> = {
+  mermaid: (code) => <MermaidDiagram code={code} />,
+  arconis: (code) => <ArconisEmbed raw={code} />,
+  widget: (code) => <EmbeddedWidget raw={code} />,
+  check: (code) => <EmbeddedCheck raw={code} />,
+  svg: (code) => <Drawing code={code} />,
+};
+
 const MARKDOWN_COMPONENTS: Components = {
   a: ({ href, children }) => {
     if (href?.startsWith("pathiel:")) {
@@ -228,17 +237,9 @@ const MARKDOWN_COMPONENTS: Components = {
   },
   pre: ({ children, node: _node, ...props }) => {
     const fence = extractFenceCode(children);
-    if (fence?.lang === "mermaid") {
-      return <MermaidDiagram code={fence.code} />;
-    }
-    if (fence?.lang === "widget") {
-      return <EmbeddedWidget raw={fence.code} />;
-    }
-    if (fence?.lang === "check") {
-      return <EmbeddedCheck raw={fence.code} />;
-    }
-    if (fence?.lang === "svg") {
-      return <Drawing code={fence.code} />;
+    const renderFence = fence ? FENCE_VIEWS[fence.lang] : undefined;
+    if (fence && renderFence) {
+      return renderFence(fence.code);
     }
     return <pre {...props}>{children}</pre>;
   },

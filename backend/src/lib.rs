@@ -15,6 +15,7 @@ pub mod instruction;
 pub mod instructional_design;
 pub mod lambda_api;
 pub mod learner;
+mod markdown_arconis;
 mod markdown_block_content;
 pub mod markdown_blocks;
 mod markdown_drawings;

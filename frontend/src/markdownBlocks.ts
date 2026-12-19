@@ -36,6 +36,15 @@ export type CheckEmbedConfig = {
   title?: string;
 };
 
+export type ArconisEmbedConfig = {
+  source?: string;
+  url?: string;
+  height?: number;
+  focus?: string;
+  caption?: string;
+  grid?: boolean;
+};
+
 const VALID_ID_RE = /^[a-z0-9._:/-]{1,200}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -281,4 +290,87 @@ export function parseCheckEmbed(raw: string): CheckEmbedConfig | { error: string
     id: parsed.id,
     title: typeof parsed.title === "string" ? parsed.title : undefined,
   };
+}
+
+const ARCONIS_KEYS = new Set(["url", "source", "height", "focus", "caption", "grid"]);
+
+function optionalArconisHeight(value: unknown): number | "invalid" | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === "number" && Number.isFinite(value) && value >= 160 && value <= 1600) {
+    return Math.round(value);
+  }
+  return "invalid";
+}
+
+function isAllowedArconisUrl(url: string): boolean {
+  return (
+    url.startsWith("https://") ||
+    url.startsWith("http://127.0.0.1") ||
+    url.startsWith("http://localhost")
+  );
+}
+
+function validateArconisTarget(parsed: Record<string, unknown>): string | null {
+  const hasUrl = parsed.url !== undefined && parsed.url !== null;
+  const hasSource = parsed.source !== undefined && parsed.source !== null;
+  if (hasUrl === hasSource) {
+    return "Arconis embed JSON must specify either 'url' or 'source', not both.";
+  }
+  if (hasUrl && (typeof parsed.url !== "string" || !isAllowedArconisUrl(parsed.url.trim()))) {
+    return "Arconis embed 'url' must be an https:// media address.";
+  }
+  if (hasSource && (typeof parsed.source !== "string" || !parsed.source.trim())) {
+    return "Arconis embed 'source' must be a non-empty string.";
+  }
+  return null;
+}
+
+function optionalString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function parseArconisJsonFields(
+  parsed: Record<string, unknown>
+): ArconisEmbedConfig | { error: string } {
+  const unknownKey = Object.keys(parsed).find((key) => !ARCONIS_KEYS.has(key));
+  if (unknownKey) {
+    return { error: `Unknown field '${unknownKey}' in arconis embed block.` };
+  }
+  const targetError = validateArconisTarget(parsed);
+  if (targetError) {
+    return { error: targetError };
+  }
+  const height = optionalArconisHeight(parsed.height);
+  if (height === "invalid") {
+    return { error: "Arconis embed 'height' must be between 160 and 1600." };
+  }
+  return {
+    url: optionalString(parsed.url)?.trim(),
+    source: optionalString(parsed.source),
+    height,
+    focus: optionalString(parsed.focus),
+    caption: optionalString(parsed.caption),
+    grid: typeof parsed.grid === "boolean" ? parsed.grid : undefined,
+  };
+}
+
+export function parseArconisEmbed(raw: string): ArconisEmbedConfig | { error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { error: "Empty arconis diagram block." };
+  }
+  if (!trimmed.startsWith("{")) {
+    return { source: raw };
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!isRecord(parsed)) {
+      return { error: "Arconis embed JSON must be an object." };
+    }
+    return parseArconisJsonFields(parsed);
+  } catch {
+    return { error: "Invalid JSON in arconis diagram block." };
+  }
 }
