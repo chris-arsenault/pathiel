@@ -28,6 +28,7 @@ import { PathPage } from "./Curriculum";
 import { PathsPage } from "./PathIndex";
 import { KnowledgePage } from "./Knowledge";
 import { ContentPage } from "./ContentPage";
+import { EmbedLessonPage } from "./EmbedLessonPage";
 import { AssessmentsPage } from "./Assessments";
 import { AttemptPage } from "./AssessmentAttempt";
 import { OverviewPage } from "./Overview";
@@ -320,7 +321,10 @@ function Shell() {
   const { auth, signIn, signOut } = useAuth();
   return (
     <SessionProvider auth={auth} signIn={signIn} signOut={signOut}>
-      <WorkspaceShell />
+      <Routes>
+        <Route path="/embed/lesson/:id" element={<EmbedLessonPage />} />
+        <Route path="*" element={<WorkspaceShell />} />
+      </Routes>
     </SessionProvider>
   );
 }

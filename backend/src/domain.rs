@@ -279,6 +279,9 @@ pub enum Content {
         authoring_emphasis: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         assessments: Vec<String>,
+        /// The name the path is listed under, shared by the paths of one department.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        department: String,
     },
     Topic {
         #[serde(default)]

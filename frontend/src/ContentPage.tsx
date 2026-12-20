@@ -1,23 +1,25 @@
 import { ConceptHub, ConceptSummary } from "./ConceptHub";
 import { useInstruction, type Instruction } from "./instruction";
 import { InstructionRoute } from "./InstructionRoute";
-import { useCallback, useEffect } from "react";
+import { useMemo } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, ExternalLink } from "lucide-react";
 import { attemptHref, itemHref, operation, pathHref } from "./api";
 import { useAction, useLoad } from "./hooks";
 import { Empty, ErrorMessage, Fold, Loading } from "./components";
 import { useCrumbs } from "./crumbs";
-import { invalidateLibrary, kindLabel, KIND_PLURAL } from "./library";
+import { kindLabel, KIND_PLURAL } from "./library";
 import { Markdown, ResourcePlayer } from "./MarkdownView";
 import { ContentAside } from "./ContentAside";
 import { ContentHeader, type StudyMark } from "./ContentHeader";
 import { Sources } from "./ContentResources";
 import { Checks, LessonCheckBar, Materials, Objectives, PathPosition } from "./ContentSections";
 import { PinnedWidgetProvider } from "./PinnedWidgetDock";
+import { ReadingDocContext, type ReadingDocMeta } from "./readingDocContext";
 import { WidgetInspector } from "./WidgetPreview";
 import { startLocalAssessment } from "./localPractice";
 import { useSession } from "./sessionContext";
+import { useStudyMarks } from "./useStudyMarks";
 import type {
   AttemptDetail,
   Context,
@@ -235,31 +237,47 @@ function Reading({ ctx, path }: { ctx: Context; path: PathDetail | null }) {
   );
 }
 
-/** Record opening the item once, and mark it studied, skipped or bookmarked on request. */
-function useStudyMarks(id: string, pathId: string | null, reload: () => void, enabled: boolean) {
-  const action = useAction();
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    operation("record_activity", { id, event: "opened", path_id: pathId }).catch(() => undefined);
-  }, [enabled, id, pathId]);
-  const mark = useCallback(
-    (event: StudyMark) => {
-      if (!enabled) {
-        return;
-      }
-      action.run(
-        () => operation("record_activity", { id, event, path_id: pathId }),
-        () => {
-          invalidateLibrary();
-          reload();
-        }
-      );
-    },
-    [action, enabled, id, pathId, reload]
+function ContentView({
+  ctx,
+  path,
+  readingMeta,
+  pending,
+  error,
+  onMark,
+  onReload,
+}: {
+  ctx: Context;
+  path: PathDetail | null;
+  readingMeta: ReadingDocMeta;
+  pending: boolean;
+  error: string | null;
+  onMark: (event: StudyMark) => void;
+  onReload: () => void;
+}) {
+  const document = ctx.content.document;
+  if (document.data.type === "path") {
+    return <Navigate to={pathHref(document.id)} replace />;
+  }
+  const topic = document.data.type === "topic" ? document.data : null;
+  return (
+    <ReadingDocContext.Provider value={readingMeta}>
+      <PinnedWidgetProvider key={document.id} className="page page-reading">
+        <ContentHeader
+          ctx={ctx}
+          topic={topic}
+          pathId={readingMeta.pathId}
+          pathTitle={path?.document.title}
+          pending={pending}
+          onMark={onMark}
+        />
+        <ErrorMessage error={error} />
+        <div className="reading-layout">
+          <Reading ctx={ctx} path={path} />
+          <ContentAside ctx={ctx} topic={topic} onReload={onReload} />
+        </div>
+      </PinnedWidgetProvider>
+    </ReadingDocContext.Provider>
   );
-  return { mark, pending: action.pending, error: action.error };
 }
 
 export function ContentPage() {
@@ -275,7 +293,19 @@ export function ContentPage() {
   );
   const path = usePathContext(pathId).data ?? null;
   const study = useStudyMarks(id, pathId, state.reload, session.isAuthenticated);
+  const docId = state.data?.content.document.id ?? id;
   useCrumbs(...itemCrumbs(state.data?.content.document, path, parentTopicId, parentSectionId));
+  const readingMeta = useMemo<ReadingDocMeta>(
+    () => ({
+      docId,
+      topicId: parentTopicId,
+      sectionId: parentSectionId,
+      pathId,
+      embedded: false,
+      theme: "light",
+    }),
+    [docId, parentSectionId, parentTopicId, pathId]
+  );
 
   if (state.loading) {
     return <Loading />;
@@ -283,28 +313,15 @@ export function ContentPage() {
   if (!state.data) {
     return <ErrorMessage error={state.error ?? "Couldn’t load this item."} />;
   }
-  const ctx = state.data;
-  const document = ctx.content.document;
-  if (document.data.type === "path") {
-    return <Navigate to={pathHref(document.id)} replace />;
-  }
-  const topic = document.data.type === "topic" ? document.data : null;
-
   return (
-    <PinnedWidgetProvider key={document.id} className="page page-reading">
-      <ContentHeader
-        ctx={ctx}
-        topic={topic}
-        pathId={pathId}
-        pathTitle={path?.document.title}
-        pending={study.pending}
-        onMark={study.mark}
-      />
-      <ErrorMessage error={study.error} />
-      <div className="reading-layout">
-        <Reading ctx={ctx} path={path} />
-        <ContentAside ctx={ctx} topic={topic} onReload={state.reload} />
-      </div>
-    </PinnedWidgetProvider>
+    <ContentView
+      ctx={state.data}
+      path={path}
+      readingMeta={readingMeta}
+      pending={study.pending}
+      error={study.error}
+      onMark={study.mark}
+      onReload={state.reload}
+    />
   );
 }

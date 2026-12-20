@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import type { ComponentBundle } from "voltaflora/embed";
 import { buildVoltafloraOpenUrl, fetchVoltafloraBundle } from "./api";
 import { getConfig } from "./config";
+import { enrichVoltafloraUrl, useReadingDoc } from "./readingDocContext";
 import { parseVoltafloraEmbed, type VoltafloraEmbedConfig } from "./voltafloraEmbedConfig";
 
 const LazyEmbeddedRack = lazy(() =>
@@ -62,7 +63,8 @@ function renderRackStageBody(
   config: VoltafloraEmbedConfig,
   bundle: ComponentBundle | null,
   error: string | null,
-  height: number
+  height: number,
+  openUrl: string
 ) {
   if (error) {
     return (
@@ -74,7 +76,6 @@ function renderRackStageBody(
   if (!bundle) {
     return <div className="voltaflora-embed-placeholder muted">Loading synthesizer exercise…</div>;
   }
-  const openUrl = buildVoltafloraOpenUrl(config.seedbank, config.sha256);
   const sampleBaseUrl = getConfig().voltafloraAppBaseUrl;
   return (
     <Suspense
@@ -97,8 +98,13 @@ function renderRackStageBody(
 
 function VoltafloraStage({ config }: { config: VoltafloraEmbedConfig }) {
   const stageRef = useRef<HTMLDivElement>(null);
+  const docMeta = useReadingDoc();
   const height = resolveStageHeight(config);
   const { bundle, error } = useSeedbankBundle(config);
+  const openUrl = enrichVoltafloraUrl(
+    buildVoltafloraOpenUrl(config.seedbank, config.sha256),
+    docMeta
+  );
 
   useLayoutEffect(() => {
     stageRef.current?.style.setProperty("--voltaflora-embed-height", `${height}px`);
@@ -106,7 +112,7 @@ function VoltafloraStage({ config }: { config: VoltafloraEmbedConfig }) {
 
   return (
     <div ref={stageRef} className="voltaflora-embed-stage">
-      {renderRackStageBody(config, bundle, error, height)}
+      {renderRackStageBody(config, bundle, error, height, openUrl)}
     </div>
   );
 }

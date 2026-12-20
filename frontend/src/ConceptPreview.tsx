@@ -12,6 +12,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { itemHref } from "./api";
 import { kindLabel } from "./library";
+import { useReadingDoc } from "./readingDocContext";
 import type { Summary } from "./types";
 
 const EDGE = 12;
@@ -25,6 +26,22 @@ function place(term: HTMLElement, card: HTMLElement) {
   const left = Math.max(EDGE, Math.min(line.left, room));
   card.style.top = `${line.bottom - origin.top + 6}px`;
   card.style.left = `${left - origin.left}px`;
+}
+
+function FullPageLink({ id, embedded }: { id: string; embedded: boolean }) {
+  const href = itemHref(id);
+  if (embedded) {
+    return (
+      <a className="preview-open" href={href} target="_blank" rel="noreferrer noopener">
+        Open the full page <ArrowRight size={13} aria-hidden="true" />
+      </a>
+    );
+  }
+  return (
+    <Link className="preview-open" to={href}>
+      Open the full page <ArrowRight size={13} aria-hidden="true" />
+    </Link>
+  );
 }
 
 /**
@@ -41,6 +58,7 @@ export function ConceptPreview({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const docMeta = useReadingDoc();
   const wrap = useRef<HTMLSpanElement>(null);
   const term = useRef<HTMLAnchorElement>(null);
   const card = useRef<HTMLSpanElement>(null);
@@ -101,9 +119,7 @@ export function ConceptPreview({
           <span className="preview-kind">{kindLabel(item.kind)}</span>
           <strong className="preview-title">{item.title}</strong>
           {item.summary && <span className="preview-summary">{summary}</span>}
-          <Link className="preview-open" to={itemHref(item.id)}>
-            Open the full page <ArrowRight size={13} aria-hidden="true" />
-          </Link>
+          <FullPageLink id={item.id} embedded={Boolean(docMeta?.embedded)} />
         </span>
       )}
     </span>

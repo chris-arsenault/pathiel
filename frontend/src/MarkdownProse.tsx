@@ -6,10 +6,11 @@ import {
   useId,
   useMemo,
   useState,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowRight, ClipboardCheck } from "lucide-react";
+import { ArrowRight, ClipboardCheck, LocateFixed } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -23,6 +24,13 @@ import { remarkDisplayMath } from "./displayMath";
 import { Enlargeable } from "./Enlarge";
 import { useLibrary } from "./library";
 import { PinnableEmbed } from "./PinnedWidgetDock";
+import {
+  embedLessonHref,
+  enrichVoltafloraUrl,
+  parseVoltafloraOpenTarget,
+  postToHost,
+  useReadingDoc,
+} from "./readingDocContext";
 import { WidgetFrame } from "./WidgetFrame";
 import { parseArconisEmbed, parseCheckEmbed, parseWidgetEmbed } from "./markdownBlocks";
 import { sanitizeDiagram, sanitizeDrawing } from "./safeSvg";
@@ -64,7 +72,10 @@ const REHYPE_PLUGINS: Options["rehypePlugins"] = [
 ];
 
 function transformUrl(url: string): string {
-  return url.startsWith("pathiel:") ? url : defaultUrlTransform(url);
+  if (url.startsWith("pathiel:") || url.startsWith("vf:")) {
+    return url;
+  }
+  return defaultUrlTransform(url);
 }
 
 type MermaidState = {
@@ -162,6 +173,7 @@ function PinnableArconis({ raw }: { raw: string }) {
 
 function EmbeddedCheck({ raw }: { raw: string }) {
   const [params] = useSearchParams();
+  const docMeta = useReadingDoc();
   const pathId = params.get("path");
   const parsed = useMemo(() => parseCheckEmbed(raw), [raw]);
   if ("error" in parsed) {
@@ -171,6 +183,7 @@ function EmbeddedCheck({ raw }: { raw: string }) {
       </div>
     );
   }
+  const href = itemHref(parsed.id, pathId);
   return (
     <div className="inline-check">
       <div className="inline-check-main">
@@ -179,9 +192,15 @@ function EmbeddedCheck({ raw }: { raw: string }) {
           <strong>{parsed.title ?? "Check your understanding"}</strong>
         </div>
       </div>
-      <Link className="btn btn-primary btn-sm" to={itemHref(parsed.id, pathId)}>
-        View assessment <ArrowRight size={14} />
-      </Link>
+      {docMeta?.embedded ? (
+        <a className="btn btn-primary btn-sm" href={href} target="_blank" rel="noreferrer noopener">
+          View assessment <ArrowRight size={14} />
+        </a>
+      ) : (
+        <Link className="btn btn-primary btn-sm" to={href}>
+          View assessment <ArrowRight size={14} />
+        </Link>
+      )}
     </div>
   );
 }
@@ -236,12 +255,26 @@ function Picture({ src, alt }: { src?: string; alt?: string }) {
   );
 }
 
+function extractText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractText).join("");
+  }
+  if (node && typeof node === "object" && "props" in node) {
+    return extractText((node as { props?: { children?: ReactNode } }).props?.children);
+  }
+  return "";
+}
+
 /**
  * A link to a library item. A concept or term explains itself where it is mentioned; anything
  * else is somewhere to go.
  */
 function ItemLink({ id, children }: { id: string; children: ReactNode }) {
   const [params] = useSearchParams();
+  const docMeta = useReadingDoc();
   const pathId = params.get("path");
   const item = useLibrary().byId.get(id);
   if (item?.kind === "concept" || item?.kind === "term") {
@@ -251,7 +284,84 @@ function ItemLink({ id, children }: { id: string; children: ReactNode }) {
       </ConceptPreview>
     );
   }
+  if (docMeta?.embedded) {
+    if (item?.kind === "lesson") {
+      return (
+        <Link
+          to={embedLessonHref(id, {
+            topicId: docMeta.topicId,
+            sectionId: docMeta.sectionId,
+            pathId: docMeta.pathId,
+            theme: docMeta.theme,
+          })}
+        >
+          {children}
+        </Link>
+      );
+    }
+    return (
+      <a href={itemHref(id, pathId)} target="_blank" rel="noreferrer noopener">
+        {children}
+      </a>
+    );
+  }
   return <Link to={itemHref(id, pathId)}>{children}</Link>;
+}
+
+/** An interactive spotlight cue (`[Label](vf:target)`) that highlights a control in Voltaflora. */
+function StudioCueLink({ target, children }: { target: string; children: ReactNode }) {
+  const docMeta = useReadingDoc();
+  const embedded = Boolean(docMeta?.embedded);
+  const label = extractText(children).trim() || target;
+  const onClick = useCallback(() => {
+    if (!embedded) {
+      return;
+    }
+    postToHost({ type: "pathiel:vf-spotlight", target, label });
+  }, [embedded, label, target]);
+
+  return (
+    <button
+      type="button"
+      className="vf-cue-btn"
+      data-vf-target={target}
+      data-embedded={embedded ? "true" : "false"}
+      title={
+        embedded
+          ? "Highlight in Voltaflora Studio"
+          : "Highlights this control when opened inside Voltaflora Studio"
+      }
+      onClick={onClick}
+    >
+      <LocateFixed size={13} aria-hidden="true" />
+      <span>{children}</span>
+    </button>
+  );
+}
+
+function ExternalLink({ href, children }: { href?: string; children: ReactNode }) {
+  const docMeta = useReadingDoc();
+  const resolvedHref = href ? enrichVoltafloraUrl(href, docMeta) : href;
+  const openTarget =
+    docMeta?.embedded && resolvedHref ? parseVoltafloraOpenTarget(resolvedHref) : null;
+
+  const onClick = useCallback(
+    (e: MouseEvent<HTMLAnchorElement>) => {
+      if (!openTarget || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return;
+      }
+      if (postToHost({ type: "pathiel:vf-open", ...openTarget })) {
+        e.preventDefault();
+      }
+    },
+    [openTarget]
+  );
+
+  return (
+    <a href={resolvedHref} target="_blank" rel="noreferrer noopener" onClick={onClick}>
+      {children}
+    </a>
+  );
 }
 
 const FENCE_VIEWS: Record<string, (code: string) => ReactNode> = {
@@ -268,11 +378,10 @@ const MARKDOWN_COMPONENTS: Components = {
     if (href?.startsWith("pathiel:")) {
       return <ItemLink id={href.slice("pathiel:".length)}>{children}</ItemLink>;
     }
-    return (
-      <a href={href} target="_blank" rel="noreferrer noopener">
-        {children}
-      </a>
-    );
+    if (href?.startsWith("vf:")) {
+      return <StudioCueLink target={href.slice("vf:".length)}>{children}</StudioCueLink>;
+    }
+    return <ExternalLink href={href}>{children}</ExternalLink>;
   },
   pre: ({ children, node: _node, ...props }) => {
     const fence = extractFenceCode(children);
