@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Learning paths draws each path as its route, one stop per topic with branches looping below, so length and shape show at a glance. Studied stops fill in and the next one is ringed. Paths taken in order hang from a numbered line, and a related path continues it with a dashed line.
 - Paths that follow one another are listed together in study order, with related paths beside them. A path page names the paths to take first, to continue with and related to it. Authors set these links in the path editor or with `save_path`, and `get_path` and `orient` return them as `connections`.
 - The admin can withdraw paths, topics and lessons in Authoring or through HTTP and MCP. The app keeps quizzes, practice sets and learner history and shows any references that block deletion.
 - Authors can set learning outcomes and exclusions on a path. Learners see scope limits and optional sources under **Beyond this path**.

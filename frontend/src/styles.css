@@ -1301,6 +1301,204 @@ ol.materials > li::before {
   color: var(--text);
 }
 
+/* ---------- Path index ---------- */
+
+/*
+ * Each path is its route. A sequence shares an ink spine through numbered markers, and a related
+ * path hangs off the end of the spine on a dashed line. Every entry has the same gutter, so titles
+ * line up whether or not a path belongs to a sequence.
+ */
+.paths-index {
+  --pi-gutter: 44px;
+}
+.pi-list,
+.pi-sequence ol,
+.pi-sequence ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pi-list {
+  margin-top: 8px;
+}
+.pi-list > li + li {
+  border-top: 1px solid var(--rule);
+}
+.pi-entry {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--pi-gutter) minmax(0, 1fr);
+  padding-block: 26px;
+}
+.pi-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.pi-title {
+  font-family: var(--serif);
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  font-variation-settings: "opsz" 32;
+}
+.pi-title a {
+  color: var(--text);
+}
+.pi-title a:hover {
+  color: var(--ink);
+}
+.pi-summary {
+  max-width: 68ch;
+  font-family: var(--serif);
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.pi-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  font-size: 13.5px;
+}
+.pi-next a {
+  font-weight: 500;
+}
+.pi-count {
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.route-line {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-block: 6px 2px;
+  overflow: visible;
+}
+.route-track,
+.route-done,
+.route-branch {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.route-track {
+  stroke: var(--text-3);
+}
+.route-done {
+  stroke: var(--ink);
+}
+.route-branch {
+  stroke: var(--text-3);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+}
+.route-stop {
+  fill: var(--paper);
+  stroke: var(--text-2);
+  stroke-width: 1.75;
+}
+.route-studied {
+  fill: var(--ink);
+  stroke: var(--ink);
+}
+.route-skipped {
+  fill: var(--rule-strong);
+  stroke: var(--rule-strong);
+}
+.route-stop.route-next {
+  fill: var(--ink-wash);
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+
+/* The spine runs from the first numbered marker to the last. */
+.pi-sequence ol > .pi-step::before {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--ink);
+}
+.pi-sequence ol > .pi-step:first-child::before {
+  top: 30px;
+}
+.pi-sequence ol > .pi-step:last-child::before {
+  bottom: auto;
+  height: 30px;
+}
+.pi-sequence ol > .pi-step:only-child::before {
+  display: none;
+}
+.pi-marker {
+  position: relative;
+  z-index: 1;
+}
+.pi-step .pi-marker {
+  width: 28px;
+  height: 28px;
+  margin-top: -1px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: lining-nums;
+}
+/* A related path continues the spine as a dashed line to a hollow marker. */
+.pi-related::before {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 0;
+  height: 32px;
+  border-left: 2px dashed var(--ink);
+  opacity: 0.55;
+}
+.pi-related .pi-marker {
+  width: 14px;
+  height: 14px;
+  margin: 26px 0 0 7px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+}
+.pi-relation {
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.pi-sequence .pi-entry {
+  padding-block: 18px;
+}
+.pi-sequence > ol > .pi-step:first-child {
+  padding-top: 26px;
+}
+.pi-sequence > :last-child > :last-child {
+  padding-bottom: 26px;
+}
+
+@media (max-width: 640px) {
+  .paths-index {
+    --pi-gutter: 38px;
+  }
+  .pi-title {
+    font-size: 20px;
+  }
+  .pi-summary {
+    font-size: 15px;
+  }
+}
+
 /* ---------- Connected paths ---------- */
 
 .list > .path-group {

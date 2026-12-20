@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { itemHref, operation } from "./api";
 import { useLoad } from "./hooks";
-import { Empty, ErrorMessage, Fold, Glyph, Loading, PageHeader, Section } from "./components";
+import { ErrorMessage, Fold, Glyph, Loading, Section } from "./components";
 import { useCrumbs } from "./crumbs";
 import { topicStatus } from "./library";
 import { splitSections } from "./markdownBlocks";
@@ -13,36 +13,10 @@ import { Markdown } from "./MarkdownView";
 import { Menu } from "./Menu";
 import { BeyondPath, LearningOutcomes } from "./PathScope";
 import { PathRoute, StopMarker } from "./PathRoute";
-import { ConnectedPaths, PathList } from "./PathList";
+import { ConnectedPaths } from "./PathList";
 import { RouteStrip, type StripCell } from "./Progress";
 import { useSession } from "./sessionContext";
-import type { OrientData, PathDetail } from "./types";
-
-export function PathsPage() {
-  useCrumbs();
-  const session = useSession();
-  const state = useLoad(() => operation<OrientData>("orient"), `paths:${session.role}`);
-  if (state.loading) {
-    return <Loading />;
-  }
-  const paths = state.data?.paths ?? [];
-
-  return (
-    <div className="page">
-      <PageHeader title="Learning paths" />
-      <ErrorMessage error={state.error} />
-      {paths.length > 0 ? (
-        <PathList paths={paths} anonymous={session.isAnonymous} summaries />
-      ) : (
-        <Empty action={session.canAuthor ? <Link to="/authoring">Open authoring</Link> : undefined}>
-          {session.canAuthor
-            ? "No learning paths yet. Create one or import a collection."
-            : "No learning paths published yet."}
-        </Empty>
-      )}
-    </div>
-  );
-}
+import type { PathDetail } from "./types";
 
 function routeCells(detail: PathDetail): StripCell[] {
   const ids = [

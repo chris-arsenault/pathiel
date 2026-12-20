@@ -24,7 +24,8 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { PathsPage, PathPage } from "./Curriculum";
+import { PathPage } from "./Curriculum";
+import { PathsPage } from "./PathIndex";
 import { KnowledgePage } from "./Knowledge";
 import { ContentPage } from "./ContentPage";
 import { AssessmentsPage } from "./Assessments";
