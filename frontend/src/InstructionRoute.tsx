@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ErrorMessage } from "./components";
+import { ErrorMessage, Fold } from "./components";
 import {
   alignedIds,
   assessmentScopes,
@@ -36,32 +36,47 @@ function LessonGuide({ current, data }: { current: Placement; data: Instruction 
       !guided(p) &&
       (!p.material.lesson_id || p.material.lesson_id === material.item_id)
   );
+  const goalIds = alignedIds(current);
+  const goalCount = topic.objectives.filter((o) => goalIds.includes(o.id)).length;
+  const extraCount =
+    goalCount + section.prerequisites.length + supports.length + section.assessments.length;
+
   return (
     <section className="lesson-context">
-      <div className="route-links">
-        <Link to={sectionHref(topic, section, path)}>
-          {topic.title} / {section.title}
-        </Link>
-        <span>
-          Step {index + 1} of {order.length}
-        </span>
+      <div className="lesson-context-bar">
+        <div className="route-links">
+          <Link to={sectionHref(topic, section, path)}>
+            {topic.title} / {section.title}
+          </Link>
+          <span className="lesson-step-pill">
+            Lesson {index + 1} of {order.length}
+          </span>
+        </div>
+        {extraCount > 0 && (
+          <Fold
+            label="Goals & supporting material"
+            count={goalCount || supports.length || undefined}
+          >
+            <div className="lesson-context-drawer">
+              <Goals data={data} topic={topic} ids={goalIds} />
+              <Background topic={topic} section={section} aside />
+              <MaterialList
+                data={data}
+                entries={supports.filter((p) => p.material.role === "prerequisite")}
+                label="Prerequisites"
+                aside
+              />
+              <MaterialList
+                data={data}
+                entries={supports.filter((p) => p.material.role !== "prerequisite")}
+                label="Alongside this lesson"
+                aside
+              />
+              <CheckLinks data={data} ids={section.assessments} label="Section assessments" />
+            </div>
+          </Fold>
+        )}
       </div>
-      <Goals data={data} topic={topic} ids={alignedIds(current)} />
-      <Background topic={topic} section={section} aside />
-      <MaterialList
-        data={data}
-        entries={supports.filter((p) => p.material.role === "prerequisite")}
-        label="Prerequisites"
-        aside
-      />
-      <MaterialList
-        data={data}
-        entries={supports.filter((p) => p.material.role !== "prerequisite")}
-        label="Alongside this lesson"
-        aside
-        folded
-      />
-      <CheckLinks data={data} ids={section.assessments} label="Section assessments" />
     </section>
   );
 }

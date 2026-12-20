@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChevronDown } from "lucide-react";
-import { KindIcon } from "./components";
+import { Fold, KindIcon } from "./components";
 import { useFolds, useToggled, type Toggle } from "./folds";
 import { useSession } from "./sessionContext";
 import {
@@ -12,13 +12,54 @@ import {
   type Owner,
   type Placement,
 } from "./instruction";
-import { Background, CheckLinks, Goals, MaterialList, type RouteProps } from "./RouteParts";
+import {
+  Background,
+  CheckLinks,
+  Goals,
+  LessonSequence,
+  MaterialList,
+  type RouteProps,
+} from "./RouteParts";
 
 function counted(n: number, one: string) {
   if (n === 0) {
     return "";
   }
   return n + " " + one + (n === 1 ? "" : "s");
+}
+
+function SectionBackseat({
+  topic,
+  section,
+  data,
+  background,
+  supporting,
+}: RouteProps & { background: Placement[]; supporting: Placement[] }) {
+  const goalCount = topic.objectives.filter((o) => section.objective_ids.includes(o.id)).length;
+  const hasAny =
+    goalCount > 0 ||
+    section.prerequisites.length > 0 ||
+    background.length > 0 ||
+    supporting.length > 0;
+  if (!hasAny) {
+    return null;
+  }
+  return (
+    <div className="study-backseat">
+      <Background topic={topic} section={section} />
+      <div className="study-backseat-folds">
+        {goalCount > 0 && (
+          <Fold label="Objectives & concepts" count={goalCount}>
+            <div className="study-goals-list">
+              <Goals data={data} topic={topic} ids={section.objective_ids} concepts />
+            </div>
+          </Fold>
+        )}
+        <MaterialList data={data} entries={background} label="Prerequisites" folded />
+        <MaterialList data={data} entries={supporting} label="Supporting material" folded />
+      </div>
+    </div>
+  );
 }
 
 type SectionProps = RouteProps & { open: boolean; onToggle: Toggle };
@@ -40,38 +81,43 @@ function StudySection({ topic, section, data, open, onToggle }: SectionProps) {
     }
   }, [location, id]);
   const toggled = useToggled(section.id, onToggle);
-  const background = all.filter((p) => p.material.role === "prerequisite");
-  const sequence = all.filter((p) => guided(p) && p.material.required);
-  const supporting = all.filter((p) => !sequence.includes(p) && !background.includes(p));
+  const lessons = all.filter((p) => guided(p));
+  const background = all.filter((p) => !guided(p) && p.material.role === "prerequisite");
+  const supporting = all.filter((p) => !lessons.includes(p) && !background.includes(p));
   const contents = [
-    counted(sequence.length, "lesson"),
+    counted(lessons.length, "lesson"),
+    counted(section.assessments.length, "assessment"),
     counted(background.length, "prerequisite"),
     counted(supporting.length, "supporting item"),
-    counted(section.assessments.length, "assessment"),
   ].filter(Boolean);
   return (
     <details className="study-section" id={id} open={open} onToggle={toggled}>
       <summary>
         <span className="route-number">{topic.sections.indexOf(section) + 1}</span>
-        <h3>{section.title}</h3>
-        <ChevronDown size={18} className="route-chevron" aria-hidden="true" />
+        <div className="study-summary-head">
+          <h3>{section.title}</h3>
+          <span className="route-contents">
+            {contents.join(" · ")}
+            {session.isAuthenticated && required.length > 0 && (
+              <span className="route-progress">
+                · {completed.length}/{required.length} studied
+              </span>
+            )}
+          </span>
+        </div>
+        <ChevronDown size={17} className="route-chevron" aria-hidden="true" />
         {section.description && <span className="route-description">{section.description}</span>}
-        <span className="route-contents">
-          {contents.join(" · ")}
-          {session.isAuthenticated && required.length > 0 && (
-            <span className="route-progress">
-              Studied {completed.length} of {required.length} required items
-            </span>
-          )}
-        </span>
       </summary>
       <div className="study-body">
-        <Goals data={data} topic={topic} ids={section.objective_ids} concepts />
-        <Background topic={topic} section={section} />
-        <MaterialList data={data} entries={background} label="Prerequisites" />
-        <MaterialList data={data} entries={sequence} label="Study in order" />
-        <MaterialList data={data} entries={supporting} label="Supporting material" folded />
+        <LessonSequence data={data} entries={lessons} />
         <CheckLinks data={data} ids={section.assessments} label="Section assessments" />
+        <SectionBackseat
+          data={data}
+          topic={topic}
+          section={section}
+          background={background}
+          supporting={supporting}
+        />
       </div>
     </details>
   );
@@ -88,7 +134,7 @@ export function NextLesson({ topic, data }: { topic: Owner; data: Instruction })
     return null;
   }
   return (
-    <div className="lesson-check-banner">
+    <div className="lesson-check-banner next-lesson-banner">
       <div className="lesson-check-info">
         <KindIcon kind="lesson" size={15} />
         <span>
@@ -127,10 +173,14 @@ export function StudyRoute({ topic, data }: { topic: Owner; data: Instruction })
   const ids = topic.sections.map((s) => s.id);
   const allOpen = ids.every((id) => open.includes(id));
   const toggleAll = useCallback(() => choose(allOpen ? [] : ids), [allOpen, ids, choose]);
+  const totalLessons = placements(topic).filter(guided).length;
   return (
     <div className="doc-section study-route">
       <div className="route-head">
-        <h2>Study route</h2>
+        <h2>
+          Lessons in this topic
+          {totalLessons > 0 && <span className="count">{totalLessons}</span>}
+        </h2>
         {ids.length > 1 && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={toggleAll}>
             {allOpen ? "Collapse all" : "Expand all"}

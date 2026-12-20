@@ -121,7 +121,7 @@ it("opens the first unfinished section and offers its lesson before the overview
   ).toBeTruthy();
 });
 
-it("says what a closed section holds and keeps its concepts and support behind folds", () => {
+it("places lessons ahead of back-seat objectives, concepts, and supporting material", () => {
   const { container } = showTopic("contents");
   expect(screen.getByText("Why the first section exists")).toBeTruthy();
   expect(screen.getByText("1 lesson · 1 supporting item")).toBeTruthy();
@@ -129,8 +129,18 @@ it("says what a closed section holds and keeps its concepts and support behind f
   const folds = [...container.querySelectorAll("details.fold")].map(
     (d) => d.querySelector("summary")?.textContent
   );
-  expect(folds).toEqual(["Concepts1", "Supporting material1"]);
+  expect(folds).toEqual([
+    "Objectives & concepts1",
+    "Concepts1",
+    "Supporting material1",
+    "Objectives & concepts1",
+  ]);
   expect(container.querySelectorAll("details.fold[open]").length).toBe(0);
+  const nextLessonLink = screen.getByRole("link", { name: "Next lesson" });
+  const nextGoal = screen.getByText("Next goal");
+  expect(
+    nextLessonLink.compareDocumentPosition(nextGoal) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
   expect(screen.getByRole("link", { name: "An idea", hidden: true })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Reference", hidden: true })).toBeTruthy();
 });

@@ -1,5 +1,5 @@
 import { GuidanceLinks } from "./GuidanceLinks";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { LogIn, Plus } from "lucide-react";
 import { useCloseThen, useToggle } from "./hooks";
 import { itemHref, pathHref } from "./api";
@@ -25,12 +25,14 @@ function uniqueLinks(items: LinkItem[], exclude: Set<string>): LinkItem[] {
 const SHOWN_LINKS = 5;
 
 function LinkRows({ items }: { items: LinkItem[] }) {
+  const [params] = useSearchParams();
+  const pathId = params.get("path");
   return (
     <ul className="link-list">
       {items.map((i) => (
         <li key={i.id}>
           <KindIcon kind={i.kind} size={14} />
-          <Link to={i.kind === "path" ? pathHref(i.id) : itemHref(i.id)}>{i.title}</Link>
+          <Link to={i.kind === "path" ? pathHref(i.id) : itemHref(i.id, pathId)}>{i.title}</Link>
         </li>
       ))}
     </ul>

@@ -4,7 +4,7 @@ import { InstructionRoute } from "./InstructionRoute";
 import { useCallback, useEffect } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, ExternalLink } from "lucide-react";
-import { attemptHref, operation, pathHref } from "./api";
+import { attemptHref, itemHref, operation, pathHref } from "./api";
 import { useAction, useLoad } from "./hooks";
 import { Empty, ErrorMessage, Fold, Loading } from "./components";
 import { useCrumbs } from "./crumbs";
@@ -14,6 +14,7 @@ import { ContentAside } from "./ContentAside";
 import { ContentHeader, type StudyMark } from "./ContentHeader";
 import { Sources } from "./ContentResources";
 import { Checks, LessonCheckBar, Materials, Objectives, PathPosition } from "./ContentSections";
+import { PinnedWidgetProvider } from "./PinnedWidgetDock";
 import { WidgetInspector } from "./WidgetPreview";
 import { startLocalAssessment } from "./localPractice";
 import { useSession } from "./sessionContext";
@@ -39,6 +40,8 @@ function provenanceText(revision: number, p?: RevisionProvenance): string {
 
 function StartAssessment({ id, mode }: { id: string; mode: string }) {
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  const pathId = params.get("path");
   const action = useAction();
   const session = useSession();
   const start = () =>
@@ -47,7 +50,7 @@ function StartAssessment({ id, mode }: { id: string; mode: string }) {
         session.isAnonymous
           ? startLocalAssessment(id)
           : operation<AttemptDetail>("start_assessment", { id }),
-      (d) => nav(attemptHref(d.attempt.id))
+      (d) => nav(attemptHref(d.attempt.id, pathId))
     );
   return (
     <div className="doc-section">
@@ -98,10 +101,34 @@ function usePathContext(pathId: string | null) {
   );
 }
 
-function itemCrumbs(doc: Document | undefined, path: PathDetail | null) {
+function resolveParentTopicCrumb(
+  doc: Document | undefined,
+  path: PathDetail,
+  parentTopicId: string | null,
+  parentSectionId: string | null
+) {
+  if (!parentTopicId || parentTopicId === doc?.id) {
+    return undefined;
+  }
+  const parentTopic = path.topics.find((t) => t.id === parentTopicId);
+  if (!parentTopic) {
+    return undefined;
+  }
+  const baseHref = itemHref(parentTopic.id, path.document.id);
+  const hash = parentSectionId ? `#section-${parentSectionId}` : "";
+  return { label: parentTopic.title, to: baseHref + hash };
+}
+
+function itemCrumbs(
+  doc: Document | undefined,
+  path: PathDetail | null,
+  parentTopicId: string | null,
+  parentSectionId: string | null
+) {
   if (path) {
     return [
       { label: path.document.title, to: pathHref(path.document.id) },
+      resolveParentTopicCrumb(doc, path, parentTopicId, parentSectionId),
       doc && { label: doc.title },
     ];
   }
@@ -240,13 +267,15 @@ export function ContentPage() {
   const [params] = useSearchParams();
   const session = useSession();
   const pathId = params.get("path");
+  const parentTopicId = params.get("topic");
+  const parentSectionId = params.get("section");
   const state = useLoad(
     () => operation<Context>("read", { id, include_personal: true }),
     `context:${id}:${session.role}`
   );
   const path = usePathContext(pathId).data ?? null;
   const study = useStudyMarks(id, pathId, state.reload, session.isAuthenticated);
-  useCrumbs(...itemCrumbs(state.data?.content.document, path));
+  useCrumbs(...itemCrumbs(state.data?.content.document, path, parentTopicId, parentSectionId));
 
   if (state.loading) {
     return <Loading />;
@@ -262,7 +291,7 @@ export function ContentPage() {
   const topic = document.data.type === "topic" ? document.data : null;
 
   return (
-    <div className="page page-reading">
+    <PinnedWidgetProvider key={document.id} className="page page-reading">
       <ContentHeader
         ctx={ctx}
         topic={topic}
@@ -276,6 +305,6 @@ export function ContentPage() {
         <Reading ctx={ctx} path={path} />
         <ContentAside ctx={ctx} topic={topic} onReload={state.reload} />
       </div>
-    </div>
+    </PinnedWidgetProvider>
   );
 }

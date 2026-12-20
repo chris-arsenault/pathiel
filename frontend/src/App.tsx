@@ -2,7 +2,6 @@ import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } fr
 import {
   BrowserRouter,
   Link,
-  NavLink,
   Route,
   Routes,
   useLocation,
@@ -37,6 +36,7 @@ import { AuthoringPage } from "./Authoring";
 import { Empty, ErrorMessage, Loading, Segmented } from "./components";
 import { CrumbProvider } from "./CrumbProvider";
 import { useCrumbTrail } from "./crumbs";
+import { isWorkspaceNavActive } from "./navState";
 import { SessionProvider } from "./SessionProvider";
 import { useSession } from "./sessionContext";
 import { useAuth } from "./useAuth";
@@ -161,18 +161,21 @@ function Rail({ open, onClose }: { open: boolean; onClose: () => void }) {
       ) : (
         <nav className="nav-group" aria-label="Workspace">
           <div className="nav-label">Workspace</div>
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === "/"}
-              onClick={onClose}
-              className={navLinkClass}
-            >
-              <item.icon size={17} />
-              {item.label}
-            </NavLink>
-          ))}
+          {navItems.map((item) => {
+            const active = isWorkspaceNavActive(item.to, location.pathname, location.search);
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                onClick={onClose}
+                aria-current={active ? "page" : undefined}
+                className={navLinkClass({ isActive: active })}
+              >
+                <item.icon size={17} />
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
       )}
       <RailFooter />

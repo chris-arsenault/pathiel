@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { itemHref } from "./api";
 import { Fold, KindIcon, StateLabel } from "./components";
 import { DIMENSION_LABEL } from "./library";
@@ -20,6 +20,8 @@ function Links({
   data: Instruction;
   aside?: boolean;
 }) {
+  const [params] = useSearchParams();
+  const pathId = params.get("path");
   if (!ids.length) {
     return null;
   }
@@ -27,7 +29,12 @@ function Links({
     <div className="route-links">
       <strong>{label}</strong>
       {[...new Set(ids)].map((id) => (
-        <Link key={id} to={itemHref(id)} target={aside ? "_blank" : undefined} rel="noopener">
+        <Link
+          key={id}
+          to={itemHref(id, pathId)}
+          target={aside ? "_blank" : undefined}
+          rel="noopener"
+        >
           {data.items[id]?.title ?? id}
         </Link>
       ))}
@@ -64,6 +71,8 @@ export function ObjectiveConcepts({
   ids?: string[];
   items?: Instruction["items"];
 }) {
+  const [params] = useSearchParams();
+  const pathId = params.get("path");
   if (ids.length === 0) {
     return null;
   }
@@ -71,7 +80,7 @@ export function ObjectiveConcepts({
     <Fold label="Concepts" count={ids.length}>
       <div className="route-links">
         {ids.map((id) => (
-          <Link key={id} to={itemHref(id)}>
+          <Link key={id} to={itemHref(id, pathId)}>
             {items?.[id]?.title ?? id}
           </Link>
         ))}

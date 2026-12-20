@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, ClipboardCheck } from "lucide-react";
 import { attemptHref, itemHref, operation } from "./api";
 import { useAction, useLoad } from "./hooks";
-import { DateText, ErrorMessage, KindIcon, StateLabel, Tag } from "./components";
+import { DateText, ErrorMessage, Fold, KindIcon, StateLabel, Tag } from "./components";
 import { ObjectiveConcepts } from "./ConceptHub";
 import { kindLabel, MODE_LABEL, useLibrary, weakestState } from "./library";
 import { listLocalAttempts, startLocalAssessment } from "./localPractice";
@@ -52,8 +52,81 @@ export function Objectives({
   );
 }
 
+function MaterialItemRow({
+  id,
+  item,
+  tags,
+  pathId,
+}: {
+  id: string;
+  item: { title?: string; summary?: string; kind?: string } | undefined;
+  tags: string[];
+  pathId: string | null;
+}) {
+  return (
+    <li>
+      <KindIcon kind={item?.kind ?? "lesson"} />
+      <div className="row-main">
+        <Link className="row-title" to={itemHref(id, pathId)}>
+          {item?.title ?? id}
+        </Link>
+        {item?.summary && <span className="row-sub">{item.summary}</span>}
+        {tags.length > 0 && (
+          <span className="material-tags">
+            {tags.map((tag) => (
+              <Tag key={tag}>{tag}</Tag>
+            ))}
+          </span>
+        )}
+      </div>
+      <span className="row-meta">{kindLabel(item?.kind ?? "")}</span>
+    </li>
+  );
+}
+
+function MaterialTagBar({
+  availableTags,
+  activeTag,
+  totalCount,
+  onSelectTag,
+}: {
+  availableTags: string[];
+  activeTag: string;
+  totalCount: number;
+  onSelectTag: (tag: string) => void;
+}) {
+  if (availableTags.length === 0) {
+    return null;
+  }
+  return (
+    <div className="tag-filter-row" role="group" aria-label="Filter materials by tag">
+      <button
+        type="button"
+        className={`tag-filter${activeTag === "" ? " active" : ""}`}
+        aria-pressed={activeTag === ""}
+        onClick={() => onSelectTag("")}
+      >
+        All ({totalCount})
+      </button>
+      {availableTags.map((tag) => (
+        <button
+          key={tag}
+          type="button"
+          className={`tag-filter${activeTag === tag ? " active" : ""}`}
+          aria-pressed={activeTag === tag}
+          onClick={() => onSelectTag(tag)}
+        >
+          {tag}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Materials({ ctx, topic }: { ctx: Context; topic: TopicData }) {
   const { byId } = useLibrary();
+  const [params] = useSearchParams();
+  const pathId = params.get("path");
   const [selectedTag, setSelectedTag] = useState("");
   const entries = useMemo(
     () =>
@@ -78,54 +151,34 @@ export function Materials({ ctx, topic }: { ctx: Context; topic: TopicData }) {
   }
   const activeTag = availableTags.includes(selectedTag) ? selectedTag : "";
   const visible = activeTag ? entries.filter((e) => e.tags.includes(activeTag)) : entries;
+  const isLessonKind = (k?: string) => ["lesson", "worked_example"].includes(k ?? "lesson");
+  const primaryLessons = visible.filter((e) => isLessonKind(e.item?.kind));
+  const lead = primaryLessons.length > 0 ? primaryLessons : visible;
+  const rest = primaryLessons.length > 0 ? visible.filter((e) => !isLessonKind(e.item?.kind)) : [];
 
   return (
     <section className="doc-section" aria-labelledby="materials-heading">
-      <h2 id="materials-heading">Study materials</h2>
-      {availableTags.length > 0 && (
-        <div className="tag-filter-row" role="group" aria-label="Filter materials by tag">
-          <button
-            type="button"
-            className={`tag-filter${activeTag === "" ? " active" : ""}`}
-            aria-pressed={activeTag === ""}
-            onClick={() => setSelectedTag("")}
-          >
-            All ({entries.length})
-          </button>
-          {availableTags.map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              className={`tag-filter${activeTag === tag ? " active" : ""}`}
-              aria-pressed={activeTag === tag}
-              onClick={() => setSelectedTag(tag)}
-            >
-              {tag}
-            </button>
-          ))}
-        </div>
-      )}
+      <h2 id="materials-heading">{primaryLessons.length > 0 ? "Lessons" : "Study materials"}</h2>
+      <MaterialTagBar
+        availableTags={availableTags}
+        activeTag={activeTag}
+        totalCount={entries.length}
+        onSelectTag={setSelectedTag}
+      />
       <ol className="materials">
-        {visible.map(({ id, item, tags }) => (
-          <li key={id}>
-            <KindIcon kind={item?.kind ?? "lesson"} />
-            <div className="row-main">
-              <Link className="row-title" to={itemHref(id)}>
-                {item?.title ?? id}
-              </Link>
-              {item?.summary && <span className="row-sub">{item.summary}</span>}
-              {tags.length > 0 && (
-                <span className="material-tags">
-                  {tags.map((tag) => (
-                    <Tag key={tag}>{tag}</Tag>
-                  ))}
-                </span>
-              )}
-            </div>
-            <span className="row-meta">{kindLabel(item?.kind ?? "")}</span>
-          </li>
+        {lead.map(({ id, item, tags }) => (
+          <MaterialItemRow key={id} id={id} item={item} tags={tags} pathId={pathId} />
         ))}
       </ol>
+      {rest.length > 0 && (
+        <Fold label="Concepts & supporting material" count={rest.length}>
+          <ol className="materials">
+            {rest.map(({ id, item, tags }) => (
+              <MaterialItemRow key={id} id={id} item={item} tags={tags} pathId={pathId} />
+            ))}
+          </ol>
+        </Fold>
+      )}
     </section>
   );
 }
@@ -156,6 +209,8 @@ function CheckRow({
   anonymous: boolean;
 }) {
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  const pathId = params.get("path");
   const action = useAction();
   const mine = attempts.filter((a) => a.assessment_id === id);
   const open = mine.find((a) => !a.submitted_at);
@@ -164,14 +219,14 @@ function CheckRow({
     action.run(
       () =>
         anonymous ? startLocalAssessment(id) : operation<AttemptDetail>("start_assessment", { id }),
-      (d) => nav(attemptHref(d.attempt.id))
+      (d) => nav(attemptHref(d.attempt.id, pathId))
     );
-  }, [action, anonymous, id, nav]);
+  }, [action, anonymous, id, nav, pathId]);
   return (
     <li>
       <KindIcon kind="assessment" />
       <div className="row-main">
-        <Link className="row-title" to={itemHref(id)}>
+        <Link className="row-title" to={itemHref(id, pathId)}>
           {title}
         </Link>
         <span className="row-sub">
@@ -186,7 +241,7 @@ function CheckRow({
         <ErrorMessage error={action.error} />
       </div>
       {open ? (
-        <Link className="btn btn-secondary btn-sm" to={attemptHref(open.id)}>
+        <Link className="btn btn-secondary btn-sm" to={attemptHref(open.id, pathId)}>
           Resume
         </Link>
       ) : (
@@ -240,6 +295,8 @@ export function Checks({ ctx, assessmentIds }: { ctx: Context; assessmentIds: st
 /** Direct check bar shown above a lesson so learners can validate before or after studying. */
 export function LessonCheckBar({ ctx, assessmentIds }: { ctx: Context; assessmentIds: string[] }) {
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  const pathId = params.get("path");
   const action = useAction();
   const session = useSession();
   const primaryId = assessmentIds[0] ?? "";
@@ -254,9 +311,9 @@ export function LessonCheckBar({ ctx, assessmentIds }: { ctx: Context; assessmen
         session.isAnonymous
           ? startLocalAssessment(primaryId)
           : operation<AttemptDetail>("start_assessment", { id: primaryId }),
-      (d) => nav(attemptHref(d.attempt.id))
+      (d) => nav(attemptHref(d.attempt.id, pathId))
     );
-  }, [action, nav, primaryId, session.isAnonymous]);
+  }, [action, nav, pathId, primaryId, session.isAnonymous]);
 
   if (!primaryId) {
     return null;

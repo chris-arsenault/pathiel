@@ -114,8 +114,14 @@ export function buildVoltafloraOpenUrl(seedbank: string, sha256?: string): strin
   return `${base}/?${params.toString()}`;
 }
 
-export const itemHref = (id: string) => `/knowledge/${encodeURIComponent(id)}`;
+function appendPathQuery(base: string, pathId?: string | null): string {
+  return pathId ? `${base}?path=${encodeURIComponent(pathId)}` : base;
+}
+
+export const itemHref = (id: string, pathId?: string | null) =>
+  appendPathQuery(`/knowledge/${encodeURIComponent(id)}`, pathId);
 export const pathHref = (id: string) => `/paths/${encodeURIComponent(id)}`;
-export const attemptHref = (id: string) => `/assessments/attempt/${encodeURIComponent(id)}`;
+export const attemptHref = (id: string, pathId?: string | null) =>
+  appendPathQuery(`/assessments/attempt/${encodeURIComponent(id)}`, pathId);
 export const displayKind = (s: string) =>
   s.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());

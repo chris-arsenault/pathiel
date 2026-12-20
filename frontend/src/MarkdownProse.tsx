@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, ClipboardCheck } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -22,9 +22,11 @@ import { ConceptPreview } from "./ConceptPreview";
 import { remarkDisplayMath } from "./displayMath";
 import { Enlargeable } from "./Enlarge";
 import { useLibrary } from "./library";
+import { PinnableEmbed } from "./PinnedWidgetDock";
 import { WidgetFrame } from "./WidgetFrame";
-import { parseCheckEmbed, parseWidgetEmbed } from "./markdownBlocks";
+import { parseArconisEmbed, parseCheckEmbed, parseWidgetEmbed } from "./markdownBlocks";
 import { sanitizeDiagram, sanitizeDrawing } from "./safeSvg";
+import { parseVoltafloraEmbed } from "./voltafloraEmbedConfig";
 import "katex/dist/katex.min.css";
 
 const MERMAID_THEME = {
@@ -119,17 +121,48 @@ function EmbeddedWidget({ raw }: { raw: string }) {
       </div>
     );
   }
+  const label = parsed.caption?.trim() || parsed.id;
   return (
-    <WidgetFrame
-      widgetId={parsed.id}
-      props={parsed.props}
-      caption={parsed.caption}
-      initialHeight={parsed.height}
-    />
+    <PinnableEmbed label={label}>
+      <WidgetFrame
+        widgetId={parsed.id}
+        props={parsed.props}
+        caption={parsed.caption}
+        initialHeight={parsed.height}
+      />
+    </PinnableEmbed>
+  );
+}
+
+function PinnableVoltaflora({ raw }: { raw: string }) {
+  const parsed = useMemo(() => parseVoltafloraEmbed(raw), [raw]);
+  if ("error" in parsed) {
+    return <VoltafloraEmbed raw={raw} />;
+  }
+  const label = parsed.title?.trim() || parsed.seedbank;
+  return (
+    <PinnableEmbed label={label}>
+      <VoltafloraEmbed raw={raw} />
+    </PinnableEmbed>
+  );
+}
+
+function PinnableArconis({ raw }: { raw: string }) {
+  const parsed = useMemo(() => parseArconisEmbed(raw), [raw]);
+  if ("error" in parsed) {
+    return <ArconisEmbed raw={raw} />;
+  }
+  const label = parsed.caption?.trim() || parsed.focus?.trim() || "Diagram";
+  return (
+    <PinnableEmbed label={label}>
+      <ArconisEmbed raw={raw} />
+    </PinnableEmbed>
   );
 }
 
 function EmbeddedCheck({ raw }: { raw: string }) {
+  const [params] = useSearchParams();
+  const pathId = params.get("path");
   const parsed = useMemo(() => parseCheckEmbed(raw), [raw]);
   if ("error" in parsed) {
     return (
@@ -146,7 +179,7 @@ function EmbeddedCheck({ raw }: { raw: string }) {
           <strong>{parsed.title ?? "Check your understanding"}</strong>
         </div>
       </div>
-      <Link className="btn btn-primary btn-sm" to={itemHref(parsed.id)}>
+      <Link className="btn btn-primary btn-sm" to={itemHref(parsed.id, pathId)}>
         View assessment <ArrowRight size={14} />
       </Link>
     </div>
@@ -208,6 +241,8 @@ function Picture({ src, alt }: { src?: string; alt?: string }) {
  * else is somewhere to go.
  */
 function ItemLink({ id, children }: { id: string; children: ReactNode }) {
+  const [params] = useSearchParams();
+  const pathId = params.get("path");
   const item = useLibrary().byId.get(id);
   if (item?.kind === "concept" || item?.kind === "term") {
     return (
@@ -216,13 +251,13 @@ function ItemLink({ id, children }: { id: string; children: ReactNode }) {
       </ConceptPreview>
     );
   }
-  return <Link to={itemHref(id)}>{children}</Link>;
+  return <Link to={itemHref(id, pathId)}>{children}</Link>;
 }
 
 const FENCE_VIEWS: Record<string, (code: string) => ReactNode> = {
   mermaid: (code) => <MermaidDiagram code={code} />,
-  arconis: (code) => <ArconisEmbed raw={code} />,
-  voltaflora: (code) => <VoltafloraEmbed raw={code} />,
+  arconis: (code) => <PinnableArconis raw={code} />,
+  voltaflora: (code) => <PinnableVoltaflora raw={code} />,
   widget: (code) => <EmbeddedWidget raw={code} />,
   check: (code) => <EmbeddedCheck raw={code} />,
   svg: (code) => <Drawing code={code} />,

@@ -10,6 +10,7 @@ import {
   setAccessToken,
   setApiAuthMode,
 } from "./api";
+import { isWorkspaceNavActive } from "./navState";
 
 describe("api helpers", () => {
   afterEach(() => {
@@ -22,8 +23,10 @@ describe("api helpers", () => {
   it("formats display labels and encoded routes", () => {
     expect(displayKind("worked_example")).toBe("Worked example");
     expect(itemHref("dl:moe")).toBe("/knowledge/dl%3Amoe");
+    expect(itemHref("dl:moe", "dsp:path")).toBe("/knowledge/dl%3Amoe?path=dsp%3Apath");
     expect(pathHref("dl:advanced-path")).toBe("/paths/dl%3Aadvanced-path");
     expect(attemptHref("abc-123")).toBe("/assessments/attempt/abc-123");
+    expect(attemptHref("abc-123", "dsp:path")).toBe("/assessments/attempt/abc-123?path=dsp%3Apath");
   });
 
   it("builds apiUrl without duplicate slashes", () => {
@@ -109,5 +112,24 @@ describe("anonymous api mode", () => {
     expect(mockFetch.mock.calls[0]?.[0]).toBe("/api/public/operations/orient");
     expect(firstInit.headers?.Authorization).toBeUndefined();
     expect(mockFetch.mock.calls[1]?.[0]).toBe("/api/public/packages");
+  });
+});
+
+describe("workspace rail navigation", () => {
+  it("keeps Learning paths active when viewing topics or lessons within a path", () => {
+    expect(isWorkspaceNavActive("/paths", "/paths/dsp-101", "")).toBe(true);
+    expect(isWorkspaceNavActive("/paths", "/knowledge/oscillators", "?path=dsp-101")).toBe(true);
+    expect(isWorkspaceNavActive("/knowledge", "/knowledge/oscillators", "?path=dsp-101")).toBe(
+      false
+    );
+    expect(
+      isWorkspaceNavActive(
+        "/paths",
+        "/knowledge/first-voice",
+        "?topic=oscillators&section=s1&path=dsp-101"
+      )
+    ).toBe(true);
+    expect(isWorkspaceNavActive("/knowledge", "/knowledge/oscillators", "")).toBe(true);
+    expect(isWorkspaceNavActive("/paths", "/knowledge/oscillators", "")).toBe(false);
   });
 });
