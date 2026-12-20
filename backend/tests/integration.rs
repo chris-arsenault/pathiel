@@ -3302,3 +3302,62 @@ async fn arconis_diagrams_and_uploads_enforce_publication_and_guide_parity() {
     .await;
     assert_eq!(ok_status, StatusCode::OK, "{ok_resp}");
 }
+
+#[tokio::test]
+async fn voltaflora_embeds_enforce_publication_checks_and_guide_parity() {
+    let (_container, app) = setup_app().await;
+    let state = LambdaState {
+        app,
+        api_base_url: "https://api.pathiel.ahara.io".into(),
+        allowed_origin: "https://pathiel.ahara.io".into(),
+    };
+
+    let guide = mcp_result(&state, "guide", json!({"topic":"links_and_markdown"})).await;
+    assert!(
+        guide["voltaflora"]["syntax"]
+            .as_str()
+            .unwrap()
+            .contains("```voltaflora")
+    );
+    assert!(
+        guide["voltaflora"]["seedbank_authoring"]
+            .as_str()
+            .unwrap()
+            .contains("api.voltaflora.ahara.io/mcp")
+    );
+
+    let (bad_status, bad_resp) = author_op(
+        &state,
+        "save_knowledge",
+        json!({
+            "id": "dsp:resonant-lowpass",
+            "kind": "concept",
+            "title": "Resonant Low-Pass Filtering",
+            "summary": "Explore cutoff and Q in a subtractive voice.",
+            "body": "```voltaflora\n{\"seedbank\":\"BAD SLUG!\",\"editable\":{\"params\":{\"filter.Cutoff\":[0.9,0.1]}}}\n```",
+        }),
+    )
+    .await;
+    assert_eq!(bad_status, StatusCode::BAD_REQUEST, "{bad_resp}");
+    assert_eq!(bad_resp["code"], "markdown_blocks");
+    assert_eq!(bad_resp["problems"][0]["code"], "voltaflora_seedbank");
+    assert_eq!(bad_resp["problems"][1]["code"], "voltaflora_editable");
+
+    let sha = "c".repeat(64);
+    let valid_body = format!(
+        ":::figure Subtractive cutoff sweep\n```voltaflora\n{{\"seedbank\":\"subtractive-lowpass-intro\",\"sha256\":\"{sha}\",\"modules\":[\"osc\",\"filter\",\"vca\"],\"editable\":{{\"params\":{{\"filter.Cutoff\":[0.15,0.9],\"filter.Res\":true}},\"analog\":[\"filter\"]}},\"inspect\":[\"scope\",\"spectrum\"],\"style\":\"Bass\",\"height\":520}}\n```\n:::"
+    );
+    let (ok_status, ok_resp) = author_op(
+        &state,
+        "save_knowledge",
+        json!({
+            "id": "dsp:resonant-lowpass",
+            "kind": "concept",
+            "title": "Resonant Low-Pass Filtering",
+            "summary": "Explore cutoff and Q in a subtractive voice.",
+            "body": valid_body,
+        }),
+    )
+    .await;
+    assert_eq!(ok_status, StatusCode::OK, "{ok_resp}");
+}

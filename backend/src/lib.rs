@@ -19,6 +19,7 @@ mod markdown_arconis;
 mod markdown_block_content;
 pub mod markdown_blocks;
 mod markdown_drawings;
+mod markdown_voltaflora;
 pub mod mcp;
 mod question_reviews;
 pub mod uploads;

@@ -198,6 +198,7 @@ fn markdown_guide() -> Value {
             "Use standard GitHub-flavored Markdown (headings, tables, lists, fenced code blocks). Raw HTML is sanitized.",
             "Inline math uses $...$ (KaTeX). A $$...$$ formula on a line of its own is set as a display equation; inside a sentence it stays in the line.",
             "Diagrams use fenced ```mermaid blocks (quote labels containing parentheses or brackets) or fenced ```arconis blocks (readonly pan-and-zoom Arconis canvas statements or JSON {\"url\":\"https://...\"} pointing to an uploaded .arconis file).",
+            "Synthesizer DSP exercises use fenced ```voltaflora blocks referencing a public Voltaflora Seedbank slug (with optional immutable 'sha256', visible 'modules', default-locked 'editable' allowlist, and live 'inspect' Scope/Spectrum panels).",
             "Images use ![description](address). Upload the image with create_upload and use the address it returns, or give the https address of an image already on the web. Put an image, drawing, diagram or widget in a ':::figure Caption' block to number and caption it.",
             "Embed reusable interactive widgets with fenced ```widget blocks containing either a widget ID or JSON {\"id\":\"ns:widget\",\"props\":{...},\"caption\":\"...\",\"height\":360}. Embedded widget IDs are validated and projected as 'embeds' links.",
             "Embed inline assessment launchers with fenced ```check blocks containing either an assessment ID or JSON {\"id\":\"ns:check\",\"title\":\"...\"}. Lessons can also attach assessments structurally via save_knowledge(..., assessments=[...]).",
@@ -207,6 +208,7 @@ fn markdown_guide() -> Value {
         "uploads": crate::uploads::guide(),
         "drawings": crate::guide_blocks::drawings_guide(),
         "arconis": crate::guide_blocks::arconis_guide(),
+        "voltaflora": crate::guide_blocks::voltaflora_guide(),
         "blocks": crate::guide_blocks::blocks_guide(),
         "relations": [
             "prerequisite (target must be understood before source; validated acyclic)",

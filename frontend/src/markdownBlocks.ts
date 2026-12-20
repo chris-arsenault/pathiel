@@ -36,6 +36,8 @@ export type CheckEmbedConfig = {
   title?: string;
 };
 
+export { parseVoltafloraEmbed, type VoltafloraEmbedConfig } from "./voltafloraEmbedConfig";
+
 export type ArconisEmbedConfig = {
   source?: string;
   url?: string;

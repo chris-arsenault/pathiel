@@ -12,6 +12,7 @@ use crate::{
     markdown_arconis,
     markdown_block_content::Content,
     markdown_drawings::{self, DrawingRule},
+    markdown_voltaflora,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -183,6 +184,7 @@ impl<'a> Frame<'a> {
 enum CheckedFence<'a> {
     Drawing(Vec<&'a str>),
     Arconis(Vec<&'a str>),
+    Voltaflora(Vec<&'a str>),
 }
 
 impl<'a> CheckedFence<'a> {
@@ -190,13 +192,16 @@ impl<'a> CheckedFence<'a> {
         match info.split_whitespace().next() {
             Some("svg") => Some(Self::Drawing(Vec::new())),
             Some("arconis") => Some(Self::Arconis(Vec::new())),
+            Some("voltaflora") => Some(Self::Voltaflora(Vec::new())),
             _ => None,
         }
     }
 
     fn push(&mut self, line: &'a str) {
         match self {
-            Self::Drawing(lines) | Self::Arconis(lines) => lines.push(line),
+            Self::Drawing(lines) | Self::Arconis(lines) | Self::Voltaflora(lines) => {
+                lines.push(line);
+            }
         }
     }
 }
@@ -308,6 +313,10 @@ impl<'a> Parser<'a> {
                 let found =
                     markdown_arconis::check(self.rules.drawing.max_bytes(), fence.line, &lines);
                 self.problems.extend(found);
+            }
+            Some(CheckedFence::Voltaflora(lines)) => {
+                self.problems
+                    .extend(markdown_voltaflora::check(fence.line, &lines));
             }
             None => {}
         }
@@ -702,5 +711,37 @@ mod tests {
         assert_eq!(pic_codes, ["4 arconis_inline_picture"]);
         let huge = format!("```arconis\n{}\n```", "node a \"box\"\n".repeat(20));
         assert_eq!(codes(&huge), ["1 arconis_too_large"]);
+    }
+
+    #[test]
+    fn checks_voltaflora_fences_for_seedbank_slug_sha256_and_editable_policy() {
+        assert!(codes("```voltaflora\nsubtractive-lowpass-intro\n```").is_empty());
+        let sha = "a".repeat(64);
+        let full = format!(
+            "```voltaflora\n{{\"seedbank\":\"subtractive-lowpass-intro\",\"sha256\":\"{sha}\",\"modules\":[\"osc\",\"filter\"],\"editable\":{{\"params\":{{\"filter.Cutoff\":[0.15,0.85],\"filter.Res\":true}},\"wires\":[\"osc.Out\",\"filter.In\"],\"mods\":[\"env.Env->filter.Cutoff\"],\"analog\":[\"filter\"],\"bypass\":[\"filter\"]}},\"inspect\":[\"scope\",\"spectrum\"],\"style\":\"Bass\",\"height\":480,\"caption\":\"Sweep cutoff\"}}\n```"
+        );
+        assert!(codes(&full).is_empty());
+        assert_eq!(codes("```voltaflora\n  \n```"), ["1 voltaflora_empty"]);
+        assert_eq!(
+            codes("```voltaflora\nNot A Slug!\n```"),
+            ["1 voltaflora_seedbank"]
+        );
+        assert_eq!(codes("```voltaflora\n{bad}\n```"), ["1 voltaflora_json"]);
+        assert_eq!(
+            codes(
+                "```voltaflora\n{\"seedbank\":\"ok-slug\",\"sha256\":\"short\",\"extra\":1}\n```"
+            ),
+            ["1 voltaflora_unknown_field", "1 voltaflora_sha256"]
+        );
+        assert_eq!(
+            codes(
+                "```voltaflora\n{\"seedbank\":\"ok-slug\",\"editable\":{\"params\":{\"filter.Cutoff\":[0.9,0.2]}}}\n```"
+            ),
+            ["1 voltaflora_editable"]
+        );
+        assert_eq!(
+            codes("```voltaflora\n{\"seedbank\":\"ok-slug\",\"height\":120}\n```"),
+            ["1 voltaflora_height"]
+        );
     }
 }

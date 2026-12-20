@@ -14,7 +14,7 @@ const USES: &[(&str, &str)] = &[
     ),
     (
         "figure",
-        "':::figure Caption' numbers and captions one visual: an image, a fenced svg drawing, a mermaid diagram, an arconis diagram or a widget. The caption takes inline Markdown and math. Add [narrow] for a small visual that should not fill the column.",
+        "':::figure Caption' numbers and captions one visual: an image, a fenced svg drawing, a mermaid diagram, an arconis diagram, a voltaflora synthesizer exercise or a widget. The caption takes inline Markdown and math. Add [narrow] for a small visual that should not fill the column.",
     ),
     (
         "definition",
@@ -202,7 +202,7 @@ pub(crate) fn blocks_guide() -> Value {
         "use": object(USES),
         "choosing": "Keep the explanation a lesson depends on in the main text. Use a block when it changes how the learner reads: a figure to show, a definition to state, an aside to add, columns or panels to set things next to each other, steps to pace, tabs to switch between views, a tree to show structure, an annotated equation to name the terms of a formula, a reveal to offer depth. Opening, stepping or switching a block records nothing about the learner.",
         "examples": object(EXAMPLES),
-        "errors": "A save whose body has an unknown block name, an unclosed block, a ':::' that closes nothing, a block in the wrong place, a tab or panel with no title, a term with no explanation, an invalid arconis block or a drawing the page cannot show whole fails with code 'markdown_blocks' and a 'problems' list of {line, code, message}. Nothing is published. Fix the lines and save again."
+        "errors": "A save whose body has an unknown block name, an unclosed block, a ':::' that closes nothing, a block in the wrong place, a tab or panel with no title, a term with no explanation, an invalid arconis or voltaflora block, or a drawing the page cannot show whole fails with code 'markdown_blocks' and a 'problems' list of {line, code, message}. Nothing is published. Fix the lines and save again."
     })
 }
 
@@ -227,6 +227,16 @@ pub(crate) fn arconis_guide() -> Value {
             drawing_max_bytes()
         ),
         "example": ":::figure First-order FIR delay tap\n```arconis\nstyle block fill #f8fafc line #475569\nnode x \"$x[n]$\" block\nnode z \"$z^{-1}$\" block right of x gap 60\nnode y \"$y[n]$\" block right of z gap 60\nx -> z -> y\n```\n:::"
+    })
+}
+
+/// How an author embeds a focused Voltaflora synthesizer exercise from Seedbank.
+pub(crate) fn voltaflora_guide() -> Value {
+    json!({
+        "syntax": "A fenced ```voltaflora block embeds a simplified, real-DSP Voltaflora Eurorack exercise backed by a published Seedbank item. Write either a plain Seedbank slug or a JSON object {\"seedbank\":\"<slug>\",\"sha256\":\"<64-hex>\",\"modules\":[\"osc\",\"filter\",\"vca\"],\"editable\":{...},\"inspect\":[\"scope\",\"spectrum\"],\"style\":\"Bass\",\"height\":480,\"caption\":\"...\"}.",
+        "policy": "Exercises are default-locked: the musical sequence/phrase and every control, jack, modulation depth, analog switch and bypass switch start locked so learners focus on one DSP concept at a time. Unlock specific capabilities under 'editable': 'params' (array of 'node.Param' strings or object mapping 'node.Param' to true or [minNorm, maxNorm] in 0..1), 'wires' (true or array of 'node.Port' sockets), 'mods' (true or array of 'dest.Param' / 'src.Port->dest.Param'), 'analog' (true or array of node IDs) and 'bypass' (true or array of node IDs).",
+        "seedbank_authoring": "Author and publish exercise patches, effects or projects in Voltaflora Seedbank via Voltaflora's MCP endpoint (https://api.voltaflora.ahara.io/mcp: get_guide, get_module_reference, validate_document, create_item with visibility='public'), then reference the returned 'slug' and pin 'sha256' to 'rootSha256'. 'Open in Voltaflora' opens the pinned base Seedbank item (?open=<slug>&component=<sha256>) without unsaved learner tweaks.",
+        "example": ":::figure Resonant low-pass harmonic roll-off\n```voltaflora\n{\"seedbank\":\"subtractive-lowpass-intro\",\"modules\":[\"osc\",\"filter\",\"vca\"],\"editable\":{\"params\":{\"filter.Cutoff\":[0.15,0.9],\"filter.Res\":true},\"analog\":[\"filter\"]},\"inspect\":[\"scope\",\"spectrum\"],\"style\":\"Bass\",\"height\":520}\n```\n:::"
     })
 }
 
@@ -292,6 +302,13 @@ mod tests {
             parsed_arconis.problems.is_empty(),
             "arconis guide example: {:?}",
             parsed_arconis.problems
+        );
+        let voltaflora_example = voltaflora_guide()["example"].as_str().unwrap().to_owned();
+        let parsed_voltaflora = parse(&voltaflora_example);
+        assert!(
+            parsed_voltaflora.problems.is_empty(),
+            "voltaflora guide example: {:?}",
+            parsed_voltaflora.problems
         );
     }
 }

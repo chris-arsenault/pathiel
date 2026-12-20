@@ -1,3 +1,4 @@
+import type { ComponentBundle } from "voltaflora/embed";
 import { getConfig } from "./config";
 import type { ContentPackage, PackageSummary } from "./types";
 
@@ -78,6 +79,39 @@ export async function fetchMediaBytes(url: string, signal?: AbortSignal): Promis
     throw new Error(`Could not load diagram file (${response.status}).`);
   }
   return new Uint8Array(await response.arrayBuffer());
+}
+
+function trimTrailingSlashes(raw: string): string {
+  let clean = raw.trim();
+  while (clean.endsWith("/")) {
+    clean = clean.slice(0, -1);
+  }
+  return clean;
+}
+
+export async function fetchVoltafloraBundle(
+  seedbank: string,
+  sha256?: string,
+  signal?: AbortSignal
+): Promise<ComponentBundle> {
+  const base = trimTrailingSlashes(getConfig().voltafloraApiBaseUrl);
+  const path = sha256
+    ? `/api/public/components/${encodeURIComponent(sha256)}/bundle`
+    : `/api/public/items/${encodeURIComponent(seedbank)}/bundle`;
+  const response = await fetch(`${base}${path}`, { method: "GET", signal });
+  if (!response.ok) {
+    throw new Error(`Could not load Voltaflora Seedbank exercise (${response.status}).`);
+  }
+  return (await response.json()) as ComponentBundle;
+}
+
+export function buildVoltafloraOpenUrl(seedbank: string, sha256?: string): string {
+  const base = trimTrailingSlashes(getConfig().voltafloraAppBaseUrl);
+  const params = new URLSearchParams({ open: seedbank });
+  if (sha256) {
+    params.set("component", sha256);
+  }
+  return `${base}/?${params.toString()}`;
 }
 
 export const itemHref = (id: string) => `/knowledge/${encodeURIComponent(id)}`;

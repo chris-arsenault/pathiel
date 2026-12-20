@@ -37,10 +37,12 @@ module "frontend" {
   og_artifact = module.ctx.og_server
 
   runtime_config = {
-    apiBaseUrl      = "https://${local.api_hostname}"
-    authIssuer      = module.ctx.cognito_issuer
-    authDomain      = module.ctx.cognito_domain
-    cognitoClientId = local.web_client_id
+    apiBaseUrl           = "https://${local.api_hostname}"
+    authIssuer           = module.ctx.cognito_issuer
+    authDomain           = module.ctx.cognito_domain
+    cognitoClientId      = local.web_client_id
+    voltafloraApiBaseUrl = "https://api.voltaflora.ahara.io"
+    voltafloraAppBaseUrl = "https://voltaflora.ahara.io"
   }
 
   og_config = {

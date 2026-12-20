@@ -17,6 +17,7 @@ import rehypeKatex from "rehype-katex";
 import rehypeHighlight from "rehype-highlight";
 import { itemHref } from "./api";
 import { ArconisEmbed } from "./ArconisEmbed";
+import { VoltafloraEmbed } from "./VoltafloraEmbed";
 import { ConceptPreview } from "./ConceptPreview";
 import { remarkDisplayMath } from "./displayMath";
 import { Enlargeable } from "./Enlarge";
@@ -38,7 +39,9 @@ const MERMAID_THEME = {
 const INLINE_REMARK_PLUGINS = [remarkGfm, remarkMath];
 const REMARK_PLUGINS = [...INLINE_REMARK_PLUGINS, remarkDisplayMath];
 // Fences the page draws itself reach their components as the text the author wrote.
-const HIGHLIGHT_OPTIONS = { plainText: ["svg", "mermaid", "widget", "check", "arconis"] };
+const HIGHLIGHT_OPTIONS = {
+  plainText: ["svg", "mermaid", "widget", "check", "arconis", "voltaflora"],
+};
 /**
  * `\term{n}{...}` marks part of a formula as term n of an annotated equation. It becomes a
  * `data-term` attribute, the only HTML attribute a formula is trusted to set.
@@ -219,6 +222,7 @@ function ItemLink({ id, children }: { id: string; children: ReactNode }) {
 const FENCE_VIEWS: Record<string, (code: string) => ReactNode> = {
   mermaid: (code) => <MermaidDiagram code={code} />,
   arconis: (code) => <ArconisEmbed raw={code} />,
+  voltaflora: (code) => <VoltafloraEmbed raw={code} />,
   widget: (code) => <EmbeddedWidget raw={code} />,
   check: (code) => <EmbeddedCheck raw={code} />,
   svg: (code) => <Drawing code={code} />,

@@ -65,6 +65,9 @@ importers:
       remark-math:
         specifier: ^6.0.0
         version: 6.0.0
+      voltaflora:
+        specifier: git+https://github.com/chris-arsenault/voltaflora.git#main&path:/frontend
+        version: https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/4afdd71f210c3a53e3db95a0feb7577746890f2b#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
       '@ahara/standards':
         specifier: github:chris-arsenault/ahara-standards
@@ -3063,6 +3066,13 @@ packages:
         optional: true
       jsdom:
         optional: true
+
+  voltaflora@https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/4afdd71f210c3a53e3db95a0feb7577746890f2b#path:/frontend:
+    resolution: {path: /frontend, tarball: https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/4afdd71f210c3a53e3db95a0feb7577746890f2b}
+    version: 40.0.0
+    peerDependencies:
+      react: ^19.0.0
+      react-dom: ^19.0.0
 
   w3c-xmlserializer@5.0.0:
     resolution: {integrity: sha512-o8qghlI8NZHU1lLPrpi2+Uq7abh4GGPpYANlalzWxyWteJOCsr/P+oPBA49TOLu5FTZO4d3F9MnWJfiMo4BkmA==}
@@ -6699,6 +6709,12 @@ snapshots:
       - terser
       - tsx
       - yaml
+
+  voltaflora@https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/4afdd71f210c3a53e3db95a0feb7577746890f2b#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      esbuild: 0.25.12
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   w3c-xmlserializer@5.0.0:
     dependencies:

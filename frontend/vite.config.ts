@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { build, defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { voltaflora } from "voltaflora/vite";
 
 // CloudFront routes /assets/* to static storage and caches each URL for a year.
 // Emit the standalone shell with a content hash and pass its URL to the host.
@@ -73,7 +74,7 @@ function serveWidgetRuntimeInDev(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), widgetRuntimeAssets(), serveWidgetRuntimeInDev()],
+  plugins: [voltaflora(), react(), widgetRuntimeAssets(), serveWidgetRuntimeInDev()],
   build: {
     rollupOptions: {
       output: {
