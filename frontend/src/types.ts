@@ -259,7 +259,7 @@ export type OrientPath = {
   total_topics: number;
   next_topic?: { id: string; title: string } | null;
 };
-export type ActorRole = "anonymous" | "learner" | "author";
+export type ActorRole = "anonymous" | "learner" | "author" | "admin";
 export type ActorInfo = {
   authenticated: boolean;
   role: ActorRole;

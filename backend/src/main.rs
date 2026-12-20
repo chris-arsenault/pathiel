@@ -132,7 +132,9 @@ fn local_actor() -> Actor {
     match env::var("PATHIEL_LOCAL_ROLE").as_deref() {
         Ok("anonymous") => Actor::anonymous(),
         Ok("learner") => Actor::authenticated(learner, Role::Learner),
-        _ => Actor::authenticated(learner, Role::Author),
+        Ok("author") => Actor::authenticated(learner, Role::Author),
+        Ok("admin") | Err(env::VarError::NotPresent) => Actor::authenticated(learner, Role::Admin),
+        _ => panic!("PATHIEL_LOCAL_ROLE must be anonymous, learner, author or admin"),
     }
 }
 

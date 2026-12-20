@@ -1,4 +1,4 @@
-//! Withdraw questions and assessments without removing revision-pinned history.
+//! Withdraw library items without removing revision-pinned history.
 use crate::{
     content::{Store, lock_publication, publish_items_in_tx},
     domain::{Content, Document, RevisionGuard, RevisionProvenance, UpsertItem, valid_id},
@@ -8,6 +8,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
 use std::collections::{HashMap, HashSet};
+
+pub(crate) const AUTHOR_KINDS: &[&str] = &["question", "assessment", "widget"];
+pub(crate) const ADMIN_KINDS: &[&str] = &["path", "topic", "lesson"];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,12 +26,13 @@ fn validate_items(items: &[DeleteItem]) -> Result<Vec<&str>> {
     }
     let mut seen = HashSet::new();
     for item in items {
-        if !matches!(item.kind.as_str(), "question" | "assessment" | "widget")
+        if (!AUTHOR_KINDS.contains(&item.kind.as_str())
+            && !ADMIN_KINDS.contains(&item.kind.as_str()))
             || !valid_id(&item.id)
             || item.expected_revision.is_some_and(|rev| rev < 1)
         {
             return Err(Error::Invalid(
-                "each deletion requires a question, assessment, or widget, a valid ID and, if supplied, a positive expected_revision".into(),
+                "each deletion requires a supported kind, a valid ID and, if supplied, a positive expected_revision".into(),
             ));
         }
         if !seen.insert(&item.id) {

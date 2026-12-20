@@ -1,3 +1,4 @@
+import { DeleteCurriculum } from "./DeleteCurriculum";
 import { GuidanceRecord } from "./GuidanceLinks";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -194,6 +195,7 @@ function StudioEditor({
   editId,
   kind,
   pathId,
+  onDeleted,
   onSaved,
 }: {
   index: StudioIndex;
@@ -201,6 +203,7 @@ function StudioEditor({
   kind: string;
   pathId?: string;
   onSaved: (s: Saved) => void;
+  onDeleted: (message: string) => void;
 }) {
   const entry = editId ? (index.byId.get(editId) ?? null) : null;
   if (editId && !entry) {
@@ -212,7 +215,12 @@ function StudioEditor({
   }
   return (
     <>
-      <EditorHead entry={entry} kind={kind} />
+      <div className="studio-heading">
+        <EditorHead entry={entry} kind={kind} />
+        {entry && (
+          <DeleteCurriculum key={editId} entry={entry} index={index} onDeleted={onDeleted} />
+        )}
+      </div>
       <Editor
         key={`${editId || "new"}:${kind}`}
         kind={kind}
@@ -247,10 +255,28 @@ function Studio({
   );
 }
 
+function StudioResult({
+  result,
+  index,
+  editId,
+}: {
+  result: Saved | string;
+  index: StudioIndex;
+  editId: string;
+}) {
+  if (typeof result !== "string") return <SavedBanner saved={result} index={index} />;
+  if (editId) return null;
+  return (
+    <div className="banner banner-ok" role="status">
+      <Check size={15} /> {result}
+    </div>
+  );
+}
+
 function AuthoringWorkspace() {
   const [params, setParams] = useSearchParams();
   const index = useStudioIndex();
-  const [saved, setSaved] = useState<Saved | null>(null);
+  const [result, setResult] = useState<Saved | string | null>(null);
   const transfer = params.get("view") === "transfer";
   const editId = params.get("edit") ?? "";
   const newKind = params.get("new") ?? "";
@@ -259,7 +285,7 @@ function AuthoringWorkspace() {
   const { reload } = index;
   const onSaved = useCallback(
     (s: Saved) => {
-      setSaved(s);
+      setResult(s);
       reload();
       if (newKind !== "branch") {
         setParams({ edit: s.id });
@@ -269,12 +295,20 @@ function AuthoringWorkspace() {
   );
   const go = useCallback(
     (next: Record<string, string>) => {
-      setSaved(null);
+      setResult(null);
       setParams(next);
     },
     [setParams]
   );
   const filter = params.get("kind");
+  const onDeleted = useCallback(
+    (message: string) => {
+      setResult(message);
+      setParams(filter ? { kind: filter } : {}, { replace: true });
+      reload();
+    },
+    [filter, reload, setParams]
+  );
   const select = useCallback(
     (id: string) => go(filter ? { edit: id, kind: filter } : { edit: id }),
     [go, filter]
@@ -287,12 +321,13 @@ function AuthoringWorkspace() {
       {transfer && <BulkTransferTab />}
       {!transfer && (
         <Studio index={index} editId={editId} onSelect={select}>
-          {saved && <SavedBanner saved={saved} index={index} />}
+          {result && <StudioResult result={result} index={index} editId={editId} />}
           <StudioEditor
             index={index}
             editId={editId}
             kind={kind}
             pathId={params.get("path") ?? undefined}
+            onDeleted={onDeleted}
             onSaved={onSaved}
           />
         </Studio>

@@ -324,7 +324,11 @@ An uploaded file is public to anyone who has its address, and the address never 
 
 ## Withdrawing material
 
-Use `delete_question`, `delete_assessment` or `delete_widget` for one item. Use `batch_delete` for a related set of distinct identities. Remove references from surviving documents first. A selected withdrawal can include a positive revision guard. Withdrawing one assessment leaves its questions available.
+The configured owner has the admin role. In **Authoring**, open a published path, topic or lesson and choose **Delete**. The confirmation starts with just that item. You can also select related topics and lessons to withdraw together. Quizzes and practice sets stay published. A question or assessment draw targeting a topic blocks its removal until you change that reference or withdraw the referring item.
+
+For HTTP and MCP, check that `orient().actor.role` is `admin` before using `delete_path`, `delete_topic` or `delete_lesson`. Each takes an `id` and optional `expected_revision`. Admins can also include these kinds in `batch_delete`. A path deletion by itself keeps its topics and lessons.
+
+Authors can use `delete_question`, `delete_assessment` or `delete_widget` for one item. Use `batch_delete` for a related set of distinct identities. Remove references from surviving documents first. A selected withdrawal can include a positive revision guard. Withdrawing one assessment leaves its questions available.
 
 ```json
 {"items":[{"kind":"assessment","id":"example:quiz"},{"kind":"question","id":"example:q"}]}

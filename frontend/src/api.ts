@@ -33,6 +33,30 @@ export function apiUrl(path: string): string {
   return `${base}${path}`;
 }
 
+type ContentReference = { source_id: string; target_id: string };
+
+export class ContentInUseError extends Error {
+  constructor(readonly references: ContentReference[]) {
+    super("Other published items still reference this selection.");
+  }
+}
+
+async function responseError(response: Response): Promise<Error> {
+  const error = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    message?: string;
+    code?: string;
+    references?: ContentReference[];
+  };
+  if (error.code === "content_in_use" && error.references?.length) {
+    return new ContentInUseError(error.references);
+  }
+  if (error.code === "revision_conflict") {
+    return new Error(`${error.error}. Reload the page and review the latest revision.`);
+  }
+  return new Error(error.error || error.message || `Request failed (${response.status})`);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -45,11 +69,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
   });
   if (!response.ok) {
-    const error = (await response.json().catch(() => ({}))) as {
-      error?: string;
-      message?: string;
-    };
-    throw new Error(error.error || error.message || `Request failed (${response.status})`);
+    throw await responseError(response);
   }
   return response.json() as Promise<T>;
 }

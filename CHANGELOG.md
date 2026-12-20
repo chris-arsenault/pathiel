@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The admin can withdraw paths, topics and lessons in Authoring or through HTTP and MCP. The app keeps quizzes, practice sets and learner history and shows any references that block deletion.
 - Authors can set learning outcomes and exclusions on a path. Learners see scope limits and optional sources under **Beyond this path**.
 - A topic opens with its next lesson and overview. Each study route section expands and collapses, and states its objectives with their concepts. Supporting material, lesson concepts and long connection lists open on request.
 - Knowledge opens as a tree of collections. A collection expands to its path's topics in study order, and a topic to its lessons, concepts, sources and assessments. Browsing and search cover every published item instead of the first 200.

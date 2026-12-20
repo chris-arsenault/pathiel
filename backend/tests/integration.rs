@@ -519,6 +519,9 @@ async fn assert_learner_restrictions(state: &LambdaState) {
         ("search", json!({"kind":"question"})),
         ("delete_question", json!({})),
         ("delete_assessment", json!({})),
+        ("delete_path", json!({"id":"dl:path"})),
+        ("delete_topic", json!({"id":"dl:opt"})),
+        ("delete_lesson", json!({"id":"dl:lesson"})),
     ] {
         let (status, _) = http_json(
             state,
@@ -845,7 +848,7 @@ async fn deletion_rejects_unauthorized_stale_or_referenced_content_atomically() 
     for items in [
         json!([]),
         json!([a, a]),
-        json!([a,{"kind":"topic","id":"dl:moe","expected_revision":1}]),
+        json!([a,{"kind":"concept","id":"dl:adamw","expected_revision":1}]),
     ] {
         assert_eq!(
             author_op(&state, "batch_delete", json!({"items":items}))
@@ -1061,6 +1064,117 @@ async fn mcp_result(state: &LambdaState, operation: &str, args: Value) -> Value 
     let response = mcp_call_json(state, "alice", operation, args).await;
     assert_eq!(response["result"]["isError"], false, "{response}");
     response["result"]["structuredContent"]["result"].clone()
+}
+
+#[tokio::test]
+async fn only_the_owner_can_withdraw_curriculum_and_history_survives() {
+    let (_container, state) = seeded_state().await;
+    let store = &state.app.store;
+    store.grant_author("carol", Some("alice")).await.unwrap();
+    let orient = mcp_result(&state, "orient", json!({})).await;
+    assert_eq!(orient["actor"]["role"], "admin");
+    assert_eq!(orient["actor"]["can_author"], true);
+    mcp_result(&state, "batch_save", json!({"items":[
+        {"kind":"lesson","id":"dl:lesson","title":"Lesson","instructional_design":lesson_design(&[]),
+         "assessments":["dl:opt-quiz"]},
+        {"kind":"topic","id":"dl:topic","title":"Topic","materials":["dl:lesson"]},
+        {"kind":"path","id":"dl:route","title":"Route","primary":["dl:topic"],"goal":"Study",
+         "assessments":["dl:opt-quiz"]}
+    ]})).await;
+    mcp_result(
+        &state,
+        "record_activity",
+        json!({"id":"dl:lesson","event":"completed","path_id":"dl:route"}),
+    )
+    .await;
+    for (kind, id) in [
+        ("path", "dl:route"),
+        ("topic", "dl:topic"),
+        ("lesson", "dl:lesson"),
+    ] {
+        let denied = http_json(
+            &state,
+            "POST",
+            &format!("/api/operations/delete_{kind}"),
+            Some("carol"),
+            Some(json!({"id":id})),
+        )
+        .await;
+        assert_eq!(denied.0, StatusCode::FORBIDDEN);
+        let mixed = mcp_call_json(
+            &state,
+            "carol",
+            "batch_delete",
+            json!({"items":[
+                {"kind":"assessment","id":"dl:opt-quiz"},{"kind":kind,"id":id}
+            ]}),
+        )
+        .await;
+        assert_eq!(mixed["result"]["structuredContent"]["code"], "forbidden");
+    }
+    let blocked = author_op(&state, "delete_lesson", json!({"id":"dl:lesson"})).await;
+    assert_eq!(blocked.1["references"][0]["source_id"], "dl:topic");
+    let stale = author_op(
+        &state,
+        "delete_path",
+        json!({"id":"dl:route","expected_revision":2}),
+    )
+    .await;
+    assert_eq!(stale.1["code"], "revision_conflict");
+    let removed = mcp_result(
+        &state,
+        "delete_path",
+        json!({"id":"dl:route","expected_revision":1}),
+    )
+    .await;
+    assert_eq!(removed["deleted"], json!(["dl:route"]));
+    assert_eq!(
+        author_op(&state, "delete_topic", json!({"id":"dl:topic"}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    mcp_result(&state, "delete_lesson", json!({"id":"dl:lesson"})).await;
+    assert!(store.get_doc("dl:opt-quiz").await.is_ok());
+    let orient = mcp_result(&state, "orient", json!({})).await;
+    assert_eq!(orient["paths"].as_array().unwrap().len(), 1);
+    assert_eq!(orient["recent_activity"][0]["item_id"], "dl:lesson");
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM content_deletions d
+        JOIN content_revisions r ON r.item_id=d.item_id AND r.revision=d.revision
+        WHERE d.provenance->>'actor'='alice' AND d.revision=1",
+    )
+    .fetch_one(&store.pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 3);
+}
+
+#[tokio::test]
+async fn admin_batch_respects_surviving_references_and_only_withdraws_selected_items() {
+    let (_container, state) = seeded_state().await;
+    let items = json!({"items":[{"kind":"path","id":"dl:path"},{"kind":"topic","id":"dl:moe"}]});
+    let blocked = author_op(&state, "batch_delete", items.clone()).await;
+    assert_eq!(
+        blocked.1["references"],
+        json!([{"target_id":"dl:moe","source_id":"dl:moe-bias"}])
+    );
+    assert!(state.app.store.get_doc("dl:path").await.is_ok());
+    mcp_result(
+        &state,
+        "save_knowledge",
+        json!({"id":"dl:moe-bias","body":"No reference."}),
+    )
+    .await;
+    assert_eq!(
+        mcp_result(&state, "batch_delete", items).await["changed"],
+        2
+    );
+    let blocked = author_op(&state, "delete_topic", json!({"id":"dl:opt"})).await;
+    assert_eq!(blocked.1["references"][0]["source_id"], "dl:q-choice");
+    for id in ["dl:opt", "dl:q-choice", "dl:opt-quiz"] {
+        assert!(state.app.store.get_doc(id).await.is_ok());
+    }
 }
 
 #[tokio::test]

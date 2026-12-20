@@ -14,7 +14,7 @@ curl -fsS http://127.0.0.1:8080/api/operations/orient \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
-The health response identifies the local runtime. Inspect `actor.can_author` in the second response. The default local identity is an author. To exercise a learner account, restart the backend with `PATHIEL_LOCAL_ROLE=learner make backend`. Use `PATHIEL_LOCAL_ROLE=anonymous` to exercise public access. Set `PATHIEL_LOCAL_LEARNER` to distinguish local accounts.
+The health response identifies the local runtime. Inspect `actor.can_author` in the second response. The default local identity is an admin. Use `PATHIEL_LOCAL_ROLE=author make backend` to exercise an author grant. To exercise a learner account, restart the backend with `PATHIEL_LOCAL_ROLE=learner make backend`. Use `PATHIEL_LOCAL_ROLE=anonymous` to exercise public access. Set `PATHIEL_LOCAL_LEARNER` to distinguish local accounts.
 
 In the widget editor, a missing runtime file means Vite needs the standalone build. Run `pnpm run build:widget-runtime` in `frontend/` after changing the runtime. The production frontend build includes it.
 
@@ -55,6 +55,6 @@ The [platform integration guide](https://github.com/chris-arsenault/ahara/blob/m
 | Files | The [media bucket and its distribution](../infrastructure/terraform/media.tf) serve uploads at `https://media.pathiel.ahara.io`. The bucket is private and CloudFront reads it. Lambda receives `MEDIA_BUCKET` and `MEDIA_BASE_URL` and signs upload addresses with its execution role, which may add objects to the bucket and nothing else. |
 | Persistence | [Lambda](../backend/src/bin/pathiel_api.rs) uses `lambda_http` and a PostgreSQL pool on shared RDS. [Database setup](../backend/src/db.rs) configures TLS with rustls, ring and the embedded RDS CA bundle. |
 
-The configured owner and subjects with an author grant can publish. The administration commands `pathiel grant-author` and `pathiel revoke-author` take a subject ID and act on the configured database. Revoking a grant leaves the configured owner's authority intact.
+The configured owner and subjects with an author grant can publish. Only the configured owner has the admin role and can withdraw paths, topics and lessons. The administration commands `pathiel grant-author` and `pathiel revoke-author` take a subject ID and act on the configured database. Revoking a grant leaves the configured owner's authority intact.
 
 For oversized writes, split independent items into smaller batches. Keep mutually dependent new items together. For large package downloads, request gzip support. The [Lambda adapter](../backend/src/lambda_api.rs) defines request limits and compression behavior.

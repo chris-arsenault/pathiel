@@ -8,6 +8,7 @@ use crate::error::{Error, Result};
 pub enum Role {
     Learner,
     Author,
+    Admin,
 }
 
 impl Role {
@@ -15,6 +16,7 @@ impl Role {
         match self {
             Self::Learner => "learner",
             Self::Author => "author",
+            Self::Admin => "admin",
         }
     }
 }
@@ -59,10 +61,14 @@ impl Actor {
         matches!(
             self,
             Self::Authenticated {
-                role: Role::Author,
+                role: Role::Author | Role::Admin,
                 ..
             }
         )
+    }
+
+    pub fn is_admin(&self) -> bool {
+        self.role() == Some(Role::Admin)
     }
 
     pub fn require_user(&self) -> Result<&str> {
@@ -83,7 +89,7 @@ impl Actor {
             )),
             Self::Authenticated {
                 sub,
-                role: Role::Author,
+                role: Role::Author | Role::Admin,
             } => Ok(sub.as_str()),
         }
     }

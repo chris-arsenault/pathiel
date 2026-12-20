@@ -2168,19 +2168,69 @@ textarea.code {
   gap: 18px;
   max-width: 780px;
 }
+.studio-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 780px;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.delete-item {
+  color: var(--alert);
+}
+.delete-item:hover {
+  background: var(--alert-wash);
+}
+.delete-dialog {
+  width: min(480px, 92vw);
+  padding: 22px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+}
+.delete-dialog::backdrop {
+  background: rgb(29 32 37 / 38%);
+}
+.delete-dialog[open],
+.delete-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.delete-dialog fieldset {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.delete-dialog fieldset .btn {
+  align-self: flex-start;
+  margin-bottom: 4px;
+}
+.delete-options,
+.delete-dialog ul {
+  max-height: 28vh;
+  overflow: auto;
+}
+.delete-dialog .editor-footer-row {
+  justify-content: flex-end;
+}
+.confirm-delete {
+  background: var(--alert);
+  color: white;
+}
 .editor-head {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-bottom: 18px;
 }
 .editor-title {
   font-size: 18px;
   font-weight: 600;
-}
-h2.editor-title:only-child,
-.studio-editor > h2.editor-title {
-  margin-bottom: 18px;
 }
 .editor-footer {
   position: sticky;

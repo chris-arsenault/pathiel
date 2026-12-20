@@ -2,7 +2,7 @@ use crate::{
     assessment::{EvaluationInput, ReviewAttemptInput},
     auth::{Actor, Role},
     content::{SaveBranchRequest, SearchPage, Store},
-    deletion::DeleteItem,
+    deletion::{ADMIN_KINDS, AUTHOR_KINDS, DeleteItem},
     domain::*,
     error::{Error, Result},
     guide, instructional_design,
@@ -42,7 +42,9 @@ impl Application {
 
     pub async fn resolve_actor(&self, sub: &str) -> Result<Actor> {
         let is_owner = self.owner_subject.as_deref() == Some(sub);
-        let role = if is_owner || self.store.is_author(sub).await? {
+        let role = if is_owner {
+            Role::Admin
+        } else if self.store.is_author(sub).await? {
             Role::Author
         } else {
             Role::Learner
@@ -358,23 +360,31 @@ fn parse_batch_item(item: &Value, default_collection: Option<&str>) -> Result<Up
     Ok(parsed)
 }
 
-fn parse_deletions(operation: &str, args: &Value) -> Result<Vec<DeleteItem>> {
-    if operation == "batch_delete" {
-        return serde_json::from_value(required_field(args, "items")?)
-            .map_err(|e| Error::Invalid(format!("invalid deletion items: {e}")));
-    }
-    let kind = match operation {
-        "delete_question" => "question",
-        "delete_assessment" => "assessment",
-        "delete_widget" => "widget",
-        _ => return Err(Error::Invalid("unknown deletion operation".into())),
+fn parse_deletions(actor: &Actor, operation: &str, args: &Value) -> Result<Vec<DeleteItem>> {
+    let items: Vec<DeleteItem> = if operation == "batch_delete" {
+        serde_json::from_value(required_field(args, "items")?)
+            .map_err(|e| Error::Invalid(format!("invalid deletion items: {e}")))?
+    } else {
+        let kind = operation
+            .strip_prefix("delete_")
+            .filter(|k| AUTHOR_KINDS.contains(k) || ADMIN_KINDS.contains(k))
+            .ok_or_else(|| Error::Invalid("unknown deletion operation".into()))?;
+        vec![DeleteItem {
+            kind: kind.into(),
+            id: required(args, "id")?.to_owned(),
+            expected_revision: expected_revision(args)?,
+        }]
     };
-    let expected_revision = expected_revision(args)?;
-    Ok(vec![DeleteItem {
-        kind: kind.into(),
-        id: required(args, "id")?.to_owned(),
-        expected_revision,
-    }])
+    if !actor.is_admin()
+        && items
+            .iter()
+            .any(|item| ADMIN_KINDS.contains(&item.kind.as_str()))
+    {
+        return Err(Error::Forbidden(
+            "admin role required to delete paths, topics or lessons".into(),
+        ));
+    }
+    Ok(items)
 }
 
 fn is_single_upsert(operation: &str) -> bool {
@@ -613,12 +623,9 @@ impl Application {
             actor.require_author()?;
             return Ok(Some(check_widget_source(args)?));
         }
-        if matches!(
-            operation,
-            "delete_question" | "delete_assessment" | "delete_widget" | "batch_delete"
-        ) {
+        if operation == "batch_delete" || operation.starts_with("delete_") {
             let user = actor.require_author()?;
-            let items = parse_deletions(operation, args)?;
+            let items = parse_deletions(actor, operation, args)?;
             let prov = build_provenance(user, args, operation)?;
             return Ok(Some(self.store.delete_items(items, &prov).await?));
         }

@@ -155,7 +155,7 @@ impl Error {
                 "code": "content_in_use",
                 "error": message,
                 "references": links.iter().map(|(target,source)| json!({"target_id":target,"source_id":source})).collect::<Vec<_>>(),
-                "next_action": "Remove the listed references first. Use save_guidance for guidance exemplar lists, or include dependent assessments in the same batch_delete. Up to 25 references are shown."
+                "next_action": "Remove the listed references first. Use save_guidance for guidance exemplar lists, or include referring items in batch_delete if authorized and intended for deletion. Up to 25 references are shown."
             }),
             Self::DeletedId(id) => json!({
                 "code": "deleted_id",

@@ -5,6 +5,7 @@
 use crate::{
     application::{Application, Client},
     auth::Actor,
+    deletion::{ADMIN_KINDS, AUTHOR_KINDS},
     domain::GUIDANCE_SCOPES,
 };
 use serde_json::{Value, json};
@@ -526,11 +527,18 @@ const DELETE_TOOLS: &[&str] = &[
     "delete_question",
     "delete_assessment",
     "delete_widget",
+    "delete_path",
+    "delete_topic",
+    "delete_lesson",
     "batch_delete",
     "delete_question_bank",
 ];
 
-fn deletion_tools() -> Vec<Value> {
+fn deletion_tools(admin: bool) -> Vec<Value> {
+    let mut kinds = AUTHOR_KINDS.to_vec();
+    if admin {
+        kinds.extend_from_slice(ADMIN_KINDS);
+    }
     let revision = json!({"type":"integer", "minimum":1, "maximum":i32::MAX});
     let single = json!({
         "id": string(), "expected_revision": revision
@@ -538,32 +546,23 @@ fn deletion_tools() -> Vec<Value> {
     let item = schema(
         json!({
             "id": string(), "expected_revision": revision,
-            "kind": {"enum":["question","assessment","widget"], "type":"string"}
+            "kind": {"enum":kinds, "type":"string"}
         }),
         &["id", "kind"],
     );
-    vec![
-        tool(
-            "delete_question",
-            "Withdraw a question from publication and review, preserving pinned attempts. Remove published references first.",
-            single.clone(),
-            &["id"],
-            false,
-        ),
-        tool(
-            "delete_assessment",
-            "Withdraw an assessment after unlinking it from paths, topics, sections and lessons. Its questions remain available unless separately deleted.",
-            single.clone(),
-            &["id"],
-            false,
-        ),
-        tool(
-            "delete_widget",
-            "Withdraw a widget from publication while preserving revision history. Remove published embeds and links first.",
-            single,
-            &["id"],
-            false,
-        ),
+    let mut tools = kinds.iter().map(|kind| {
+        let description = match *kind {
+            "question" => "Withdraw a question from publication and review, preserving pinned attempts. Remove published references first.",
+            "assessment" => "Withdraw an assessment after unlinking it from paths, topics, sections and lessons. Its questions remain available unless separately deleted.",
+            "widget" => "Withdraw a widget from publication while preserving revision history. Remove published embeds and links first.",
+            "path" => "Admin only. Withdraw one path. Topics, lessons, assessments and learner history remain.",
+            "topic" => "Admin only. Withdraw one topic. Lessons and assessments remain. Remove incoming references first or use batch_delete.",
+            "lesson" => "Admin only. Withdraw one lesson. Assessments and learner history remain. Remove incoming references first or use batch_delete.",
+            _ => unreachable!("unsupported deletion kind"),
+        };
+        tool(&format!("delete_{kind}"), description, single.clone(), &["id"], false)
+    }).collect::<Vec<_>>();
+    tools.extend([
         tool(
             "delete_question_bank",
             "Withdraw ALL questions and assessments in one exact collection and remove them from its path, topic, section and lesson assessment lists. Other published references block the entire change. Keeps learner history.",
@@ -573,14 +572,15 @@ fn deletion_tools() -> Vec<Value> {
         ),
         tool(
             "batch_delete",
-            "Atomically withdraw specified assessments, questions, and widgets. References from other published items block the batch. Historical attempts remain available.",
+            "Atomically withdraw only the specified items. References from other published items block the batch. Historical attempts remain available.",
             json!({
                 "items": {"type":"array", "minItems":1, "items":item}
             }),
             &["items"],
             false,
         ),
-    ]
+    ]);
+    tools
 }
 
 fn assessment_tools() -> Vec<Value> {
@@ -761,9 +761,13 @@ fn learner_memory_tools() -> Vec<Value> {
 }
 
 pub fn tools() -> Vec<Value> {
+    catalog(true)
+}
+
+fn catalog(admin: bool) -> Vec<Value> {
     let mut all = orientation_and_reading_tools();
     all.extend(authoring_tools());
-    all.extend(deletion_tools());
+    all.extend(deletion_tools(admin));
     all.extend(assessment_tools());
     all.extend(learner_memory_tools());
     all
@@ -814,9 +818,9 @@ const AUTHOR_ONLY_TOOLS: &[&str] = &[
 
 fn tools_for_actor(actor: &Actor) -> Vec<Value> {
     if actor.can_author() {
-        return tools();
+        return catalog(actor.is_admin());
     }
-    tools()
+    catalog(false)
         .into_iter()
         .filter(|t| {
             t["name"].as_str().is_none_or(|name| {
@@ -893,7 +897,7 @@ mod tests {
 
     #[test]
     fn authoring_tools_do_not_require_manual_bookkeeping() {
-        let list = tools_for_actor(&Actor::authenticated("owner", Role::Author));
+        let list = tools_for_actor(&Actor::authenticated("owner", Role::Admin));
         let input = |name: &str| &list.iter().find(|t| t["name"] == name).unwrap()["inputSchema"];
         for name in AUTHOR_ONLY_TOOLS.iter().chain(DELETE_TOOLS) {
             let schema = input(name);
@@ -1025,8 +1029,31 @@ mod tests {
     }
 
     #[test]
+    fn only_admins_discover_curriculum_deletion_in_single_and_batch_tools() {
+        for role in [Role::Author, Role::Admin] {
+            let list = tools_for_actor(&Actor::authenticated("user", role));
+            let batch = list
+                .iter()
+                .find(|tool| tool["name"] == "batch_delete")
+                .unwrap();
+            let kinds = batch["inputSchema"]["properties"]["items"]["items"]["properties"]["kind"]
+                ["enum"]
+                .as_array()
+                .unwrap();
+            for kind in ["path", "topic", "lesson"] {
+                assert_eq!(kinds.contains(&json!(kind)), role == Role::Admin);
+                assert_eq!(
+                    list.iter().any(|t| t["name"] == format!("delete_{kind}")),
+                    role == Role::Admin
+                );
+            }
+            assert!(kinds.contains(&json!("question")));
+        }
+    }
+
+    #[test]
     fn deletion_tools_are_marked_destructive() {
-        let list = tools_for_actor(&Actor::authenticated("owner", Role::Author));
+        let list = tools_for_actor(&Actor::authenticated("owner", Role::Admin));
         for name in DELETE_TOOLS {
             let entry = list.iter().find(|t| t["name"] == *name).unwrap();
             assert_eq!(entry["annotations"]["destructiveHint"], true);
