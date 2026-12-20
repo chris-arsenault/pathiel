@@ -13,7 +13,7 @@ import {
   type Identity,
   type Saved,
 } from "./formState";
-import { type IndexEntry, type StudioIndex } from "./authoringIndex";
+import { keepLinks, linkTargets, type IndexEntry, type StudioIndex } from "./authoringIndex";
 import type { Document, PathData } from "./types";
 
 export type EditorProps = {
@@ -24,6 +24,7 @@ export type EditorProps = {
 
 const TOPIC_KINDS = ["topic"];
 const ASSESSMENT_KINDS = ["assessment"];
+const PATH_KINDS = ["path"];
 
 export { KnowledgeForm } from "./KnowledgeForm";
 export { ResourceForm } from "./ResourceForm";
@@ -39,17 +40,24 @@ function initialPath(doc: Document | undefined) {
     outcomes: data.outcomes ?? [],
     exclusions: data.exclusions ?? [],
     authoring_emphasis: data.authoring_emphasis ?? "",
+    before: linkTargets(doc?.links, "prerequisite"),
+    after: linkTargets(doc?.links, "progression"),
+    related: linkTargets(doc?.links, "related"),
   };
 }
 
-function pathPayload(
-  d: ReturnType<typeof initialPath>,
-  identity: Identity,
-  existing: IndexEntry | null
-) {
+type PathDraft = ReturnType<typeof initialPath>;
+
+function pathPayload(d: PathDraft, identity: Identity, existing: IndexEntry | null) {
   return {
     ...envelope(identity, existing),
     ...carried(existing?.document),
+    links: [
+      ...keepLinks(existing?.document.links, ["prerequisite", "progression", "related"]),
+      ...d.before.map((target_id) => ({ target_id, relation: "prerequisite" })),
+      ...d.after.map((target_id) => ({ target_id, relation: "progression" })),
+      ...d.related.map((target_id) => ({ target_id, relation: "related" })),
+    ],
     title: d.title.trim(),
     summary: d.summary,
     goal: d.goal,
@@ -61,6 +69,36 @@ function pathPayload(
     authoring_emphasis: d.authoring_emphasis,
     body: d.body,
   };
+}
+
+const CONNECTIONS = [
+  { name: "before", label: "Take first", hint: "Paths that lead into this one." },
+  { name: "after", label: "Continue with", hint: "Paths that follow this one." },
+  { name: "related", label: "Related paths", hint: "Companions with no set order." },
+] as const;
+
+/** Links to other paths. Paths that follow one another are listed together in order. */
+function PathConnections({
+  draft,
+  field,
+  options,
+}: {
+  draft: PathDraft;
+  field: (name: "before" | "after" | "related") => (ids: string[]) => void;
+  options: StudioIndex["options"];
+}) {
+  return CONNECTIONS.map((c) => (
+    <ContentPicker
+      key={c.name}
+      label={c.label}
+      options={options}
+      kinds={PATH_KINDS}
+      value={draft[c.name]}
+      onChange={field(c.name)}
+      multiple
+      placeholder={c.hint}
+    />
+  ));
 }
 
 export function PathForm({ index, existing, onSaved }: EditorProps) {
@@ -112,6 +150,7 @@ export function PathForm({ index, existing, onSaved }: EditorProps) {
         onChange={field("assessments")}
         multiple
       />
+      <PathConnections draft={d} field={field} options={index.options} />
       <ExclusionsEditor path={d} options={index.options} onChange={field("exclusions")} />
       <TextAreaField
         label="Authoring emphasis"

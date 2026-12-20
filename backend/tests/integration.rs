@@ -2405,6 +2405,56 @@ async fn path_scope_survives_partial_edits_and_stays_out_of_progress() {
 }
 
 #[tokio::test]
+async fn one_link_connects_both_paths_and_order_outranks_a_relation() {
+    let (_container, state) = seeded_state().await;
+    let path = |id: &str, links: Value| json!({"id":id,"kind":"path","title":id,"goal":"Learn.","primary":["dl:opt"],"links":links});
+    mcp_result(
+        &state,
+        "batch_save",
+        json!({"items":[
+            path("dl:intro", json!([{"relation":"progression","target_id":"dl:path"}])),
+            path("dl:expert", json!([
+                {"relation":"prerequisite","target_id":"dl:path"},
+                {"relation":"related","target_id":"dl:path"},
+                {"relation":"prerequisite","target_id":"dl:opt"}
+            ])),
+            path("dl:theory", json!([{"relation":"related","target_id":"dl:path"}]))
+        ]}),
+    )
+    .await;
+
+    let connections = |detail: &Value| detail["connections"].clone();
+    let middle = mcp_result(&state, "get_path", json!({"id":"dl:path"})).await;
+    assert_eq!(
+        connections(&middle),
+        json!([
+            {"id":"dl:expert","title":"dl:expert","position":"after"},
+            {"id":"dl:intro","title":"dl:intro","position":"before"},
+            {"id":"dl:theory","title":"dl:theory","position":"related"}
+        ])
+    );
+    let last = mcp_result(&state, "get_path", json!({"id":"dl:expert"})).await;
+    assert_eq!(last["connections"][0]["position"], "before");
+    assert_eq!(last["connections"].as_array().unwrap().len(), 1);
+
+    let (_, public) = http_json(
+        &state,
+        "POST",
+        "/api/public/operations/orient",
+        None,
+        Some(json!({})),
+    )
+    .await;
+    let listed = public["paths"].as_array().unwrap();
+    let summary = listed.iter().find(|p| p["id"] == "dl:path").unwrap();
+    assert_eq!(connections(summary), connections(&middle));
+
+    mcp_result(&state, "save_path", json!({"id":"dl:theory","links":[]})).await;
+    let theory = mcp_result(&state, "get_path", json!({"id":"dl:theory"})).await;
+    assert_eq!(theory["connections"], json!([]));
+}
+
+#[tokio::test]
 async fn path_scope_rejects_invalid_entries_and_off_route_anchors() {
     let (_container, state) = seeded_state().await;
     for patch in [

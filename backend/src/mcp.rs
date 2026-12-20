@@ -181,7 +181,7 @@ fn orientation_and_reading_tools() -> Vec<Value> {
     vec![
         tool(
             "orient",
-            "Skip this tool for blind question review. Get north_star_revision, guidance_scopes with revisions and workspace context: active learning paths and next topic, recent sessions, review gaps, pending rubric evaluations, and open notes/questions/gotchas. Call get_path for outcomes and exclusions before reviewing a path.",
+            "Skip this tool for blind question review. Get north_star_revision, guidance_scopes with revisions and workspace context: active learning paths with their next topic and connections to other paths, recent sessions, review gaps, pending rubric evaluations, and open notes/questions/gotchas. Call get_path for outcomes and exclusions before reviewing a path.",
             json!({}),
             &[],
             true,
@@ -209,7 +209,7 @@ fn orientation_and_reading_tools() -> Vec<Value> {
         ),
         tool(
             "get_path",
-            "Check a path's outcomes, exclusions and authoring_emphasis before proposing changes. Read its primary route, canonical and personal branches, topic summaries, activity, and understanding state.",
+            "Check a path's outcomes, exclusions and authoring_emphasis before proposing changes. Read its primary route, canonical and personal branches, topic summaries, activity, understanding state and connections to other paths.",
             json!({ "id": string() }),
             &["id"],
             true,
@@ -408,7 +408,7 @@ fn authoring_tools() -> Vec<Value> {
         ),
         tool(
             "save_path",
-            "Read guide for north_star and path first. Create a path with id, title, goal and primary topic sequence. Set outcomes and exclusions to define scope. To edit, send id and changed fields. Lists replace the whole list.",
+            "Read guide for north_star and path first. Create a path with id, title, goal and primary topic sequence. Set outcomes and exclusions to define scope. Use links to other paths to group them: prerequisite for a path to take first, progression for the next one, related for a companion. To edit, send id and changed fields. Lists replace the whole list.",
             json!({
                 "id": string(),
                 "title": string(),

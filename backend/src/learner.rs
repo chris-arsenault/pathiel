@@ -617,7 +617,8 @@ impl Store {
             "summary": path_summary["summary"],
             "completed_topics": completed_count,
             "total_topics": total_topics,
-            "next_topic": next_topic
+            "next_topic": next_topic,
+            "connections": detail["connections"]
         }))
     }
 
@@ -825,6 +826,7 @@ impl Store {
         }
 
         let pointer_titles = self.pointer_titles(exclusions).await?;
+        let connections = self.path_connections(id).await?;
 
         let (activity, understanding) = match user {
             Some(user) => self.load_path_learner_overlay(user, &ids).await?,
@@ -837,6 +839,7 @@ impl Store {
             "document": document,
             "topics": topics,
             "pointer_titles": pointer_titles,
+            "connections": connections,
             "personal_branches": personal,
             "activity": activity,
             "understanding": understanding

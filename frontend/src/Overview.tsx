@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, LogIn } from "lucide-react";
-import { attemptHref, itemHref, operation, pathHref } from "./api";
+import { attemptHref, itemHref, operation } from "./api";
 import { useLoad } from "./hooks";
 import {
   DateText,
@@ -14,7 +14,7 @@ import {
 } from "./components";
 import { useCrumbs } from "./crumbs";
 import { sourceLabel, useLibrary, weakestState, type UnderstandingState } from "./library";
-import { ProgressMeter } from "./Progress";
+import { PathList } from "./PathList";
 import { useSession } from "./sessionContext";
 import type { Activity, Artifact, OrientData, OrientPath, Understanding } from "./types";
 
@@ -41,31 +41,6 @@ function ContinueCard({ path }: { path: OrientPath }) {
         Continue <ArrowRight size={15} />
       </Link>
     </section>
-  );
-}
-
-function PathRow({ path, anonymous }: { path: OrientPath; anonymous: boolean }) {
-  return (
-    <li className="row">
-      <KindIcon kind="path" />
-      <div className="row-main">
-        <Link className="row-title" to={pathHref(path.id)}>
-          {path.title}
-        </Link>
-        {path.next_topic && (
-          <span className="row-sub">
-            {anonymous ? "Starts with" : "Next"}: {path.next_topic.title}
-          </span>
-        )}
-      </div>
-      {anonymous ? (
-        <span className="row-meta">
-          {path.total_topics} {path.total_topics === 1 ? "topic" : "topics"}
-        </span>
-      ) : (
-        <ProgressMeter done={path.completed_topics} total={path.total_topics} />
-      )}
-    </li>
   );
 }
 
@@ -228,11 +203,7 @@ export function OverviewPage() {
             }
           >
             {data.paths.length > 0 ? (
-              <ul className="list">
-                {data.paths.map((p) => (
-                  <PathRow key={p.id} path={p} anonymous={session.isAnonymous} />
-                ))}
-              </ul>
+              <PathList paths={data.paths} anonymous={session.isAnonymous} />
             ) : (
               <Empty
                 action={session.canAuthor ? <Link to="/authoring">Open authoring</Link> : undefined}

@@ -36,7 +36,7 @@ The local Axum server and hosted Lambda adapter dispatch operations to [Applicat
 
 ## Following a path
 
-Pathiel is the primary learning surface, with external lectures, videos and books serving as supplemental learning. A path recommends an order through reusable topics, and each topic sequences fuller, self-contained lessons (linking prerequisites rather than re-teaching prior fields from the ground up). The outline and graph show the primary route, branches and return points. Learners can skip a familiar topic or explore a related entry. Prerequisite edges describe dependencies independently of the order in a specific path.
+Pathiel is the primary learning surface, with external lectures, videos and books serving as supplemental learning. A path recommends an order through reusable topics, and each topic sequences fuller, self-contained lessons (linking prerequisites rather than re-teaching prior fields from the ground up). The outline and graph show the primary route, branches and return points. Learners can skip a familiar topic or explore a related entry. Prerequisite edges describe dependencies independently of the order in a specific path. Links between paths group a sequence of courses and its companions in the path lists. See [path groups](CONTENT.md#path-groups).
 
 A topic connects its lessons, learning objectives, assessments and supplemental external resources. Concepts hold canonical reference depth and power inline hover definitions, remediation and mastery evidence. Search and backlinks also let a reader reach an explanation directly. Annotations stay attached to the learner and item.
 

@@ -34,6 +34,7 @@ Pathiel connects learning paths, a shared educational library and assessments. E
 | `backend/src/instructional_design.rs` · `frontend/src/instructionalDesign.spec.json` · `frontend/src/InstructionalDesignEditor.tsx` | A lesson's instructional design: its questions, publication checks and guide, and its section of the lesson form |
 | `backend/src/composition.rs` · `backend/src/assessment.rs` · `backend/src/question_reviews.rs` | Selection, attempts and shared author feedback |
 | `backend/src/learner.rs` · `backend/src/guide.rs` | Personal state and on-demand guidance |
+| `backend/src/path_connections.rs` · `frontend/src/pathGroups.ts` · `frontend/src/PathList.tsx` | Order and relations between paths, and the grouped path lists |
 | `backend/src/uploads.rs` · `infrastructure/terraform/media.tf` · `frontend/src/UploadControl.tsx` | Presigned uploads, the media bucket and its distribution, and the upload control in the forms |
 | `backend/src/widget_compiler.rs` · `frontend/src/widgetRuntime/` | Widget compilation and browser SDK |
 | `frontend/src/` | React workspace, session, reading, study and authoring views |

@@ -251,6 +251,12 @@ export type Context = {
   profile: Profile;
   notes: Artifact[];
 };
+/** Where another path stands relative to this one. */
+export type PathConnection = {
+  id: string;
+  title: string;
+  position: "before" | "after" | "related";
+};
 export type OrientPath = {
   id: string;
   title: string;
@@ -258,6 +264,7 @@ export type OrientPath = {
   completed_topics: number;
   total_topics: number;
   next_topic?: { id: string; title: string } | null;
+  connections?: PathConnection[];
 };
 export type ActorRole = "anonymous" | "learner" | "author" | "admin";
 export type ActorInfo = {
@@ -291,6 +298,7 @@ export type PathDetail = {
   document: Document & { data: PathData };
   topics: (Pick<Document, "id" | "title" | "summary"> & { data: TopicData })[];
   pointer_titles: Record<string, string>;
+  connections?: PathConnection[];
   personal_branches: Branch[];
   activity: Pick<Activity, "item_id" | "event" | "occurred_at">[];
   understanding?: PathUnderstanding[];

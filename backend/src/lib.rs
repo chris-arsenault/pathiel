@@ -21,6 +21,7 @@ pub mod markdown_blocks;
 mod markdown_drawings;
 mod markdown_voltaflora;
 pub mod mcp;
+mod path_connections;
 mod question_reviews;
 pub mod uploads;
 pub mod widget_compiler;

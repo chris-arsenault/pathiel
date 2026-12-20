@@ -16,6 +16,7 @@ import {
   type Collection,
   type KindGroup,
 } from "./libraryTree";
+import { groupPaths } from "./pathGroups";
 import type { ContentKind, PathDetail, Summary } from "./types";
 
 /** A kind's list starts open when it is short enough to read at a glance. */
@@ -134,10 +135,17 @@ function Routes({
   if (!state.data) {
     return <ErrorMessage error={state.error ?? "Couldn’t load this collection."} />;
   }
+  const ordered = groupPaths(
+    state.data.map((detail) => ({
+      id: detail.document.id,
+      connections: detail.connections,
+      detail,
+    }))
+  ).flatMap((g) => [...g.steps.map((s) => s.path.detail), ...g.related.map((p) => p.detail)]);
   const rest = byKind(unlisted(collection, state.data));
   return (
     <>
-      {state.data.map((path) => (
+      {ordered.map((path) => (
         <div className="tree-path" key={path.document.id}>
           <div className="tree-path-head">
             <KindIcon kind="path" size={14} />

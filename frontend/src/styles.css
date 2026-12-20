@@ -1301,6 +1301,61 @@ ol.materials > li::before {
   color: var(--text);
 }
 
+/* ---------- Connected paths ---------- */
+
+.list > .path-group {
+  padding-block: 10px 4px;
+}
+.list > .path-group + *,
+.list > * + .path-group {
+  border-top: 1px solid var(--rule);
+}
+.path-group-label {
+  margin: 0;
+  padding: 0 14px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.path-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.path-step {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid var(--rule-strong);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+/* Titles in a group line up with each other and with the single paths around it. */
+.path-steps > .row {
+  gap: 8px;
+}
+.path-steps .kind-icon {
+  width: 20px;
+}
+.connected-paths {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.connected-paths dt {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.connected-paths dd {
+  margin: 2px 0 0;
+  font-weight: 500;
+}
+
 /* ---------- Path route ---------- */
 
 .route {

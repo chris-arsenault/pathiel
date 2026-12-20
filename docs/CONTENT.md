@@ -102,6 +102,18 @@ Before suggesting additions, call `get_path` and check `document.data.outcomes` 
 
 Each list uses stable IDs unique within that list. Explain the limit in terms of what the learner should be able to do. Optionally set `near` to a topic on the main route or a shared branch, and `pointers` to resource IDs for further reading. Learners see exclusions under **Beyond this path**. The links carry no progress requirements. Omit either list to preserve it on edit or send `[]` to clear it. Empty lists are omitted on read.
 
+### Path groups
+
+Paths that follow one another form a group through links between them. The path lists show a sequence together in study order, with its companions beside it, and each path page names its neighbours under **Connected paths**.
+
+| Link on the path being saved | Meaning |
+| --- | --- |
+| `prerequisite` | The target path comes first |
+| `progression` | The target path follows |
+| `related` | The target is a companion with no set order |
+
+One link on either path is enough. Set them under **Take first**, **Continue with** and **Related paths** in the path editor, or in `links` with `save_path`. A supplied `links` list replaces the whole list. A related path joins a sequence when it has no sequence of its own. A relation between two single paths, or between two sequences, appears on their pages and leaves the lists separate. `get_path` and `orient` return the result as `connections`, with each path's `id`, `title` and `position`: `before`, `after` or `related`.
+
 ### Instructional sections
 
 A normal topic of 3–6 lessons is a direct ordered sequence of lessons (`Path → Topic → Lessons`). `save_topic` also accepts an optional `sections` list when a larger topic needs to group multi-lesson sub-units (2+ lessons per section) or attach per-lesson `required` flags and objective scoping. Avoid creating 1-lesson sections that merely repeat a lesson's title (the UI flattens single-lesson sections into direct lesson cards), and do not re-list concepts a lesson already links via `teaches` or objective `concept_ids` as section `reference` materials. Each section has a stable topic-local `id`, a `title` and optional `description`, `objective_ids`, `prerequisites`, `materials` and `assessments`. Prerequisites point to other section IDs in the same topic. They are advisory and must be acyclic. A supplied list replaces the previous list. Omitting it preserves the route. Topics without sections keep their flat material lists.

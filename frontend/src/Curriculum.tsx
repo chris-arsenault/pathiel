@@ -3,18 +3,9 @@ import { GuidanceLinks } from "./GuidanceLinks";
 import { useMemo } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
-import { itemHref, operation, pathHref } from "./api";
+import { itemHref, operation } from "./api";
 import { useLoad } from "./hooks";
-import {
-  Empty,
-  ErrorMessage,
-  Fold,
-  Glyph,
-  KindIcon,
-  Loading,
-  PageHeader,
-  Section,
-} from "./components";
+import { Empty, ErrorMessage, Fold, Glyph, Loading, PageHeader, Section } from "./components";
 import { useCrumbs } from "./crumbs";
 import { topicStatus } from "./library";
 import { splitSections } from "./markdownBlocks";
@@ -22,61 +13,26 @@ import { Markdown } from "./MarkdownView";
 import { Menu } from "./Menu";
 import { BeyondPath, LearningOutcomes } from "./PathScope";
 import { PathRoute, StopMarker } from "./PathRoute";
-import { ProgressMeter, RouteStrip, type StripCell } from "./Progress";
+import { ConnectedPaths, PathList } from "./PathList";
+import { RouteStrip, type StripCell } from "./Progress";
 import { useSession } from "./sessionContext";
-import type { OrientData, PathDetail, Summary } from "./types";
+import type { OrientData, PathDetail } from "./types";
 
 export function PathsPage() {
   useCrumbs();
   const session = useSession();
-  const state = useLoad(
-    () =>
-      Promise.all([
-        operation<Summary[]>("search", { kind: "path" }),
-        operation<OrientData>("orient"),
-      ]),
-    `paths:${session.role}`
-  );
+  const state = useLoad(() => operation<OrientData>("orient"), `paths:${session.role}`);
   if (state.loading) {
     return <Loading />;
   }
-  const [paths, orient] = state.data ?? [[], null];
-  const progress = new Map((orient?.paths ?? []).map((p) => [p.id, p]));
+  const paths = state.data?.paths ?? [];
 
   return (
     <div className="page">
       <PageHeader title="Learning paths" />
       <ErrorMessage error={state.error} />
       {paths.length > 0 ? (
-        <ul className="list">
-          {paths.map((p) => {
-            const prog = progress.get(p.id);
-            return (
-              <li key={p.id} className="row tall">
-                <KindIcon kind="path" />
-                <div className="row-main">
-                  <Link className="row-title" to={pathHref(p.id)}>
-                    {p.title}
-                  </Link>
-                  {p.summary && <span className="row-sub">{p.summary}</span>}
-                  {prog?.next_topic && (
-                    <span className="row-sub">
-                      {session.isAnonymous ? "Starts with" : "Next"}: {prog.next_topic.title}
-                    </span>
-                  )}
-                </div>
-                {prog &&
-                  (session.isAnonymous ? (
-                    <span className="row-meta">
-                      {prog.total_topics} {prog.total_topics === 1 ? "topic" : "topics"}
-                    </span>
-                  ) : (
-                    <ProgressMeter done={prog.completed_topics} total={prog.total_topics} />
-                  ))}
-              </li>
-            );
-          })}
-        </ul>
+        <PathList paths={paths} anonymous={session.isAnonymous} summaries />
       ) : (
         <Empty action={session.canAuthor ? <Link to="/authoring">Open authoring</Link> : undefined}>
           {session.canAuthor
@@ -155,9 +111,11 @@ export function PathAbout({ body }: { body: string }) {
   );
 }
 
-function PathAside({ body, anonymous }: { body: string; anonymous: boolean }) {
+function PathAside({ detail, anonymous }: { detail: PathDetail; anonymous: boolean }) {
+  const { body } = detail.document;
   return (
     <aside className="column-side">
+      <ConnectedPaths connections={detail.connections} />
       {body && <PathAbout body={body} />}
       {!anonymous && (
         <Section title="Legend">
@@ -238,7 +196,7 @@ export function PathPage() {
           <BeyondPath detail={detail} />
           <GuidanceLinks links={detail.guidance_backlinks} />
         </div>
-        <PathAside body={path.body} anonymous={session.isAnonymous} />
+        <PathAside detail={detail} anonymous={session.isAnonymous} />
       </div>
     </div>
   );
