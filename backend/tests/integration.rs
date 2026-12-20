@@ -2455,6 +2455,52 @@ async fn one_link_connects_both_paths_and_order_outranks_a_relation() {
 }
 
 #[tokio::test]
+async fn a_path_keeps_its_department_through_edits_and_orient_lists_it() {
+    let (_container, state) = seeded_state().await;
+    mcp_result(
+        &state,
+        "save_path",
+        json!({"id":"dl:path","department":" Machine learning "}),
+    )
+    .await;
+    mcp_result(
+        &state,
+        "save_path",
+        json!({"id":"dl:path","summary":"New."}),
+    )
+    .await;
+    let detail = mcp_result(&state, "get_path", json!({"id":"dl:path"})).await;
+    assert_eq!(detail["document"]["data"]["department"], "Machine learning");
+    let (_, public) = http_json(
+        &state,
+        "POST",
+        "/api/public/operations/orient",
+        None,
+        Some(json!({})),
+    )
+    .await;
+    let listed = public["paths"].as_array().unwrap();
+    let summary = listed.iter().find(|p| p["id"] == "dl:path").unwrap();
+    assert_eq!(summary["department"], "Machine learning");
+
+    let long = "x".repeat(61);
+    let response = mcp_call_json(
+        &state,
+        "alice",
+        "save_path",
+        json!({"id":"dl:path","department":long}),
+    )
+    .await;
+    assert_eq!(
+        response["result"]["structuredContent"]["code"], "invalid_input",
+        "{response}"
+    );
+    mcp_result(&state, "save_path", json!({"id":"dl:path","department":""})).await;
+    let cleared = mcp_result(&state, "get_path", json!({"id":"dl:path"})).await;
+    assert!(cleared["document"]["data"].get("department").is_none());
+}
+
+#[tokio::test]
 async fn path_scope_rejects_invalid_entries_and_off_route_anchors() {
     let (_container, state) = seeded_state().await;
     for patch in [

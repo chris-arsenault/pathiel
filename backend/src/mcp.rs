@@ -414,6 +414,7 @@ fn authoring_tools() -> Vec<Value> {
                 "title": string(),
                 "summary": string(),
                 "goal": string(),
+                "department": { "type": "string", "description": "Name the path is listed under, such as Music. Paths that belong together share it. At most 60 characters on one line; empty clears it." },
                 "authoring_emphasis": string(),
                 "body": string(),
                 "assessments": string_array(),

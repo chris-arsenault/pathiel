@@ -593,6 +593,21 @@ fn path_edges(primary: &[String], branches: &[Branch]) -> Vec<(String, String)> 
     edges
 }
 
+const DEPARTMENT_MAX_CHARS: usize = 60;
+
+/// A department is a short name on one line, or none.
+fn validate_department(department: &str) -> Result<(), String> {
+    if department.chars().count() > DEPARTMENT_MAX_CHARS {
+        return Err(format!(
+            "department must be at most {DEPARTMENT_MAX_CHARS} characters"
+        ));
+    }
+    if department.contains(['\n', '\r']) || department.trim() != department {
+        return Err("department must be one line without surrounding spaces".into());
+    }
+    Ok(())
+}
+
 fn validate_path(
     primary: &[String],
     branches: &[Branch],
@@ -1220,8 +1235,12 @@ impl Document {
                 branches,
                 outcomes,
                 exclusions,
+                department,
                 ..
-            } => validate_path(primary, branches, outcomes, exclusions)?,
+            } => {
+                validate_department(department)?;
+                validate_path(primary, branches, outcomes, exclusions)?;
+            }
             Content::Topic {
                 objectives,
                 resources,

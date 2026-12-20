@@ -615,6 +615,7 @@ impl Store {
             "id": id,
             "title": path_summary["title"],
             "summary": path_summary["summary"],
+            "department": detail["document"]["data"]["department"].as_str().unwrap_or(""),
             "completed_topics": completed_count,
             "total_topics": total_topics,
             "next_topic": next_topic,

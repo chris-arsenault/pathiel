@@ -66,6 +66,7 @@ export type PathData = {
   exclusions?: Exclusion[];
   authoring_emphasis?: string;
   assessments?: string[];
+  department?: string;
 };
 export type ResourceData = {
   type: "resource";
@@ -261,6 +262,7 @@ export type OrientPath = {
   id: string;
   title: string;
   summary: string;
+  department?: string;
   completed_topics: number;
   total_topics: number;
   next_topic?: { id: string; title: string } | null;

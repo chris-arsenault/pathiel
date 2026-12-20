@@ -36,6 +36,22 @@ describe("departmentsOf", () => {
     expect(music.related.map((p) => p.id)).toEqual(["sound:path"]);
   });
 
+  it("lists a group under the department its author named", () => {
+    const paths = [
+      { ...path("sound:path", [link("synth:intro", "related")]) },
+      { ...path("synth:intro", [link("synth:design", "after")]), department: "" },
+      { ...path("synth:design", [link("synth:intro", "before")]), department: " Music " },
+      { ...path("theory:path"), department: "Music" },
+      path("geo:path"),
+    ];
+    const collectionOf = new Map([["geo:path", "geo"]]);
+    const found = departmentsOf(paths, collectionOf, []);
+    expect(found.map((d) => [d.name, d.groups.length])).toEqual([
+      ["Geo", 1],
+      ["Music", 2],
+    ]);
+  });
+
   it("shares a department between unconnected paths of one collection", () => {
     const paths = [path("geo:a"), path("geo:b"), path("loose")];
     const collectionOf = new Map([

@@ -312,6 +312,7 @@ fn parse_path_item(args: &Value) -> Result<UpsertItem> {
         outcomes: optional_typed(args, "outcomes")?,
         exclusions: optional_typed(args, "exclusions")?,
         authoring_emphasis: optional_typed(args, "authoring_emphasis")?,
+        department: optional(args, "department").unwrap_or("").trim().to_owned(),
     };
     build_upsert(args, data, None, Vec::new())
 }

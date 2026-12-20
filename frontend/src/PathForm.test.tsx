@@ -53,11 +53,13 @@ it("edits the paths around this one and keeps its other links", async () => {
   fireEvent.change(next, { target: { value: "Last" } });
   fireEvent.keyDown(next, { key: "Enter" });
   fireEvent.click(screen.getByRole("button", { name: "Remove Theory" }));
+  fireEvent.change(screen.getByLabelText(/Department/), { target: { value: " Music " } });
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(save).toHaveBeenCalledWith(
     "save_path",
     expect.objectContaining({
+      department: "Music",
       links: [
         { relation: "reference", target_id: "test:source" },
         { relation: "prerequisite", target_id: "test:first" },

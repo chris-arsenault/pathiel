@@ -40,6 +40,7 @@ function initialPath(doc: Document | undefined) {
     outcomes: data.outcomes ?? [],
     exclusions: data.exclusions ?? [],
     authoring_emphasis: data.authoring_emphasis ?? "",
+    department: data.department ?? "",
     before: linkTargets(doc?.links, "prerequisite"),
     after: linkTargets(doc?.links, "progression"),
     related: linkTargets(doc?.links, "related"),
@@ -67,6 +68,7 @@ function pathPayload(d: PathDraft, identity: Identity, existing: IndexEntry | nu
     outcomes: d.outcomes,
     exclusions: d.exclusions,
     authoring_emphasis: d.authoring_emphasis,
+    department: d.department.trim(),
     body: d.body,
   };
 }
@@ -77,28 +79,43 @@ const CONNECTIONS = [
   { name: "related", label: "Related paths", hint: "Companions with no set order." },
 ] as const;
 
-/** Links to other paths. Paths that follow one another are listed together in order. */
-function PathConnections({
+/**
+ * Where the path is listed: its department, and links to other paths. Paths that follow one
+ * another are listed together in order.
+ */
+function PathPlacement({
   draft,
   field,
   options,
 }: {
   draft: PathDraft;
-  field: (name: "before" | "after" | "related") => (ids: string[]) => void;
+  field: <K extends "department" | "before" | "after" | "related">(
+    name: K
+  ) => (value: PathDraft[K]) => void;
   options: StudioIndex["options"];
 }) {
-  return CONNECTIONS.map((c) => (
-    <ContentPicker
-      key={c.name}
-      label={c.label}
-      options={options}
-      kinds={PATH_KINDS}
-      value={draft[c.name]}
-      onChange={field(c.name)}
-      multiple
-      placeholder={c.hint}
-    />
-  ));
+  return (
+    <>
+      <TextField
+        label="Department"
+        value={draft.department}
+        onChange={field("department")}
+        hint="The name the paths page lists this path under, such as Music. Give paths that belong together the same one."
+      />
+      {CONNECTIONS.map((c) => (
+        <ContentPicker
+          key={c.name}
+          label={c.label}
+          options={options}
+          kinds={PATH_KINDS}
+          value={draft[c.name]}
+          onChange={field(c.name)}
+          multiple
+          placeholder={c.hint}
+        />
+      ))}
+    </>
+  );
 }
 
 export function PathForm({ index, existing, onSaved }: EditorProps) {
@@ -150,7 +167,7 @@ export function PathForm({ index, existing, onSaved }: EditorProps) {
         onChange={field("assessments")}
         multiple
       />
-      <PathConnections draft={d} field={field} options={index.options} />
+      <PathPlacement draft={d} field={field} options={index.options} />
       <ExclusionsEditor path={d} options={index.options} onChange={field("exclusions")} />
       <TextAreaField
         label="Authoring emphasis"

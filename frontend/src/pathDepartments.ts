@@ -2,7 +2,7 @@ import { humanizeId } from "./library";
 import { groupPaths, type PathGroup } from "./pathGroups";
 import type { PackageSummary, PathConnection } from "./types";
 
-type Listed = { id: string; connections?: PathConnection[] };
+type Listed = { id: string; department?: string; connections?: PathConnection[] };
 
 /** Paths listed together under one name, the way a university lists its departments' courses. */
 export type Department<T> = { name: string; groups: PathGroup<T>[] };
@@ -22,8 +22,9 @@ function joinNames(names: string[]): string {
 
 /**
  * Each group of paths, a sequence with its related paths or a single path, belongs to the
- * department named by the collections its paths come from. Groups that come to the same name
- * share a department. Departments are listed by name.
+ * department its author named on the first of its paths that has one. A group with no named
+ * department takes the names of the collections its paths come from. Groups that come to the same
+ * name share a department. Departments are listed by name.
  */
 export function departmentsOf<T extends Listed>(
   paths: T[],
@@ -33,9 +34,10 @@ export function departmentsOf<T extends Listed>(
   const byName = new Map<string, PathGroup<T>[]>();
   for (const group of groupPaths(paths)) {
     const members = [...group.steps.map((s) => s.path), ...group.related];
-    const name = joinNames([
-      ...new Set(members.map((p) => collectionName(collectionOf.get(p.id), packages))),
-    ]);
+    const named = members.find((p) => p.department?.trim())?.department?.trim();
+    const name =
+      named ??
+      joinNames([...new Set(members.map((p) => collectionName(collectionOf.get(p.id), packages)))]);
     byName.set(name, [...(byName.get(name) ?? []), group]);
   }
   return [...byName]
