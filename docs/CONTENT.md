@@ -68,7 +68,7 @@ For example, `save_question` accepts a prompt change on its own.
 
 ## Paths, topics and sources
 
-A path recommends an ordered route through reusable topics. A topic names learning objectives, material, resource assignments and assessments. Use `save_branch` to change one named branch. A canonical branch updates the shared path. A personal branch is stored separately for the learner. Either end can be open. Set an anchor to null to clear it.
+Pathiel is the **primary learning surface**: a path sequences reusable topics, and each topic is a chapter of fuller, self-contained lessons (linking prerequisites rather than re-teaching prior fields from the ground up). Concepts hold canonical reference depth and inline definitions, while external lectures, videos, books and papers (`resource`) serve as **supplemental learning** rather than substitutes for core lesson explanation. Use `save_branch` to change one named branch. A canonical branch updates the shared path. A personal branch is stored separately for the learner. Either end can be open. Set an anchor to null to clear it.
 
 ```json
 {
@@ -104,7 +104,7 @@ Each list uses stable IDs unique within that list. Explain the limit in terms of
 
 ### Instructional sections
 
-`save_topic` accepts an ordered `sections` list. Each section has a stable topic-local `id`, a `title` and optional `description`, `objective_ids`, `prerequisites`, `materials` and `assessments`. Prerequisites point to other section IDs in the same topic. They are advisory and must be acyclic. A supplied list replaces the previous list. Omitting it preserves the route. Topics without sections keep their flat material lists.
+A normal topic of 3–6 lessons is a direct ordered sequence of lessons (`Path → Topic → Lessons`). `save_topic` also accepts an optional `sections` list when a larger topic needs to group multi-lesson sub-units (2+ lessons per section) or attach per-lesson `required` flags and objective scoping. Avoid creating 1-lesson sections that merely repeat a lesson's title (the UI flattens single-lesson sections into direct lesson cards), and do not re-list concepts a lesson already links via `teaches` or objective `concept_ids` as section `reference` materials. Each section has a stable topic-local `id`, a `title` and optional `description`, `objective_ids`, `prerequisites`, `materials` and `assessments`. Prerequisites point to other section IDs in the same topic. They are advisory and must be acyclic. A supplied list replaces the previous list. Omitting it preserves the route. Topics without sections keep their flat material lists.
 
 | Material field | Meaning |
 | --- | --- |

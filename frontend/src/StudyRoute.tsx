@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { Fold, KindIcon } from "./components";
@@ -9,6 +9,7 @@ import {
   materialHref,
   placements,
   type Instruction,
+  type InstructionSection,
   type Owner,
   type Placement,
 } from "./instruction";
@@ -16,7 +17,9 @@ import {
   Background,
   CheckLinks,
   Goals,
+  LessonCardCta,
   LessonSequence,
+  LessonStepBadge,
   MaterialList,
   type RouteProps,
 } from "./RouteParts";
@@ -28,13 +31,51 @@ function counted(n: number, one: string) {
   return n + " " + one + (n === 1 ? "" : "s");
 }
 
+function coveredConceptIds(
+  topic: Owner,
+  section: InstructionSection,
+  lessons: Placement[],
+  data: Instruction
+): Set<string> {
+  const covered = new Set<string>();
+  for (const obj of topic.objectives) {
+    if (section.objective_ids.includes(obj.id)) {
+      for (const cid of obj.concept_ids ?? []) {
+        covered.add(cid);
+      }
+    }
+  }
+  const lessonIds = new Set(lessons.map((p) => p.material.item_id));
+  for (const link of data.concept_links ?? []) {
+    if (link.relation === "teaches" && lessonIds.has(link.source_id)) {
+      covered.add(link.target_id);
+    }
+  }
+  return covered;
+}
+
+function partitionSectionMaterials(topic: Owner, section: InstructionSection, data: Instruction) {
+  const all = section.materials.map((material) => ({ material, topic, section }));
+  const lessons = all.filter((p) => guided(p));
+  const covered = coveredConceptIds(topic, section, lessons, data);
+  const background = all.filter((p) => !guided(p) && p.material.role === "prerequisite");
+  const supporting = all.filter(
+    (p) =>
+      !lessons.includes(p) &&
+      !background.includes(p) &&
+      !(p.material.role === "reference" && covered.has(p.material.item_id))
+  );
+  return { all, lessons, background, supporting };
+}
+
 function SectionBackseat({
   topic,
   section,
   data,
   background,
   supporting,
-}: RouteProps & { background: Placement[]; supporting: Placement[] }) {
+  compact = false,
+}: RouteProps & { background: Placement[]; supporting: Placement[]; compact?: boolean }) {
   const goalCount = topic.objectives.filter((o) => section.objective_ids.includes(o.id)).length;
   const hasAny =
     goalCount > 0 ||
@@ -45,7 +86,7 @@ function SectionBackseat({
     return null;
   }
   return (
-    <div className="study-backseat">
+    <div className={compact ? "study-backseat is-compact" : "study-backseat"}>
       <Background topic={topic} section={section} />
       <div className="study-backseat-folds">
         {goalCount > 0 && (
@@ -62,10 +103,86 @@ function SectionBackseat({
   );
 }
 
+function useSectionHashScroll(domId: string) {
+  const location = useLocation();
+  useEffect(() => {
+    if (location.hash === "#" + domId) {
+      document.getElementById(domId)?.scrollIntoView();
+    }
+  }, [location, domId]);
+}
+
+function FlatSectionLesson({
+  topic,
+  section,
+  data,
+  lesson,
+  stepNumber,
+  isNext,
+  background,
+  supporting,
+}: RouteProps & {
+  lesson: Placement;
+  stepNumber: number;
+  isNext: boolean;
+  background: Placement[];
+  supporting: Placement[];
+}) {
+  const [params] = useSearchParams();
+  const domId = "section-" + section.id;
+  useSectionHashScroll(domId);
+
+  const item = data.items[lesson.material.item_id];
+  const title = item?.title ?? section.title;
+  const studied = data.activity.some(
+    (a) => a.item_id === lesson.material.item_id && a.event === "completed"
+  );
+  const href = materialHref(lesson, params.get("path"));
+  const checks = useMemo(
+    () => [...new Set([...(item?.assessments ?? []), ...section.assessments])],
+    [item?.assessments, section.assessments]
+  );
+  const cardCls = [
+    "route-lesson-card",
+    "route-flat-lesson",
+    studied ? "is-studied" : "",
+    isNext ? "is-next" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <li className={cardCls} id={domId}>
+      <div className="flat-lesson-top">
+        <LessonStepBadge index={stepNumber - 1} studied={studied} />
+        <div className="lesson-card-main">
+          <div className="lesson-card-title-row">
+            <Link className="lesson-card-title" to={href}>
+              {title}
+            </Link>
+            {!lesson.material.required && <span className="lesson-optional-pill">Optional</span>}
+          </div>
+          {section.description && <p className="flat-lesson-desc">{section.description}</p>}
+          {checks.length > 0 && <CheckLinks data={data} ids={checks} label="Lesson check" />}
+        </div>
+        <LessonCardCta href={href} studied={studied} isNext={isNext} />
+      </div>
+      <SectionBackseat
+        data={data}
+        topic={topic}
+        section={section}
+        background={background}
+        supporting={supporting}
+        compact
+      />
+    </li>
+  );
+}
+
 type SectionProps = RouteProps & { open: boolean; onToggle: Toggle };
 
 function StudySection({ topic, section, data, open, onToggle }: SectionProps) {
-  const all = section.materials.map((material) => ({ material, topic, section }));
+  const { all, lessons, background, supporting } = partitionSectionMaterials(topic, section, data);
   const required = [
     ...new Set(all.filter((p) => p.material.required).map((p) => p.material.item_id)),
   ];
@@ -73,17 +190,9 @@ function StudySection({ topic, section, data, open, onToggle }: SectionProps) {
     data.activity.some((a) => a.item_id === id && a.event === "completed")
   );
   const session = useSession();
-  const location = useLocation();
-  const id = "section-" + section.id;
-  useEffect(() => {
-    if (location.hash === "#" + id) {
-      document.getElementById(id)?.scrollIntoView();
-    }
-  }, [location, id]);
+  const domId = "section-" + section.id;
+  useSectionHashScroll(domId);
   const toggled = useToggled(section.id, onToggle);
-  const lessons = all.filter((p) => guided(p));
-  const background = all.filter((p) => !guided(p) && p.material.role === "prerequisite");
-  const supporting = all.filter((p) => !lessons.includes(p) && !background.includes(p));
   const contents = [
     counted(lessons.length, "lesson"),
     counted(section.assessments.length, "assessment"),
@@ -91,7 +200,7 @@ function StudySection({ topic, section, data, open, onToggle }: SectionProps) {
     counted(supporting.length, "supporting item"),
   ].filter(Boolean);
   return (
-    <details className="study-section" id={id} open={open} onToggle={toggled}>
+    <details className="study-section" id={domId} open={open} onToggle={toggled}>
       <summary>
         <span className="route-number">{topic.sections.indexOf(section) + 1}</span>
         <div className="study-summary-head">
@@ -153,50 +262,149 @@ function hashSection(hash: string) {
   return hash.startsWith("#section-") ? hash.slice("#section-".length) : null;
 }
 
-/** The first section with a required item still to study, else the first section. */
-function unfinished(topic: Owner, data: Instruction) {
+/** The first collapsible section with a required item still to study, else the first collapsible one. */
+function unfinished(sections: InstructionSection[], data: Instruction) {
+  if (sections.length === 0) {
+    return "";
+  }
   const done = new Set(data.activity.filter((a) => a.event === "completed").map((a) => a.item_id));
-  const next = topic.sections.find((s) =>
-    s.materials.some((m) => m.required && !done.has(m.item_id))
+  const next = sections.find((s) => s.materials.some((m) => m.required && !done.has(m.item_id)));
+  return (next ?? sections[0]).id;
+}
+
+function lessonCountSummary(topic: Owner): string {
+  const all = placements(topic).filter(guided);
+  if (all.length === 0) {
+    return "";
+  }
+  const core = all.filter((p) => p.material.required).length;
+  const optional = all.length - core;
+  if (optional > 0 && core > 0) {
+    return `${core} core · ${optional} optional`;
+  }
+  return String(all.length);
+}
+
+type PreparedSection = ReturnType<typeof partitionSectionMaterials> & {
+  section: InstructionSection;
+};
+
+function StudyRouteItems({
+  prepared,
+  topic,
+  data,
+  nextLessonId,
+  open,
+  onToggle,
+}: {
+  prepared: PreparedSection[];
+  topic: Owner;
+  data: Instruction;
+  nextLessonId: string | undefined;
+  open: string[];
+  onToggle: Toggle;
+}) {
+  if (prepared.every((p) => p.lessons.length === 1)) {
+    return (
+      <ol className="route-lessons">
+        {prepared.map(({ section, lessons, background, supporting }, idx) => (
+          <FlatSectionLesson
+            key={section.id}
+            data={data}
+            topic={topic}
+            section={section}
+            lesson={lessons[0]}
+            stepNumber={idx + 1}
+            isNext={lessons[0].material.item_id === nextLessonId}
+            background={background}
+            supporting={supporting}
+          />
+        ))}
+      </ol>
+    );
+  }
+  return (
+    <>
+      {prepared.map(({ section, lessons, background, supporting }, idx) =>
+        lessons.length === 1 ? (
+          <ol className="route-lessons route-inline-flat" key={section.id}>
+            <FlatSectionLesson
+              data={data}
+              topic={topic}
+              section={section}
+              lesson={lessons[0]}
+              stepNumber={idx + 1}
+              isNext={lessons[0].material.item_id === nextLessonId}
+              background={background}
+              supporting={supporting}
+            />
+          </ol>
+        ) : (
+          <StudySection
+            key={section.id}
+            data={data}
+            topic={topic}
+            section={section}
+            open={open.includes(section.id)}
+            onToggle={onToggle}
+          />
+        )
+      )}
+    </>
   );
-  return (next ?? topic.sections[0]).id;
 }
 
 export function StudyRoute({ topic, data }: { topic: Owner; data: Instruction }) {
   const target = hashSection(useLocation().hash);
-  // A link to a section opens that section; otherwise an untouched route opens where study resumes.
+  const prepared = topic.sections.map((section) => ({
+    section,
+    ...partitionSectionMaterials(topic, section, data),
+  }));
+  const groupedSections = prepared.filter((p) => p.lessons.length !== 1).map((p) => p.section);
+  const groupedIds = groupedSections.map((s) => s.id);
+  const targetGroup = target && groupedIds.includes(target) ? target : null;
   const { open, toggle, choose } = useFolds(
     `topic:${topic.id}`,
-    () => [target ?? unfinished(topic, data)],
-    target
+    () => {
+      const def = targetGroup ?? unfinished(groupedSections, data);
+      return def ? [def] : [];
+    },
+    targetGroup
   );
-  const ids = topic.sections.map((s) => s.id);
-  const allOpen = ids.every((id) => open.includes(id));
-  const toggleAll = useCallback(() => choose(allOpen ? [] : ids), [allOpen, ids, choose]);
-  const totalLessons = placements(topic).filter(guided).length;
+  const allOpen = groupedIds.length > 0 && groupedIds.every((id) => open.includes(id));
+  const summary = lessonCountSummary(topic);
+  const nextLessonId = placements(topic).find(
+    (p) =>
+      guided(p) &&
+      p.material.required &&
+      !data.activity.some((a) => a.item_id === p.material.item_id && a.event === "completed")
+  )?.material.item_id;
+
   return (
     <div className="doc-section study-route">
       <div className="route-head">
         <h2>
-          Lessons in this topic
-          {totalLessons > 0 && <span className="count">{totalLessons}</span>}
+          {summary ? "Lessons in this topic" : "Study route"}
+          {summary && <span className="count">{summary}</span>}
         </h2>
-        {ids.length > 1 && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={toggleAll}>
+        {groupedIds.length > 1 && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => choose(allOpen ? [] : groupedIds)}
+          >
             {allOpen ? "Collapse all" : "Expand all"}
           </button>
         )}
       </div>
-      {topic.sections.map((s) => (
-        <StudySection
-          key={s.id}
-          data={data}
-          topic={topic}
-          section={s}
-          open={open.includes(s.id)}
-          onToggle={toggle}
-        />
-      ))}
+      <StudyRouteItems
+        prepared={prepared}
+        topic={topic}
+        data={data}
+        nextLessonId={nextLessonId}
+        open={open}
+        onToggle={toggle}
+      />
     </div>
   );
 }

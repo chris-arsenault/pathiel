@@ -126,7 +126,7 @@ function formatLessonCardMeta(kind: string, required: boolean): string {
   return parts.join(" · ");
 }
 
-function LessonCardCta({
+export function LessonCardCta({
   href,
   studied,
   isNext,
@@ -150,7 +150,7 @@ function LessonCardCta({
   );
 }
 
-function LessonStepBadge({ index, studied }: { index: number; studied: boolean }) {
+export function LessonStepBadge({ index, studied }: { index: number; studied: boolean }) {
   const cls = studied ? "lesson-step-badge is-studied" : "lesson-step-badge";
   const label = studied ? `Lesson ${index + 1}, studied` : `Lesson ${index + 1}`;
   return (

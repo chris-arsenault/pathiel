@@ -170,8 +170,8 @@ function TopicTail({ ctx, topic }: { ctx: Context; topic: TopicData }) {
     return (
       <>
         <Materials ctx={ctx} topic={topic} />
-        <Sources ctx={ctx} topic={topic} />
         {checks}
+        <Sources ctx={ctx} topic={topic} folded={topic.materials.length > 0} />
       </>
     );
   }
@@ -181,7 +181,7 @@ function TopicTail({ ctx, topic }: { ctx: Context; topic: TopicData }) {
     <>
       {checks}
       {count > 0 && (
-        <Fold label="More materials and sources" count={count}>
+        <Fold label="Further watching, reading & materials" count={count}>
           <div className="fold-sections">
             <Materials ctx={ctx} topic={extra} />
             <Sources ctx={ctx} topic={extra} />

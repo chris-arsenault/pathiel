@@ -1,8 +1,8 @@
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ExternalLink, Play, X } from "lucide-react";
 import { itemHref, operation } from "./api";
 import { useLoad, useToggle } from "./hooks";
-import { KindIcon } from "./components";
+import { Fold, KindIcon } from "./components";
 import { youtubeEmbed } from "./media";
 import type { ContentDetail, Context, ResourceData, ResourceUse, TopicData } from "./types";
 
@@ -109,6 +109,8 @@ export function SourceItem({
   label?: string;
   target?: string;
 }) {
+  const [params] = useSearchParams();
+  const pathId = params.get("path");
   const player = useToggle();
   const { doc, data } = useResource(use.resource_id);
   const title = doc?.title ?? fallbackTitle;
@@ -119,7 +121,12 @@ export function SourceItem({
     <li className="source">
       <KindIcon kind="resource" />
       <div className="row-main">
-        <Link className="row-title" to={itemHref(use.resource_id)} target={target} rel="noopener">
+        <Link
+          className="row-title"
+          to={itemHref(use.resource_id, pathId)}
+          target={target}
+          rel="noopener"
+        >
           {title}
         </Link>
         <span className="route-meta">{label}</span>
@@ -139,16 +146,23 @@ export function SourceItem({
   );
 }
 
-export function Sources({ ctx, topic }: { ctx: Context; topic: TopicData }) {
+export function Sources({
+  ctx,
+  topic,
+  folded = false,
+}: {
+  ctx: Context;
+  topic: TopicData;
+  folded?: boolean;
+}) {
   if (topic.resources.length === 0) {
     return null;
   }
   const title = (id: string) => ctx.related.find((r) => r.id === id)?.title ?? id;
   const core = topic.resources.filter((r) => r.core);
   const extra = topic.resources.filter((r) => !r.core);
-  return (
-    <section className="doc-section" aria-labelledby="sources-heading">
-      <h2 id="sources-heading">Sources</h2>
+  const body = (
+    <>
       {core.length > 0 && (
         <ul className="sources">
           {core.map((r, i) => (
@@ -162,7 +176,7 @@ export function Sources({ ctx, topic }: { ctx: Context; topic: TopicData }) {
       )}
       {extra.length > 0 && (
         <>
-          <h3 className="subhead">Supplementary</h3>
+          {core.length > 0 && <h3 className="subhead">Additional</h3>}
           <ul className="sources">
             {extra.map((r, i) => (
               <SourceItem
@@ -174,6 +188,21 @@ export function Sources({ ctx, topic }: { ctx: Context; topic: TopicData }) {
           </ul>
         </>
       )}
+    </>
+  );
+  if (folded) {
+    return (
+      <section className="doc-section">
+        <Fold label="Further watching & reading" count={topic.resources.length}>
+          {body}
+        </Fold>
+      </section>
+    );
+  }
+  return (
+    <section className="doc-section" aria-labelledby="sources-heading">
+      <h2 id="sources-heading">Further watching &amp; reading</h2>
+      {body}
     </section>
   );
 }

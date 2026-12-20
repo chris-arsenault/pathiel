@@ -50,7 +50,7 @@ const TOPICS: &[(&str, &str)] = &[
 fn overview_guide() -> Value {
     json!({
         "topic": "overview",
-        "summary": "Pathiel is a shared personal learning environment operating at parity between the web UI and MCP.",
+        "summary": "Pathiel is a primary learning surface and shared personal learning environment operating at parity between the web UI and MCP. Guided lessons carry the core explanation and interactive practice; external lectures, videos and books are supplemental learning.",
         "guidance_scopes": crate::domain::GUIDANCE_SCOPES,
         "authoring_order": AUTHORING_ORDER,
         "available_topics": TOPICS.iter().map(|(k, v)| json!({ "topic": k, "summary": v })).collect::<Vec<_>>(),
@@ -94,8 +94,8 @@ fn authoring_guide() -> Value {
             "save_widget": "Reusable interactive TSX widget (id, title, source; optional runtime='v1', props_schema, default_props, fallback). Compiles before commit; call guide(topic='widgets') for SDK imports.",
             "check_widget": "Stateless compile check for widget source/runtime returning diagnostics without saving.",
             "create_upload": "Get an address to PUT one image or other larger file to, and the public address to link it by. See 'uploads' in guide(topic='links_and_markdown').",
-            "save_resource": "External paper/lecture/book/video/course/repo with HTTP(S) url, resource_type, authors, publication.",
-            "save_topic": "Reusable unit of study with objectives [{id, text, concept_ids?}], materials, resources [{resource_id, purpose, core, locator, start_seconds, end_seconds}], assessments, prerequisites, depth. Ordered sections [{id, title, description, objective_ids, prerequisites (section IDs), materials [{item_id, role, required, objective_ids?, lesson_id?}], assessments}]. Roles are instruction, prerequisite, reference and extension. Use lesson_id to scope an association to a guided lesson in the same section. Use get_instruction(item_ids) for reverse lookup.",
+            "save_resource": "Supplemental external paper/lecture/book/video/course/repo with HTTP(S) url, resource_type, authors, publication. External resources augment Pathiel lessons rather than replacing primary explanation.",
+            "save_topic": "Reusable chapter/unit of study (typically 3-6 lessons) with objectives [{id, text, concept_ids?}], materials, supplemental resources [{resource_id, purpose, core, locator, start_seconds, end_seconds}], assessments, prerequisites, depth. Optional sections [{id, title, description, objective_ids, prerequisites (section IDs), materials [{item_id, role, required, objective_ids?, lesson_id?}], assessments}] group multi-lesson sub-units (2+ lessons) or carry required/optional lesson flags; never wrap a single lesson in a redundant 1-lesson section with the same title, and do not re-list taught concept items as section reference materials. Use get_instruction(item_ids) for reverse lookup.",
             "save_guidance": "Patch body or exemplars by scope. Each exemplar must be a published item ID. Use free Markdown for north_star and four ordered Markdown sections for every kind (## Purpose, ## Shape, ## Done when, ## Anti-patterns).",
             "save_path": "Optional authoring_emphasis is Markdown for authors only. Ordered primary topic IDs, assessments, goal, canonical branches, outcomes [{id, text}] and exclusions [{id, title, reason, near?, pointers?}]. Use near for a primary or canonical branch topic ID and pointers for optional resource IDs.",
             "save_branch": "Add or update a branch on a path with scope='personal' (learner-only) or scope='canonical' (updates path revision).",
@@ -110,9 +110,12 @@ fn authoring_guide() -> Value {
 fn curriculum_guide() -> Value {
     json!({
         "topic": "curriculum",
-        "summary": "Paths sequence topics with advisory progression; branches diverge and optionally rejoin.",
+        "summary": "Paths sequence topics with advisory progression; each topic is a chapter of fuller primary lessons, with concepts for canonical reference and external resources as supplemental learning.",
         "rules": [
             PATH_SCOPE,
+            "Pathiel is the primary learning surface: lessons must teach the core mechanism cleanly enough that a learner can understand it without watching an external lecture first (link prerequisites rather than re-teaching prior fields from the ground up). External lectures, videos, papers and books are supplemental.",
+            "Keep the hierarchy flat: Path (course) -> Topic (chapter of ~3-6 lessons) -> Lesson (guided sitting). Only use multi-lesson sections when grouping 2+ lessons into distinct sub-units—never wrap each lesson in a 1-lesson section with the same title, and if a topic grows into multiple multi-lesson sub-fields, prefer splitting it into separate Topics on the Path.",
+            "Do not duplicate concepts a lesson already teaches (via teaches links or objective concept_ids) as section reference materials; reserve supporting materials for genuinely separate readings, worked examples or extensions.",
             "Use get_instruction(item_ids) for current sections, material roles, assessment owners, activity and evidence. Match each pinned target by item_id and objective_id. Empty material objective_ids inherit the linked lesson’s objectives or the section’s objectives. Section prerequisites are local section IDs.",
             "Progression is advisory: learners can skip, jump ahead, or branch without unlocking prerequisites.",
             "Prerequisites are typed links (relation='prerequisite') on topics/concepts and must remain acyclic.",
