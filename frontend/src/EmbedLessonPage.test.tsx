@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EmbedLessonPage } from "./EmbedLessonPage";
@@ -227,16 +227,19 @@ describe("EmbedLessonPage", () => {
     expect(nextLink.getAttribute("href")).toContain("/embed/lesson/synth%3Amlu-next-step");
     expect(nextLink.getAttribute("href")).toContain("theme=dark");
 
-    expect(postMessage).toHaveBeenCalledWith(
-      {
-        type: "pathiel:lesson-changed",
-        id: "synth:mlu-start-your-song",
-        title: "Start your song",
-        topic: "synth:intro-first-sound",
-        section: "route",
-        path: "synth:intro-path",
-      },
-      "*"
+    // The page tells its host after it has drawn.
+    await waitFor(() =>
+      expect(postMessage).toHaveBeenCalledWith(
+        {
+          type: "pathiel:lesson-changed",
+          id: "synth:mlu-start-your-song",
+          title: "Start your song",
+          topic: "synth:intro-first-sound",
+          section: "route",
+          path: "synth:intro-path",
+        },
+        "*"
+      )
     );
   });
 });
