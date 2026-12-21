@@ -4,61 +4,29 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseVoltafloraEmbed } from "./markdownBlocks";
 import { Markdown } from "./MarkdownView";
 
-async function makeSeedbankBundleFixture(name = "Low-Pass Exercise"): Promise<{
-  bundle: Record<string, unknown>;
-  sha256: string;
-}> {
-  const agentText = [
-    `Voltaflora patch 1 "${name}"`,
-    "Voices 2",
-    "Add osc as osc",
-    "Set osc.Wave to Saw",
-    "Add filter as filter",
-    "Set filter.Cutoff to 950",
-    "Set filter.Res to 0.3",
-    "Add vca as vca",
-    "Set vca.Level to 0.7",
-    "Connect note.Pitch to osc.Pitch",
-    "Connect osc.Out to filter.In",
-    "Connect filter.Out to vca.In",
-    "Connect vca.Out to instrument",
-  ].join("\n");
+const PINNED_HASH = "a".repeat(64);
 
-  const rawBytes = new TextEncoder().encode(agentText);
-  const digest = await crypto.subtle.digest("SHA-256", rawBytes);
-  const sha256 = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join(
-    ""
-  );
-
-  const cs = new CompressionStream("gzip");
-  const writer = cs.writable.getWriter();
-  const gzPromise = new Response(cs.readable).arrayBuffer();
-  await writer.write(rawBytes);
-  await writer.close();
-  const gzBuf = await gzPromise;
-  const gzBytes = new Uint8Array(gzBuf);
-  let bin = "";
-  for (const byte of gzBytes) bin += String.fromCharCode(byte);
-  const ownBytesB64 = btoa(bin).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-
-  return {
-    sha256,
-    bundle: {
-      version: 2,
-      rootSha256: sha256,
-      name,
-      components: [
-        {
-          sha256,
-          kind: "patch",
-          ownBytesB64,
-          rawSize: rawBytes.byteLength,
-          refs: [],
-        },
-      ],
-    },
-  };
-}
+const EXERCISE_TEXT = [
+  'Voltaflora patch 1 "Low-Pass Filter Lab"',
+  'From "lowpass-filter-lab"',
+  "Voices 2",
+  "Add osc",
+  "Add osc as osc2",
+  "Add filter",
+  "Set filter.Cutoff to 950",
+  "Add env as fenv",
+  "Add env",
+  "Add vca",
+  "Connect note.Pitch to osc.Pitch",
+  "Connect note.Pitch to osc2.Pitch",
+  "Connect note.Gate to fenv.Gate",
+  "Connect note.Gate to env.Gate",
+  "Connect osc.Out to filter.In",
+  "Connect filter.Out to vca.In",
+  "Connect env.Env to vca.CV",
+  "Connect vca.Out to instrument",
+  "Map fenv.Env to filter.Cutoff by 0.4",
+].join("\n");
 
 afterEach(() => {
   cleanup();
@@ -72,11 +40,10 @@ describe("parseVoltafloraEmbed", () => {
       policy: {},
     });
 
-    const sha = "a".repeat(64);
     const parsed = parseVoltafloraEmbed(
       JSON.stringify({
         seedbank: "subtractive-lowpass",
-        sha256: sha,
+        sha256: PINNED_HASH,
         modules: ["osc", "filter", "vca"],
         editable: {
           params: { "filter.Cutoff": [0.15, 0.9], "filter.Res": true },
@@ -90,7 +57,6 @@ describe("parseVoltafloraEmbed", () => {
     );
     expect(parsed).toEqual({
       seedbank: "subtractive-lowpass",
-      sha256: sha,
       policy: {
         modules: ["osc", "filter", "vca"],
         editable: {
@@ -137,10 +103,9 @@ describe("parseVoltafloraEmbed", () => {
 });
 
 describe("fenced voltaflora embeds in Markdown", () => {
-  it("fetches a pinned Seedbank bundle, renders unlocked vs locked controls, and links to Voltaflora", async () => {
-    const { bundle, sha256 } = await makeSeedbankBundleFixture("Low-Pass Filter Lab");
+  it("loads the Seedbank item as text, finds modules by their written names, renders unlocked vs locked controls, and links to Voltaflora", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify(bundle), {
+      new Response(JSON.stringify({ agentText: EXERCISE_TEXT }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       })
@@ -154,10 +119,10 @@ describe("fenced voltaflora embeds in Markdown", () => {
             "```voltaflora",
             JSON.stringify({
               seedbank: "lowpass-filter-lab",
-              sha256,
-              modules: ["osc", "filter", "vca"],
+              sha256: PINNED_HASH,
+              modules: ["osc", "osc2", "filter", "fenv", "vca"],
               editable: {
-                params: { "filter.Cutoff": [0.2, 0.8] },
+                params: { "osc2.Fine": true },
               },
               inspect: ["scope"],
               height: 500,
@@ -172,19 +137,19 @@ describe("fenced voltaflora embeds in Markdown", () => {
     const rack = await screen.findByTestId("voltaflora-embedded-rack", {}, { timeout: 10000 });
     expect(rack).toBeTruthy();
     expect(fetchSpy).toHaveBeenCalledWith(
-      `https://api.voltaflora.ahara.io/api/public/components/${sha256}/bundle`,
+      "https://api.voltaflora.ahara.io/api/public/items/lowpass-filter-lab/document",
       expect.objectContaining({ method: "GET" })
     );
 
     const openLink = await screen.findByTestId("vf-open-link", {}, { timeout: 10000 });
     expect(openLink.getAttribute("href")).toBe(
-      `https://voltaflora.ahara.io/?open=lowpass-filter-lab&component=${sha256}`
+      "https://voltaflora.ahara.io/?open=lowpass-filter-lab"
     );
 
     expect(screen.getByTestId("vf-policy-tag").textContent).toBe("1 unlocked control");
-    expect(
-      screen.getByRole("slider", { name: "filter Cutoff" }).getAttribute("aria-disabled")
-    ).toBe("false");
+    expect(screen.getByRole("slider", { name: "osc2 Fine" }).getAttribute("aria-disabled")).toBe(
+      "false"
+    );
     expect(screen.getByRole("slider", { name: "osc Wave" }).getAttribute("aria-disabled")).toBe(
       "true"
     );

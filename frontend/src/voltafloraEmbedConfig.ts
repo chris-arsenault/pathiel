@@ -7,7 +7,6 @@ import type {
 
 export type VoltafloraEmbedConfig = {
   seedbank: string;
-  sha256?: string;
   policy: RackExercisePolicy;
   height?: number;
   title?: string;
@@ -137,18 +136,16 @@ function parseOptionalHeight(val: unknown): number | "invalid" | undefined {
 
 function validateIdentityFields(
   obj: Record<string, unknown>
-): { seedbank: string; sha256?: string } | { error: string } {
+): { seedbank: string } | { error: string } {
   const rawSlug = typeof obj.seedbank === "string" ? obj.seedbank.trim() : "";
   if (!SEEDBANK_SLUG_RE.test(rawSlug)) {
     return { error: "Voltaflora embed requires a valid lowercase 'seedbank' slug." };
   }
-  if (obj.sha256 === undefined || obj.sha256 === null) {
-    return { seedbank: rawSlug };
-  }
-  if (typeof obj.sha256 !== "string" || !SHA256_RE.test(obj.sha256)) {
+  // Older lessons pin a hash. It is still checked, but no longer selects a version.
+  if (obj.sha256 != null && (typeof obj.sha256 !== "string" || !SHA256_RE.test(obj.sha256))) {
     return { error: "Voltaflora embed 'sha256' must be a 64-character lowercase hex digest." };
   }
-  return { seedbank: rawSlug, sha256: obj.sha256 };
+  return { seedbank: rawSlug };
 }
 
 function validateDisplayFields(obj: Record<string, unknown>): string | null {

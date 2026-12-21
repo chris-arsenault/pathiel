@@ -67,7 +67,7 @@ importers:
         version: 6.0.0
       voltaflora:
         specifier: github:chris-arsenault/voltaflora#main&path:/frontend
-        version: https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/060ba89812658aaaef6201128b9aaef36f739a07#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/84d09576b8b81930df2c79e9fbd2d99f675026ea#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
       '@ahara/standards':
         specifier: github:chris-arsenault/ahara-standards
@@ -743,6 +743,9 @@ packages:
     resolution: {integrity: sha512-X7FT0rNtt+BsMBV4A3pIK2TRbyfS1LwslTz0qw7cThJ4FUQntijz4DdMpFHE+Xf3bs+L+v1wofO59bSFCNDvHA==}
     cpu: [x64]
     os: [win32]
+
+  '@swc/helpers@0.5.24':
+    resolution: {integrity: sha512-6tcXo4kA8HgGO7AVmawB57RYi/piBPYVHVcO6dXjX+SZw8GoHmi262sp4v2Ha2kNP9Cx84qei27yT+fjS1lxgg==}
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -3079,8 +3082,8 @@ packages:
       jsdom:
         optional: true
 
-  voltaflora@https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/060ba89812658aaaef6201128b9aaef36f739a07#path:/frontend:
-    resolution: {path: /frontend, tarball: https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/060ba89812658aaaef6201128b9aaef36f739a07}
+  voltaflora@https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/84d09576b8b81930df2c79e9fbd2d99f675026ea#path:/frontend:
+    resolution: {path: /frontend, tarball: https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/84d09576b8b81930df2c79e9fbd2d99f675026ea}
     version: 40.0.0
     peerDependencies:
       react: ^19.0.0
@@ -3089,6 +3092,10 @@ packages:
   w3c-xmlserializer@5.0.0:
     resolution: {integrity: sha512-o8qghlI8NZHU1lLPrpi2+Uq7abh4GGPpYANlalzWxyWteJOCsr/P+oPBA49TOLu5FTZO4d3F9MnWJfiMo4BkmA==}
     engines: {node: '>=18'}
+
+  wasm-media-encoders@0.7.0:
+    resolution: {integrity: sha512-Sp4wUasgxOK/IFfNhpon6LQQgYGwtpxyV4isjGIe1rvhnJL3w2KYr4f+CdqDNtGPDcgCDRY+uBanVfSx6Si0WQ==}
+    engines: {node: '>= 10'}
 
   web-namespaces@2.0.1:
     resolution: {integrity: sha512-bKr1DkiNa2krS7qxNtdrtHAmzuYGFQLiQ13TsorsdT6ULTkPLKuu5+GsFpDlg6JFjUTwX2DyhMPG2be8uPrqsQ==}
@@ -3661,6 +3668,8 @@ snapshots:
 
   '@rollup/rollup-win32-x64-msvc@4.70.2':
     optional: true
+
+  '@swc/helpers@0.5.24': {}
 
   '@testing-library/dom@10.4.2':
     dependencies:
@@ -6732,15 +6741,20 @@ snapshots:
       - tsx
       - yaml
 
-  voltaflora@https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/060ba89812658aaaef6201128b9aaef36f739a07#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  voltaflora@https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/84d09576b8b81930df2c79e9fbd2d99f675026ea#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       esbuild: 0.25.12
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
+      wasm-media-encoders: 0.7.0
 
   w3c-xmlserializer@5.0.0:
     dependencies:
       xml-name-validator: 5.0.0
+
+  wasm-media-encoders@0.7.0:
+    dependencies:
+      '@swc/helpers': 0.5.24
 
   web-namespaces@2.0.1: {}
 

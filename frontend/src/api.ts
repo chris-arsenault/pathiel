@@ -1,4 +1,3 @@
-import type { ComponentBundle } from "voltaflora/embed";
 import { getConfig } from "./config";
 import type { ContentPackage, PackageSummary } from "./types";
 
@@ -109,29 +108,21 @@ function trimTrailingSlashes(raw: string): string {
   return clean;
 }
 
-export async function fetchVoltafloraBundle(
-  seedbank: string,
-  sha256?: string,
-  signal?: AbortSignal
-): Promise<ComponentBundle> {
+/** Loads a Seedbank item as plain Voltaflora text. */
+export async function fetchVoltafloraText(seedbank: string, signal?: AbortSignal): Promise<string> {
   const base = trimTrailingSlashes(getConfig().voltafloraApiBaseUrl);
-  const path = sha256
-    ? `/api/public/components/${encodeURIComponent(sha256)}/bundle`
-    : `/api/public/items/${encodeURIComponent(seedbank)}/bundle`;
+  const path = `/api/public/items/${encodeURIComponent(seedbank)}/document`;
   const response = await fetch(`${base}${path}`, { method: "GET", signal });
   if (!response.ok) {
     throw new Error(`Could not load Voltaflora Seedbank exercise (${response.status}).`);
   }
-  return (await response.json()) as ComponentBundle;
+  const { agentText } = (await response.json()) as { agentText: string };
+  return agentText;
 }
 
-export function buildVoltafloraOpenUrl(seedbank: string, sha256?: string): string {
+export function buildVoltafloraOpenUrl(seedbank: string): string {
   const base = trimTrailingSlashes(getConfig().voltafloraAppBaseUrl);
-  const params = new URLSearchParams({ open: seedbank });
-  if (sha256) {
-    params.set("component", sha256);
-  }
-  return `${base}/?${params.toString()}`;
+  return `${base}/?${new URLSearchParams({ open: seedbank }).toString()}`;
 }
 
 function appendPathQuery(base: string, pathId?: string | null): string {

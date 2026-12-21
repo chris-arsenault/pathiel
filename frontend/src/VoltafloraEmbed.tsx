@@ -1,6 +1,5 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ComponentBundle } from "voltaflora/embed";
-import { buildVoltafloraOpenUrl, fetchVoltafloraBundle } from "./api";
+import { buildVoltafloraOpenUrl, fetchVoltafloraText } from "./api";
 import { getConfig } from "./config";
 import { enrichVoltafloraUrl, useReadingDoc } from "./readingDocContext";
 import { parseVoltafloraEmbed, type VoltafloraEmbedConfig } from "./voltafloraEmbedConfig";
@@ -12,44 +11,35 @@ const LazyEmbeddedRack = lazy(() =>
 const DEFAULT_RACK_HEIGHT = 440;
 const DEFAULT_INSPECT_RACK_HEIGHT = 560;
 
-type BundleLoadState = {
-  key: string;
-  bundle: ComponentBundle | null;
+type TextLoadState = {
+  seedbank: string;
+  agentText: string | null;
   error: string | null;
 };
 
-function useSeedbankBundle(config: VoltafloraEmbedConfig): {
-  bundle: ComponentBundle | null;
-  error: string | null;
-} {
-  const targetKey = `${config.seedbank}:${config.sha256 ?? "latest"}`;
-  const [loaded, setLoaded] = useState<BundleLoadState>({ key: "", bundle: null, error: null });
+function useSeedbankText(seedbank: string): Pick<TextLoadState, "agentText" | "error"> {
+  const [loaded, setLoaded] = useState<TextLoadState>({
+    seedbank: "",
+    agentText: null,
+    error: null,
+  });
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchVoltafloraBundle(config.seedbank, config.sha256, controller.signal)
-      .then((bundle) => {
-        if (!controller.signal.aborted) {
-          setLoaded({ key: targetKey, bundle, error: null });
-        }
+    fetchVoltafloraText(seedbank, controller.signal)
+      .then((agentText) => {
+        if (!controller.signal.aborted) setLoaded({ seedbank, agentText, error: null });
       })
       .catch((err: unknown) => {
-        if (!controller.signal.aborted) {
-          setLoaded({
-            key: targetKey,
-            bundle: null,
-            error:
-              err instanceof Error ? err.message : "Could not load Voltaflora Seedbank exercise.",
-          });
-        }
+        if (controller.signal.aborted) return;
+        const error =
+          err instanceof Error ? err.message : "Could not load Voltaflora Seedbank exercise.";
+        setLoaded({ seedbank, agentText: null, error });
       });
     return () => controller.abort();
-  }, [config.seedbank, config.sha256, targetKey]);
+  }, [seedbank]);
 
-  if (loaded.key !== targetKey) {
-    return { bundle: null, error: null };
-  }
-  return { bundle: loaded.bundle, error: loaded.error };
+  return loaded.seedbank === seedbank ? loaded : { agentText: null, error: null };
 }
 
 function resolveStageHeight(config: VoltafloraEmbedConfig): number {
@@ -61,7 +51,7 @@ function resolveStageHeight(config: VoltafloraEmbedConfig): number {
 
 function renderRackStageBody(
   config: VoltafloraEmbedConfig,
-  bundle: ComponentBundle | null,
+  agentText: string | null,
   error: string | null,
   height: number,
   openUrl: string
@@ -73,7 +63,7 @@ function renderRackStageBody(
       </div>
     );
   }
-  if (!bundle) {
+  if (agentText === null) {
     return <div className="voltaflora-embed-placeholder muted">Loading synthesizer exercise…</div>;
   }
   const sampleBaseUrl = getConfig().voltafloraAppBaseUrl;
@@ -84,8 +74,7 @@ function renderRackStageBody(
       }
     >
       <LazyEmbeddedRack
-        bundle={bundle}
-        componentSha256={config.sha256}
+        agentText={agentText}
         policy={config.policy}
         height={height}
         title={config.title}
@@ -100,11 +89,8 @@ function VoltafloraStage({ config }: { config: VoltafloraEmbedConfig }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const docMeta = useReadingDoc();
   const height = resolveStageHeight(config);
-  const { bundle, error } = useSeedbankBundle(config);
-  const openUrl = enrichVoltafloraUrl(
-    buildVoltafloraOpenUrl(config.seedbank, config.sha256),
-    docMeta
-  );
+  const { agentText, error } = useSeedbankText(config.seedbank);
+  const openUrl = enrichVoltafloraUrl(buildVoltafloraOpenUrl(config.seedbank), docMeta);
 
   useLayoutEffect(() => {
     stageRef.current?.style.setProperty("--voltaflora-embed-height", `${height}px`);
@@ -112,7 +98,7 @@ function VoltafloraStage({ config }: { config: VoltafloraEmbedConfig }) {
 
   return (
     <div ref={stageRef} className="voltaflora-embed-stage">
-      {renderRackStageBody(config, bundle, error, height, openUrl)}
+      {renderRackStageBody(config, agentText, error, height, openUrl)}
     </div>
   );
 }
