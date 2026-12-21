@@ -77,7 +77,12 @@ export type VoltafloraOpenTarget = {
   slug: string;
   component?: string;
   target?: string;
+  workspace?: string;
 };
+
+function readParam(url: URL, key: string): string | undefined {
+  return url.searchParams.get(key)?.trim() || undefined;
+}
 
 /** If a link points to Voltaflora with `?open=<slug>`, return its Seedbank open parameters. */
 export function parseVoltafloraOpenTarget(href: string): VoltafloraOpenTarget | null {
@@ -85,15 +90,38 @@ export function parseVoltafloraOpenTarget(href: string): VoltafloraOpenTarget | 
   if (!url || !isVoltafloraUrl(url)) {
     return null;
   }
-  const slug = url.searchParams.get("open")?.trim();
+  const slug = readParam(url, "open");
   if (!slug) {
     return null;
   }
   return {
     slug,
-    component: url.searchParams.get("component")?.trim() || undefined,
-    target: url.searchParams.get("target")?.trim() || undefined,
+    component: readParam(url, "component"),
+    target: readParam(url, "target"),
+    workspace: readParam(url, "workspace"),
   };
+}
+
+export type VoltafloraHostAction =
+  | ({ type: "pathiel:vf-open" } & VoltafloraOpenTarget)
+  | { type: "pathiel:vf-workspace"; workspace?: string };
+
+/** Resolves any link pointing to Voltaflora Studio into an in-place drawer postMessage action. */
+export function parseVoltafloraHostAction(
+  href: string,
+  meta: ReadingDocMeta | null
+): VoltafloraHostAction | null {
+  const url = parseUrlSafe(href);
+  if (!url || !isVoltafloraUrl(url)) {
+    return null;
+  }
+  const workspace =
+    readParam(url, "workspace") ?? readParam(url, "path") ?? meta?.pathId ?? meta?.docId;
+  const open = parseVoltafloraOpenTarget(href);
+  if (open) {
+    return { type: "pathiel:vf-open", ...open, workspace: open.workspace ?? workspace };
+  }
+  return { type: "pathiel:vf-workspace", workspace };
 }
 
 export function embedLessonHref(

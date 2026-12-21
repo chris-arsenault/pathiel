@@ -27,7 +27,7 @@ import { PinnableEmbed } from "./PinnedWidgetDock";
 import {
   embedLessonHref,
   enrichVoltafloraUrl,
-  parseVoltafloraOpenTarget,
+  parseVoltafloraHostAction,
   postToHost,
   useReadingDoc,
 } from "./readingDocContext";
@@ -342,19 +342,19 @@ function StudioCueLink({ target, children }: { target: string; children: ReactNo
 function ExternalLink({ href, children }: { href?: string; children: ReactNode }) {
   const docMeta = useReadingDoc();
   const resolvedHref = href ? enrichVoltafloraUrl(href, docMeta) : href;
-  const openTarget =
-    docMeta?.embedded && resolvedHref ? parseVoltafloraOpenTarget(resolvedHref) : null;
+  const hostAction =
+    docMeta?.embedded && resolvedHref ? parseVoltafloraHostAction(resolvedHref, docMeta) : null;
 
   const onClick = useCallback(
     (e: MouseEvent<HTMLAnchorElement>) => {
-      if (!openTarget || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+      if (!hostAction || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
         return;
       }
-      if (postToHost({ type: "pathiel:vf-open", ...openTarget })) {
+      if (postToHost(hostAction)) {
         e.preventDefault();
       }
     },
-    [openTarget]
+    [hostAction]
   );
 
   return (

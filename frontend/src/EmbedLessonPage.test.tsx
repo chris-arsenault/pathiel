@@ -121,6 +121,11 @@ describe("Voltaflora link enrichment and embedded lesson helpers", () => {
 
     const external = enrichVoltafloraUrl("https://example.org/?open=demo", STANDALONE_META);
     expect(external).toBe("https://example.org/?open=demo");
+
+    const plainStudio = enrichVoltafloraUrl("https://voltaflora.ahara.io/", STANDALONE_META);
+    const plainParsed = new URL(plainStudio);
+    expect(plainParsed.searchParams.get("lesson")).toBe("synth:mlu-start-your-song");
+    expect(plainParsed.searchParams.get("path")).toBe("synth:intro-path");
   });
 
   it("parses Seedbank open targets and formats embed lesson hrefs", () => {
@@ -154,7 +159,7 @@ describe("Markdown vf: studio cues and embedded links", () => {
         <ReadingDocContext.Provider value={EMBEDDED_META}>
           <Markdown>
             {
-              "Open [Your Song – Start](https://voltaflora.ahara.io/?open=your-song-start) and click [Show Piano Roll](vf:roll)."
+              "Open [Your Song – Start](https://voltaflora.ahara.io/?open=your-song-start), continue [Your Song](https://voltaflora.ahara.io/), and click [Show Piano Roll](vf:roll)."
             }
           </Markdown>
         </ReadingDocContext.Provider>
@@ -174,6 +179,16 @@ describe("Markdown vf: studio cues and embedded links", () => {
         slug: "your-song-start",
         component: undefined,
         target: undefined,
+        workspace: "synth:intro-path",
+      },
+      "*"
+    );
+
+    fireEvent.click(screen.getByRole("link", { name: /^Your Song$/i }));
+    expect(postMessage).toHaveBeenCalledWith(
+      {
+        type: "pathiel:vf-workspace",
+        workspace: "synth:intro-path",
       },
       "*"
     );
