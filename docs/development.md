@@ -45,7 +45,7 @@ The integration tests create their own databases. Run them directly with Docker 
 
 The [CI workflow](../.github/workflows/ci.yml) invokes Ahara's shared pipeline. [platform.yml](../platform.yml) declares the migration directory and Lambda artifact. The [deployment script](../scripts/deploy.sh) builds the Lambda and frontend, applies migrations and runs Terraform. `make deploy` invokes it and changes live infrastructure. Use it only for an authorized deployment in the configured Ahara environment.
 
-The [Follow Voltaflora workflow](../.github/workflows/follow-voltaflora.yml) runs twice an hour. When a new commit on Voltaflora's main has passed its CI, it updates the lockfile, runs the frontend checks, pushes to main and starts the CI workflow, which deploys.
+The [Follow main workflow](../.github/workflows/follow-main.yml) runs twice an hour. When Voltaflora or Arconis has a new commit on main that passed its CI, the workflow updates the lockfile, runs the frontend checks, pushes to main and starts the CI workflow, which deploys.
 
 The [platform integration guide](https://github.com/chris-arsenault/ahara/blob/main/INTEGRATION.md) and [engineering standards](https://github.com/chris-arsenault/ahara-standards/blob/main/standards/README.md) describe the shared platform. Sulion uses `with-cred --` for commands that need secrets. Other installations supply credentials through their environment.
 

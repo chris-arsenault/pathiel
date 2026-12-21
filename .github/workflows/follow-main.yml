@@ -1,8 +1,9 @@
-name: Follow Voltaflora
+name: Follow main
 
-# Pathiel uses the player from Voltaflora's main branch, but pnpm-lock.yaml
-# records one commit. This moves it to the tip of main once Voltaflora's own
-# CI and deploy have passed and Pathiel's frontend checks pass with it.
+# package.json asks for the main branch of these packages, but pnpm-lock.yaml
+# records one commit of each. This moves the lockfile to the tip of main once
+# the package's own CI has passed (when it has CI) and this repository's
+# frontend checks pass with it. Each package updates on its own.
 
 on:
   schedule:
@@ -14,24 +15,36 @@ permissions:
   actions: write
 
 concurrency:
-  group: follow-voltaflora
+  group: follow-main
 
 jobs:
   update:
+    name: ${{ matrix.package }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - package: voltaflora
+            passes_ci: true
+          - package: arconis
+            passes_ci: true
     defaults:
       run:
         working-directory: frontend
     env:
       GH_TOKEN: ${{ github.token }}
-      SOURCE: chris-arsenault/voltaflora
+      PACKAGE: ${{ matrix.package }}
+      PASSES_CI: ${{ matrix.passes_ci }}
+      SOURCE: chris-arsenault/${{ matrix.package }}
     steps:
       - uses: actions/checkout@v6
         with:
           ref: main
 
-      - name: Look for a new version that passed CI
+      - name: Look for a new version
         id: find
         run: |
           set -euo pipefail
@@ -40,10 +53,12 @@ jobs:
             echo "Already on $tip"
             exit 0
           fi
-          passed=$(gh api "repos/$SOURCE/actions/workflows/ci.yml/runs?head_sha=$tip&branch=main&status=success" --jq .total_count)
-          if [ "$passed" = 0 ]; then
-            echo "$tip has not passed CI yet"
-            exit 0
+          if [ "$PASSES_CI" = true ]; then
+            passed=$(gh api "repos/$SOURCE/actions/workflows/ci.yml/runs?head_sha=$tip&branch=main&status=success" --jq .total_count)
+            if [ "$passed" = 0 ]; then
+              echo "$tip has not passed CI yet"
+              exit 0
+            fi
           fi
           echo "tip=$tip" >> "$GITHUB_OUTPUT"
 
@@ -61,7 +76,7 @@ jobs:
           set -euo pipefail
           corepack enable
           pnpm install --frozen-lockfile
-          pnpm update voltaflora
+          pnpm update "$PACKAGE" --no-save
           test "$(git diff --name-only)" = frontend/pnpm-lock.yaml
           if ! grep -q "$SOURCE/tar.gz/$TIP" pnpm-lock.yaml; then
             echo "main moved during the update; the next run will pick it up"
@@ -69,7 +84,7 @@ jobs:
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
-      - name: Check Pathiel with it
+      - name: Check the frontend with it
         if: steps.update.outputs.ready
         run: |
           set -euo pipefail
@@ -86,7 +101,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Update Voltaflora to ${TIP:0:7}" -- pnpm-lock.yaml
+          git commit -m "Update $PACKAGE to ${TIP:0:7}" -- pnpm-lock.yaml
           git push origin HEAD:main
           # A push made with this token does not start CI, so start it here.
           gh workflow run ci.yml --ref main
