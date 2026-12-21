@@ -1,0 +1,92 @@
+name: Follow Voltaflora
+
+# Pathiel uses the player from Voltaflora's main branch, but pnpm-lock.yaml
+# records one commit. This moves it to the tip of main once Voltaflora's own
+# CI and deploy have passed and Pathiel's frontend checks pass with it.
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: follow-voltaflora
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: chris-arsenault/voltaflora
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: Look for a new version that passed CI
+        id: find
+        run: |
+          set -euo pipefail
+          tip=$(git ls-remote --exit-code "https://github.com/$SOURCE.git" refs/heads/main | cut -f1)
+          if grep -q "$SOURCE/tar.gz/$tip" pnpm-lock.yaml; then
+            echo "Already on $tip"
+            exit 0
+          fi
+          passed=$(gh api "repos/$SOURCE/actions/workflows/ci.yml/runs?head_sha=$tip&branch=main&status=success" --jq .total_count)
+          if [ "$passed" = 0 ]; then
+            echo "$tip has not passed CI yet"
+            exit 0
+          fi
+          echo "tip=$tip" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v6
+        if: steps.find.outputs.tip
+        with:
+          node-version: "24"
+
+      - name: Update the lockfile
+        id: update
+        if: steps.find.outputs.tip
+        env:
+          TIP: ${{ steps.find.outputs.tip }}
+        run: |
+          set -euo pipefail
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm update voltaflora
+          test "$(git diff --name-only)" = frontend/pnpm-lock.yaml
+          if ! grep -q "$SOURCE/tar.gz/$TIP" pnpm-lock.yaml; then
+            echo "main moved during the update; the next run will pick it up"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check Pathiel with it
+        if: steps.update.outputs.ready
+        run: |
+          set -euo pipefail
+          pnpm exec eslint .
+          pnpm exec tsc --noEmit
+          pnpm exec vitest run
+          pnpm run build
+
+      - name: Push and deploy
+        if: steps.update.outputs.ready
+        env:
+          TIP: ${{ steps.find.outputs.tip }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update Voltaflora to ${TIP:0:7}" -- pnpm-lock.yaml
+          git push origin HEAD:main
+          # A push made with this token does not start CI, so start it here.
+          gh workflow run ci.yml --ref main
