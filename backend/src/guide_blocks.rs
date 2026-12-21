@@ -230,12 +230,24 @@ pub(crate) fn arconis_guide() -> Value {
     })
 }
 
-/// How an author embeds a focused Voltaflora synthesizer exercise from Seedbank.
+/// How an author embeds a focused Voltaflora synthesizer exercise from Seedbank and writes Studio companion lessons.
 pub(crate) fn voltaflora_guide() -> Value {
     json!({
         "syntax": "A fenced ```voltaflora block embeds a simplified, real-DSP Voltaflora Eurorack exercise backed by a published Seedbank item. Write either a plain Seedbank slug or a JSON object {\"seedbank\":\"<slug>\",\"sha256\":\"<64-hex>\",\"modules\":[\"osc\",\"filter\",\"vca\"],\"editable\":{...},\"inspect\":[\"scope\",\"spectrum\"],\"style\":\"Bass\",\"height\":480,\"caption\":\"...\"}.",
         "policy": "Exercises are default-locked: the musical sequence/phrase and every control, jack, modulation depth, analog switch and bypass switch start locked so learners focus on one DSP concept at a time. Unlock specific capabilities under 'editable': 'params' (array of 'node.Param' strings or object mapping 'node.Param' to true or [minNorm, maxNorm] in 0..1), 'wires' (true or array of 'node.Port' sockets), 'mods' (true or array of 'dest.Param' / 'src.Port->dest.Param'), 'analog' (true or array of node IDs) and 'bypass' (true or array of node IDs).",
         "seedbank_authoring": "Author and publish exercise patches, effects or projects in Voltaflora Seedbank via Voltaflora's MCP endpoint (https://api.voltaflora.ahara.io/mcp: get_guide, get_module_reference, validate_document, create_item with visibility='public'), then reference the returned 'slug' and pin 'sha256' to 'rootSha256'. 'Open in Voltaflora' opens the pinned base Seedbank item (?open=<slug>&component=<sha256>) without unsaved learner tweaks.",
+        "studio_companion": {
+            "lesson_drawer": "Any Markdown link in a lesson pointing to https://voltaflora.ahara.io/?open=<slug> (with optional &component=<sha256>&target=project|patch|fx|kit) automatically gets &lesson=<id>&topic=<topic>&section=<section>&path=<path> attached when rendered in Pathiel. Opening that link launches Voltaflora with this lesson docked in a collapsible dark side drawer (/embed/lesson/<id>?theme=dark), preserving Pathiel sign-in, 'Mark studied', and Prev/Next lesson navigation inside the drawer.",
+            "in_place_loads": "When a learner is already reading a lesson inside Voltaflora's companion drawer, clicking any https://voltaflora.ahara.io/?open=<slug> link (such as a catch-up project or 'borrow this sound' patch/fx link) sends a postMessage to load that Seedbank item directly into the current Studio without opening a new tab.",
+            "spotlight_cues": "Write inline [Label](vf:<target>) links anywhere in lesson Markdown. Inside Voltaflora's companion drawer, they render as interactive cue pills that switch Voltaflora to the right view/panel, scroll the control into view, and show a non-blocking Driver.js spotlight that dismisses automatically when the learner clicks, interacts, or presses Escape.",
+            "targets": {
+                "views_and_transport": ["transport", "play", "stop", "bpm", "project", "project-name", "tabs", "rack", "sequence", "save-menu", "pin-version", "my-studio", "share", "help"],
+                "rack_and_mixer": ["notes", "instrument", "load-patch", "add-module", "add-instrument", "voices", "patching", "variations", "ab-copy", "drums", "pad-load-patch", "pad-load-patch:<1..16>", "sends", "mixer", "mixer-sends", "scratchpad", "monitors"],
+                "sequence": ["roll", "patterns", "drum-steps", "automation"],
+                "specific_controls": ["module:<node_id> (highlights one rack module card by its fixed node id)", "knob:<node_id>.<Param> (highlights one knob, e.g. knob:filter.Cutoff or mixer send knob:strips.MainSendA)"]
+            },
+            "example": "Open [Your Song – Start](https://voltaflora.ahara.io/?open=your-song-start), then click [Pin Version](vf:pin-version) and raise [Filter Cutoff](vf:knob:filter.Cutoff) or inspect [Mixer sends](vf:mixer-sends)."
+        },
         "example": ":::figure Resonant low-pass harmonic roll-off\n```voltaflora\n{\"seedbank\":\"subtractive-lowpass-intro\",\"modules\":[\"osc\",\"filter\",\"vca\"],\"editable\":{\"params\":{\"filter.Cutoff\":[0.15,0.9],\"filter.Res\":true},\"analog\":[\"filter\"]},\"inspect\":[\"scope\",\"spectrum\"],\"style\":\"Bass\",\"height\":520}\n```\n:::"
     })
 }
