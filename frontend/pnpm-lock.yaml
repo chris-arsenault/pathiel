@@ -67,7 +67,7 @@ importers:
         version: 6.0.0
       voltaflora:
         specifier: github:chris-arsenault/voltaflora#main&path:/frontend
-        version: https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/42c710a005dcd6bff045d34826beb59739c5f129#path:/frontend(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/5191294cb70625801b91e8e59b25265d1d1b6cb6#path:/frontend(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
       '@ahara/standards':
         specifier: github:chris-arsenault/ahara-standards
@@ -3094,8 +3094,8 @@ packages:
       jsdom:
         optional: true
 
-  voltaflora@https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/42c710a005dcd6bff045d34826beb59739c5f129#path:/frontend:
-    resolution: {path: /frontend, tarball: https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/42c710a005dcd6bff045d34826beb59739c5f129}
+  voltaflora@https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/5191294cb70625801b91e8e59b25265d1d1b6cb6#path:/frontend:
+    resolution: {path: /frontend, tarball: https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/5191294cb70625801b91e8e59b25265d1d1b6cb6}
     version: 40.0.0
     peerDependencies:
       react: ^19.0.0
@@ -6780,7 +6780,7 @@ snapshots:
       - tsx
       - yaml
 
-  voltaflora@https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/42c710a005dcd6bff045d34826beb59739c5f129#path:/frontend(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  voltaflora@https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/5191294cb70625801b91e8e59b25265d1d1b6cb6#path:/frontend(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       '@tanstack/react-query': 5.108.9(@types/react@19.3.3)(react@19.3.1)
       esbuild: 0.25.12
