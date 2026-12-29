@@ -23,7 +23,7 @@ importers:
         version: 5.3.1
       arconis:
         specifier: git+https://github.com/chris-arsenault/arconis.git#main&path:/frontend
-        version: https://codeload.github.com/chris-arsenault/arconis/tar.gz/eb2ffaf7b263a2375be82538afca2a2a6a630c95#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: https://codeload.github.com/chris-arsenault/arconis/tar.gz/22b5a411a757094ba8af887134ebb27026f70f38#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       dompurify:
         specifier: ^3.5.2
         version: 3.5.2
@@ -1098,8 +1098,8 @@ packages:
     resolution: {integrity: sha512-Cxwpt2SfTzTtXcfOlzGEee8O+c+MmUgGrNiBcXnuWxuFJHe6a5Hz7qwhwe5OgaSYI0IJvkLqWX1ASG+cJOkEiA==}
     engines: {node: '>=10'}
 
-  arconis@https://codeload.github.com/chris-arsenault/arconis/tar.gz/eb2ffaf7b263a2375be82538afca2a2a6a630c95#path:/frontend:
-    resolution: {path: /frontend, tarball: https://codeload.github.com/chris-arsenault/arconis/tar.gz/eb2ffaf7b263a2375be82538afca2a2a6a630c95}
+  arconis@https://codeload.github.com/chris-arsenault/arconis/tar.gz/22b5a411a757094ba8af887134ebb27026f70f38#path:/frontend:
+    resolution: {path: /frontend, tarball: https://codeload.github.com/chris-arsenault/arconis/tar.gz/22b5a411a757094ba8af887134ebb27026f70f38}
     version: 1.0.0
     peerDependencies:
       react: ^19.0.0
@@ -4017,7 +4017,7 @@ snapshots:
 
   ansi-styles@5.2.0: {}
 
-  arconis@https://codeload.github.com/chris-arsenault/arconis/tar.gz/eb2ffaf7b263a2375be82538afca2a2a6a630c95#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  arconis@https://codeload.github.com/chris-arsenault/arconis/tar.gz/22b5a411a757094ba8af887134ebb27026f70f38#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       '@fontsource/inter': 5.3.2
       '@fontsource/source-code-pro': 5.3.2
