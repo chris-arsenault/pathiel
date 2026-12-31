@@ -14,7 +14,7 @@ const USES: &[(&str, &str)] = &[
     ),
     (
         "figure",
-        "':::figure Caption' numbers and captions one visual: an image, a fenced svg drawing, a mermaid diagram, an arconis diagram, a voltaflora synthesizer exercise, a volvelle interactive visualization or a widget. The caption takes inline Markdown and math. Add [narrow] for a small visual that should not fill the column.",
+        "':::figure Caption' numbers and captions one visual: an image, a fenced svg drawing, a mermaid diagram, an arconis diagram, a voltaflora synthesizer exercise or a widget. The caption takes inline Markdown and math. Add [narrow] for a small visual that should not fill the column.",
     ),
     (
         "definition",
@@ -202,7 +202,7 @@ pub(crate) fn blocks_guide() -> Value {
         "use": object(USES),
         "choosing": "Keep the explanation a lesson depends on in the main text. Use a block when it changes how the learner reads: a figure to show, a definition to state, an aside to add, columns or panels to set things next to each other, steps to pace, tabs to switch between views, a tree to show structure, an annotated equation to name the terms of a formula, a reveal to offer depth. Opening, stepping or switching a block records nothing about the learner.",
         "examples": object(EXAMPLES),
-        "errors": "A save whose body has an unknown block name, an unclosed block, a ':::' that closes nothing, a block in the wrong place, a tab or panel with no title, a term with no explanation, an invalid arconis, voltaflora or volvelle block, or a drawing the page cannot show whole fails with code 'markdown_blocks' and a 'problems' list of {line, code, message}. Nothing is published. Fix the lines and save again."
+        "errors": "A save whose body has an unknown block name, an unclosed block, a ':::' that closes nothing, a block in the wrong place, a tab or panel with no title, a term with no explanation, an invalid arconis or voltaflora block, or a drawing the page cannot show whole fails with code 'markdown_blocks' and a 'problems' list of {line, code, message}. Nothing is published. Fix the lines and save again."
     })
 }
 
@@ -250,27 +250,6 @@ pub(crate) fn voltaflora_guide() -> Value {
             "example": "Open [Your Song – Start](https://voltaflora.ahara.io/?open=your-song-start) (or continue [your song](https://voltaflora.ahara.io/)), then click [Pin Version](vf:pin-version) and raise [Filter Cutoff](vf:knob-type:filter.Cutoff) or inspect [Mixer sends](vf:mixer-sends)."
         },
         "example": ":::figure Resonant low-pass harmonic roll-off\n```voltaflora\n{\"seedbank\":\"subtractive-lowpass-intro\",\"modules\":[\"osc\",\"filter\",\"vca\"],\"editable\":{\"params\":{\"filter.Cutoff\":[0.15,0.9],\"filter.Res\":true},\"analog\":[\"filter\"]},\"inspect\":[\"scope\",\"spectrum\"],\"style\":\"Bass\",\"height\":520}\n```\n:::"
-    })
-}
-
-/// How an author embeds a Volvelle interactive data-driven visualization and binds inline prose or equation cues.
-pub(crate) fn volvelle_guide() -> Value {
-    json!({
-        "syntax": "A fenced ```volvelle block embeds an interactive, scene-stepped 2D Volvelle figure or multi-figure suite. Write either a direct v1.0 Volvelle figure/suite JSON object (\"formatVersion\":\"1.0\") or an embed descriptor JSON object {\"url\":\"https://...\",\"figure\":\"<figureId>\",\"scene\":\"<sceneId>\",\"height\":480,\"caption\":\"...\",\"controls\":true,\"preset\":\"<presetId>\",\"initialState\":{\"aimLeadDeg\":39.5}} (or inline \"document\":{...} with those settings).",
-        "prose_and_equation_links": {
-            "summary": "Write inline [Label](vv:<action>) links in lesson prose or annotated equation explanations to drive the active or side-pinned VolvelleViewer without duplicating the figure.",
-            "targets": [
-                "[term](vv:highlight:<markId>) or [term](vv:<docId>:highlight:<markId>) — highlights the named mark while hovered or focused, and toggles a pinned highlight on click.",
-                "[Step label](vv:scene:<sceneId>) or [Step label](vv:<docId>:scene:<sceneId>) — jumps the figure to that narrative scene.",
-                "[Reset](vv:reset) or [Reset](vv:<docId>:reset) — resets reader experiment state to the scene/document defaults.",
-                "[Sync](vv:sync) or [Sync](vv:<docId>:sync) — resynchronizes reader state from live host values."
-            ]
-        },
-        "size_and_uploads": format!(
-            "An inline volvelle block can be at most {} bytes and cannot carry embedded base64 'data:image/' raster assets. Upload larger or asset-bearing .volvelle files (or portable Volvelle .png snapshots) via create_upload (content_type 'application/vnd.volvelle+json' or filename ending in '.volvelle'); create_upload returns ready-to-paste ```volvelle Markdown.",
-            drawing_max_bytes()
-        ),
-        "example": ":::figure Lunar transfer phase lead\n```volvelle\n{\"formatVersion\":\"1.0\",\"id\":\"lead-the-moon\",\"title\":\"Lead the Moon\",\"state\":{},\"layouts\":{\"desktop\":{\"columns\":\"1fr\",\"gapPx\":12,\"frameOrder\":[\"orbit\"]},\"compact\":{\"columns\":\"1fr\",\"gapPx\":12,\"frameOrder\":[\"orbit\"]}},\"frames\":{\"orbit\":{\"kind\":\"polar\",\"title\":\"Transfer Plane\",\"angleDomain\":[0,360],\"radiusDomain\":[0,100]}},\"marks\":{\"moonArc\":{\"frame\":\"orbit\",\"type\":\"sweptArc\",\"radiusExpr\":\"82\",\"startAngleExpr\":\"22\",\"endAngleExpr\":\"61.5\"}},\"presentation\":{\"base\":{\"frames\":[\"orbit\"],\"show\":[]},\"order\":[\"present\",\"lead\"],\"scenes\":{\"present\":{\"title\":\"1 · Moon at Departure\"},\"lead\":{\"title\":\"2 · Three-Day Motion\",\"show\":[\"moonArc\"]}}}}\n```\n:::\n\nInspect the [3-day swept arc](vv:highlight:moonArc), step to [Three-Day Motion](vv:scene:lead), or [Reset](vv:reset) and [Sync](vv:sync)."
     })
 }
 
@@ -343,13 +322,6 @@ mod tests {
             parsed_voltaflora.problems.is_empty(),
             "voltaflora guide example: {:?}",
             parsed_voltaflora.problems
-        );
-        let volvelle_example = volvelle_guide()["example"].as_str().unwrap().to_owned();
-        let parsed_volvelle = parse(&volvelle_example);
-        assert!(
-            parsed_volvelle.problems.is_empty(),
-            "volvelle guide example: {:?}",
-            parsed_volvelle.problems
         );
     }
 }

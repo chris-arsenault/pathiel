@@ -40,7 +40,6 @@ const TYPES: &[(&str, &str)] = &[
     ("text/plain", "txt"),
     ("application/json", "json"),
     ("application/vnd.arconis", "arconis"),
-    ("application/vnd.volvelle+json", "volvelle"),
     ("application/x-ipynb+json", "ipynb"),
     ("application/zip", "zip"),
 ];
@@ -53,7 +52,7 @@ pub fn content_types() -> Vec<&'static str> {
 /// What authors are told about uploading, from the same limits the operation enforces.
 pub(crate) fn guide() -> Value {
     json!({
-        "when": "Images and other larger files live in file storage, and documents link to them. Upload photographs, rendered plots, screenshots, PDFs, audio, video, data files and larger or picture-bearing .arconis diagrams or .volvelle figures. Keep a small diagram or figure in the document as a fenced svg drawing, a fenced arconis block or a fenced volvelle block.",
+        "when": "Images and other larger files live in file storage, and documents link to them. Upload photographs, rendered plots, screenshots, PDFs, audio, video, data files and larger or picture-bearing .arconis diagrams. Keep a small diagram in the document as a fenced svg drawing or a fenced arconis block.",
         "steps": [
             "1. Call create_upload with filename, content_type and bytes (the file's exact size).",
             "2. PUT the file's bytes to upload.url with the header in upload.headers, within 15 minutes. A body of another size or type is refused with 403.",
@@ -178,10 +177,6 @@ impl Upload {
     fn is_arconis(&self) -> bool {
         self.content_type == "application/vnd.arconis"
     }
-
-    fn is_volvelle(&self) -> bool {
-        self.content_type == "application/vnd.volvelle+json"
-    }
 }
 
 impl Media {
@@ -240,8 +235,6 @@ impl Media {
             format!("![Describe the image]({url})")
         } else if upload.is_arconis() {
             format!("```arconis\n{{\"url\":\"{url}\"}}\n```")
-        } else if upload.is_volvelle() {
-            format!("```volvelle\n{{\"url\":\"{url}\"}}\n```")
         } else {
             format!("[{}]({url})", upload.name)
         };
@@ -566,22 +559,6 @@ mod tests {
         assert_eq!(
             diagram["markdown"],
             "```arconis\n{\"url\":\"https://media.example.test/id/biquad-flow.arconis\"}\n```"
-        );
-    }
-
-    #[test]
-    fn generates_ready_to_paste_volvelle_markdown_for_volvelle_uploads() {
-        let volvelle = media()
-            .create_upload(
-                &json!({"filename":"Lead the Moon.volvelle","content_type":"","bytes":2048}),
-                "id",
-                at_noon(),
-            )
-            .unwrap();
-        assert_eq!(volvelle["content_type"], "application/vnd.volvelle+json");
-        assert_eq!(
-            volvelle["markdown"],
-            "```volvelle\n{\"url\":\"https://media.example.test/id/lead-the-moon.volvelle\"}\n```"
         );
     }
 }

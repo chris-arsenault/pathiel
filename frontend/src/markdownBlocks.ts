@@ -37,7 +37,6 @@ export type CheckEmbedConfig = {
 };
 
 export { parseVoltafloraEmbed, type VoltafloraEmbedConfig } from "./voltafloraEmbedConfig";
-export { parseVolvelleEmbed, type VolvelleEmbedConfig } from "./volvelleEmbedConfig";
 
 export type ArconisEmbedConfig = {
   source?: string;

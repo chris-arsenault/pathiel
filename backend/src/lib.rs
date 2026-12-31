@@ -20,7 +20,6 @@ mod markdown_block_content;
 pub mod markdown_blocks;
 mod markdown_drawings;
 mod markdown_voltaflora;
-mod markdown_volvelle;
 pub mod mcp;
 mod path_connections;
 mod question_reviews;

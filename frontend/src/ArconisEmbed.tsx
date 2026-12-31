@@ -1,6 +1,5 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchMediaBytes } from "./api";
-import { PinnableEmbed } from "./PinnedWidgetDock";
 import { parseArconisEmbed, type ArconisEmbedConfig } from "./markdownBlocks";
 
 const LazyArconisViewer = lazy(() =>
@@ -120,18 +119,5 @@ export function ArconisEmbed({ raw }: { raw: string }) {
     <div className="arconis-embed">
       <ArconisStage config={parsed} />
     </div>
-  );
-}
-
-export function PinnableArconis({ raw }: { raw: string }) {
-  const parsed = useMemo(() => parseArconisEmbed(raw), [raw]);
-  if ("error" in parsed) {
-    return <ArconisEmbed raw={raw} />;
-  }
-  const label = parsed.caption?.trim() || parsed.focus?.trim() || "Diagram";
-  return (
-    <PinnableEmbed label={label}>
-      <ArconisEmbed raw={raw} />
-    </PinnableEmbed>
   );
 }

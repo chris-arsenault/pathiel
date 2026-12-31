@@ -12,7 +12,7 @@ use crate::{
     markdown_arconis,
     markdown_block_content::Content,
     markdown_drawings::{self, DrawingRule},
-    markdown_voltaflora, markdown_volvelle,
+    markdown_voltaflora,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -185,7 +185,6 @@ enum CheckedFence<'a> {
     Drawing(Vec<&'a str>),
     Arconis(Vec<&'a str>),
     Voltaflora(Vec<&'a str>),
-    Volvelle(Vec<&'a str>),
 }
 
 impl<'a> CheckedFence<'a> {
@@ -194,17 +193,13 @@ impl<'a> CheckedFence<'a> {
             Some("svg") => Some(Self::Drawing(Vec::new())),
             Some("arconis") => Some(Self::Arconis(Vec::new())),
             Some("voltaflora") => Some(Self::Voltaflora(Vec::new())),
-            Some("volvelle") => Some(Self::Volvelle(Vec::new())),
             _ => None,
         }
     }
 
     fn push(&mut self, line: &'a str) {
         match self {
-            Self::Drawing(lines)
-            | Self::Arconis(lines)
-            | Self::Voltaflora(lines)
-            | Self::Volvelle(lines) => {
+            Self::Drawing(lines) | Self::Arconis(lines) | Self::Voltaflora(lines) => {
                 lines.push(line);
             }
         }
@@ -322,11 +317,6 @@ impl<'a> Parser<'a> {
             Some(CheckedFence::Voltaflora(lines)) => {
                 self.problems
                     .extend(markdown_voltaflora::check(fence.line, &lines));
-            }
-            Some(CheckedFence::Volvelle(lines)) => {
-                let found =
-                    markdown_volvelle::check(self.rules.drawing.max_bytes(), fence.line, &lines);
-                self.problems.extend(found);
             }
             None => {}
         }
@@ -753,124 +743,5 @@ mod tests {
             codes("```voltaflora\n{\"seedbank\":\"ok-slug\",\"height\":120}\n```"),
             ["1 voltaflora_height"]
         );
-    }
-
-    fn full_problem_codes(body: &str) -> Vec<String> {
-        parse(body)
-            .problems
-            .iter()
-            .map(|p| format!("{} {}", p.line, p.code))
-            .collect()
-    }
-
-    #[test]
-    fn accepts_valid_inline_and_uploaded_volvelle_fences() {
-        let inline_fig = r#"```volvelle
-{
-  "formatVersion": "1.0",
-  "id": "lead-the-moon",
-  "title": "Lead the Moon",
-  "state": {},
-  "layouts": {
-    "desktop": { "columns": "1fr", "gapPx": 12, "frameOrder": ["orbit"] },
-    "compact": { "columns": "1fr", "gapPx": 12, "frameOrder": ["orbit"] }
-  },
-  "frames": { "orbit": { "kind": "polar", "title": "Orbit", "angleDomain": [0, 360], "radiusDomain": [0, 100] } },
-  "marks": { "earth": { "frame": "orbit", "type": "point", "angleExpr": "0", "radiusExpr": "0", "rPx": 8 } },
-  "presentation": {
-    "base": { "frames": ["orbit"], "show": [] },
-    "order": ["intro"],
-    "scenes": { "intro": { "title": "Intro" } }
-  }
-}
-```"#;
-        assert!(full_problem_codes(inline_fig).is_empty());
-
-        let inline_suite = r#"```volvelle
-{
-  "formatVersion": "1.0",
-  "id": "apollo-suite",
-  "title": "Apollo Suite",
-  "figures": [
-    {
-      "id": "tli",
-      "numberLabel": "1",
-      "shortLabel": "TLI",
-      "document": {
-        "formatVersion": "1.0",
-        "id": "lead-the-moon",
-        "title": "Lead the Moon",
-        "state": {},
-        "layouts": {
-          "desktop": { "columns": "1fr", "gapPx": 12, "frameOrder": ["orbit"] },
-          "compact": { "columns": "1fr", "gapPx": 12, "frameOrder": ["orbit"] }
-        },
-        "frames": { "orbit": { "kind": "polar", "title": "Orbit", "angleDomain": [0, 360], "radiusDomain": [0, 100] } },
-        "marks": {},
-        "presentation": {
-          "base": { "frames": ["orbit"], "show": [] },
-          "order": ["intro"],
-          "scenes": { "intro": { "title": "Intro" } }
-        }
-      }
-    }
-  ]
-}
-```"#;
-        assert!(full_problem_codes(inline_suite).is_empty());
-
-        let descriptor = r#"```volvelle
-{"url":"https://media.example.test/id/lead.volvelle","figure":"tli","scene":"aim-transfer","height":480,"caption":"Lead angle","controls":true,"preset":"apollo-nominal","initialState":{"aimLeadDeg":39.5,"mode":"live","follow":false}}
-```"#;
-        assert!(full_problem_codes(descriptor).is_empty());
-    }
-
-    #[test]
-    fn rejects_invalid_volvelle_fences_inline_raster_assets_and_oversized_blocks() {
-        assert_eq!(codes("```volvelle\n   \n```"), ["1 volvelle_empty"]);
-        assert_eq!(codes("```volvelle\n{bad json}\n```"), ["1 volvelle_json"]);
-        assert_eq!(codes("```volvelle\n[1,2,3]\n```"), ["1 volvelle_json"]);
-        assert_eq!(
-            codes("```volvelle\n{\"url\":\"ftp://bad.test/a.volvelle\",\"extra\":1}\n```"),
-            ["1 volvelle_unknown_field", "1 volvelle_url"]
-        );
-        assert_eq!(
-            codes("```volvelle\n{\"url\":\"https://a.test/x.volvelle\",\"height\":80}\n```"),
-            ["1 volvelle_height"]
-        );
-        assert_eq!(
-            full_problem_codes(
-                "```volvelle\n{\"url\":\"https://a.test/x.volvelle\",\"controls\":\"yes\",\"initialState\":{\"bad\":[1]}}\n```"
-            ),
-            ["1 volvelle_field_type", "1 volvelle_initial_state"]
-        );
-        assert_eq!(
-            full_problem_codes(
-                "```volvelle\n{\"formatVersion\":\"1.0\",\"id\":\"broken\",\"title\":\"Broken\",\"state\":{},\"frames\":{\"f\":{\"kind\":\"polar\"}},\"marks\":{},\"presentation\":{\"order\":[\"s\"],\"scenes\":{\"s\":{\"title\":\"S\"}}}}\n```"
-            ),
-            ["1 volvelle_document"]
-        );
-
-        let with_raster = "```volvelle\n{\n  \"formatVersion\": \"1.0\",\n  \"id\": \"raster\",\n  \"title\": \"Raster\",\n  \"state\": {},\n  \"assets\": { \"bg\": { \"kind\": \"image\", \"url\": \"data:image/png;base64,iVBORw==\" } },\n  \"layouts\": { \"desktop\": { \"columns\": \"1fr\", \"frameOrder\": [\"f\"] }, \"compact\": { \"columns\": \"1fr\", \"frameOrder\": [\"f\"] } },\n  \"frames\": { \"f\": { \"kind\": \"cartesian\", \"xDomain\": [0, 1], \"yDomain\": [0, 1] } },\n  \"marks\": {},\n  \"presentation\": { \"base\": { \"frames\": [\"f\"], \"show\": [] }, \"order\": [\"s\"], \"scenes\": { \"s\": { \"title\": \"S\" } } }\n}\n```";
-        assert_eq!(full_problem_codes(with_raster), ["7 volvelle_inline_asset"]);
-
-        let huge_url = format!(
-            "```volvelle\n{{\"url\":\"https://media.example.test/{}\"}}\n```",
-            "a".repeat(120)
-        );
-        assert_eq!(codes(&huge_url), ["1 volvelle_too_large"]);
-    }
-
-    #[test]
-    fn rejects_inline_volvelle_missing_layouts_base_or_unique_suite_metadata() {
-        let dup_scene = r#"```volvelle
-{"formatVersion":"1.0","id":"d","title":"D","state":{},"layouts":{"desktop":{"columns":"1fr","frameOrder":["f"]},"compact":{"columns":"1fr","frameOrder":["f"]}},"frames":{"f":{"kind":"polar"}},"marks":{},"presentation":{"base":{"frames":["f"],"show":[]},"order":["s","s"],"scenes":{"s":{"title":"S"}}}}
-```"#;
-        assert_eq!(full_problem_codes(dup_scene), ["1 volvelle_document"]);
-
-        let bad_suite = r#"```volvelle
-{"formatVersion":"1.0","id":"suite","title":"S","figures":[{"id":"a","numberLabel":"1","shortLabel":"","document":{"formatVersion":"1.0","id":"d","title":"D","state":{},"layouts":{"desktop":{"columns":"1fr","frameOrder":["f"]},"compact":{"columns":"1fr","frameOrder":["f"]}},"frames":{"f":{"kind":"polar"}},"marks":{},"presentation":{"base":{"frames":["f"],"show":[]},"order":["s"],"scenes":{"s":{"title":"S"}}}}}]}
-```"#;
-        assert_eq!(full_problem_codes(bad_suite), ["1 volvelle_document"]);
     }
 }

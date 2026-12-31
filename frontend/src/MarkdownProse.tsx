@@ -17,10 +17,9 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeHighlight from "rehype-highlight";
 import { itemHref } from "./api";
-import { PinnableArconis } from "./ArconisEmbed";
+import { ArconisEmbed } from "./ArconisEmbed";
 import { VoltafloraEmbed } from "./VoltafloraEmbed";
-import { VolvelleCueLink } from "./VolvelleCueLink";
-import { PinnableVolvelle } from "./VolvelleEmbed";
+import { VolvelleCueLink } from "volvelle/viewer";
 import { ConceptPreview } from "./ConceptPreview";
 import { remarkDisplayMath } from "./displayMath";
 import { Enlargeable } from "./Enlarge";
@@ -34,7 +33,7 @@ import {
   useReadingDoc,
 } from "./readingDocContext";
 import { WidgetFrame } from "./WidgetFrame";
-import { parseCheckEmbed, parseWidgetEmbed } from "./markdownBlocks";
+import { parseArconisEmbed, parseCheckEmbed, parseWidgetEmbed } from "./markdownBlocks";
 import { sanitizeDiagram, sanitizeDrawing } from "./safeSvg";
 import { parseVoltafloraEmbed } from "./voltafloraEmbedConfig";
 import "katex/dist/katex.min.css";
@@ -52,7 +51,7 @@ const INLINE_REMARK_PLUGINS = [remarkGfm, remarkMath];
 const REMARK_PLUGINS = [...INLINE_REMARK_PLUGINS, remarkDisplayMath];
 // Fences the page draws itself reach their components as the text the author wrote.
 const HIGHLIGHT_OPTIONS = {
-  plainText: ["svg", "mermaid", "widget", "check", "arconis", "voltaflora", "volvelle"],
+  plainText: ["svg", "mermaid", "widget", "check", "arconis", "voltaflora"],
 };
 /**
  * `\term{n}{...}` marks part of a formula as term n of an annotated equation. It becomes a
@@ -156,6 +155,19 @@ function PinnableVoltaflora({ raw }: { raw: string }) {
   return (
     <PinnableEmbed label={label}>
       <VoltafloraEmbed raw={raw} />
+    </PinnableEmbed>
+  );
+}
+
+function PinnableArconis({ raw }: { raw: string }) {
+  const parsed = useMemo(() => parseArconisEmbed(raw), [raw]);
+  if ("error" in parsed) {
+    return <ArconisEmbed raw={raw} />;
+  }
+  const label = parsed.caption?.trim() || parsed.focus?.trim() || "Diagram";
+  return (
+    <PinnableEmbed label={label}>
+      <ArconisEmbed raw={raw} />
     </PinnableEmbed>
   );
 }
@@ -357,7 +369,6 @@ const FENCE_VIEWS: Record<string, (code: string) => ReactNode> = {
   mermaid: (code) => <MermaidDiagram code={code} />,
   arconis: (code) => <PinnableArconis raw={code} />,
   voltaflora: (code) => <PinnableVoltaflora raw={code} />,
-  volvelle: (code) => <PinnableVolvelle raw={code} />,
   widget: (code) => <EmbeddedWidget raw={code} />,
   check: (code) => <EmbeddedCheck raw={code} />,
   svg: (code) => <Drawing code={code} />,
@@ -372,7 +383,7 @@ const MARKDOWN_COMPONENTS: Components = {
       return <StudioCueLink target={href.slice("vf:".length)}>{children}</StudioCueLink>;
     }
     if (href?.startsWith("vv:")) {
-      return <VolvelleCueLink target={href.slice("vv:".length)}>{children}</VolvelleCueLink>;
+      return <VolvelleCueLink cue={href}>{children}</VolvelleCueLink>;
     }
     return <ExternalLink href={href}>{children}</ExternalLink>;
   },
