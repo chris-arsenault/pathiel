@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useCallback, useRef } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { SvgPanel, VolvelleFigure, type SceneDef } from "volvelle/viewer";
+import { useVolvelleMount } from "volvelle/react";
+import { VolvelleFigure, type SceneDef } from "volvelle/viewer";
 import { describe, expect, it } from "vitest";
 import { MarkdownChunk } from "./MarkdownProse";
 
@@ -11,17 +13,26 @@ const SCENES: readonly SceneDef[] = [
 
 const VIEWBOX: readonly [number, number, number, number] = [0, 0, 200, 100];
 
+function LunarFigureHost() {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const mount = useCallback((el: HTMLElement) => {
+    const figure = new VolvelleFigure(el, { id: "lunar", scenes: SCENES });
+    figure.svgPanel({
+      id: "orbit",
+      viewBox: VIEWBOX,
+      svg: '<circle id="moonNode" cx="80" cy="40" r="10" />',
+    });
+    return figure;
+  }, []);
+  useVolvelleMount(hostRef, mount);
+  return <div ref={hostRef} />;
+}
+
 describe("MarkdownProse vv: Volvelle cue bus links", () => {
   it("routes vv: prose links through Volvelle's core cue bus to mounted figures", () => {
     const { container } = render(
       <MemoryRouter>
-        <VolvelleFigure id="lunar" scenes={SCENES}>
-          <SvgPanel
-            id="orbit"
-            viewBox={VIEWBOX}
-            svg='<circle id="moonNode" cx="80" cy="40" r="10" />'
-          />
-        </VolvelleFigure>
+        <LunarFigureHost />
         <MarkdownChunk content="See [arrival](vv:lunar:scene:arrival) and [Moon](vv:lunar:highlight:moonNode)." />
       </MemoryRouter>
     );

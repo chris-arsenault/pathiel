@@ -19,7 +19,7 @@ import rehypeHighlight from "rehype-highlight";
 import { itemHref } from "./api";
 import { ArconisEmbed } from "./ArconisEmbed";
 import { VoltafloraEmbed } from "./VoltafloraEmbed";
-import { VolvelleCueLink } from "volvelle/viewer";
+import { VolvelleCueLink } from "volvelle/react";
 import { ConceptPreview } from "./ConceptPreview";
 import { remarkDisplayMath } from "./displayMath";
 import { Enlargeable } from "./Enlarge";

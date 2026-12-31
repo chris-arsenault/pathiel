@@ -71,7 +71,7 @@ importers:
         version: https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/6d8be0d0689de3d5bb39dd817fe8fc660d4b9d51#path:/frontend(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       volvelle:
         specifier: github:chris-arsenault/volvelle#main&path:/frontend
-        version: https://codeload.github.com/chris-arsenault/volvelle/tar.gz/45bb5e3827eb0111aab413ba5807b482e8f37d6d#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: https://codeload.github.com/chris-arsenault/volvelle/tar.gz/4ceceee2f2e5bebb7203d21166c35fe3454c8c1e#path:/frontend(react@19.3.1)
     devDependencies:
       '@ahara/standards':
         specifier: github:chris-arsenault/ahara-standards
@@ -3014,12 +3014,14 @@ packages:
       react: ^19.0.0
       react-dom: ^19.0.0
 
-  volvelle@https://codeload.github.com/chris-arsenault/volvelle/tar.gz/45bb5e3827eb0111aab413ba5807b482e8f37d6d#path:/frontend:
-    resolution: {path: /frontend, tarball: https://codeload.github.com/chris-arsenault/volvelle/tar.gz/45bb5e3827eb0111aab413ba5807b482e8f37d6d}
-    version: 0.2.0
+  volvelle@https://codeload.github.com/chris-arsenault/volvelle/tar.gz/4ceceee2f2e5bebb7203d21166c35fe3454c8c1e#path:/frontend:
+    resolution: {path: /frontend, tarball: https://codeload.github.com/chris-arsenault/volvelle/tar.gz/4ceceee2f2e5bebb7203d21166c35fe3454c8c1e}
+    version: 0.3.0
     peerDependencies:
-      react: ^19.0.0
-      react-dom: ^19.0.0
+      react: '>=18.0.0'
+    peerDependenciesMeta:
+      react:
+        optional: true
 
   w3c-xmlserializer@5.0.0:
     resolution: {integrity: sha512-o8qghlI8NZHU1lLPrpi2+Uq7abh4GGPpYANlalzWxyWteJOCsr/P+oPBA49TOLu5FTZO4d3F9MnWJfiMo4BkmA==}
@@ -6564,7 +6566,7 @@ snapshots:
       - immer
       - use-sync-external-store
 
-  volvelle@https://codeload.github.com/chris-arsenault/volvelle/tar.gz/45bb5e3827eb0111aab413ba5807b482e8f37d6d#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  volvelle@https://codeload.github.com/chris-arsenault/volvelle/tar.gz/4ceceee2f2e5bebb7203d21166c35fe3454c8c1e#path:/frontend(react@19.3.1):
     dependencies:
       '@types/d3-scale': 4.0.9
       '@types/d3-shape': 3.2.0
@@ -6572,8 +6574,8 @@ snapshots:
       d3-scale: 4.0.3
       d3-shape: 3.2.1
       katex: 0.19.6
+    optionalDependencies:
       react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
 
   w3c-xmlserializer@5.0.0:
     dependencies:
