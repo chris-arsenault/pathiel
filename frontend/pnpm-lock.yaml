@@ -22,8 +22,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       arconis:
-        specifier: git+https://github.com/chris-arsenault/arconis.git#main&path:/frontend
-        version: https://codeload.github.com/chris-arsenault/arconis/tar.gz/22b5a411a757094ba8af887134ebb27026f70f38#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: github:chris-arsenault/arconis#main&path:/frontend
+        version: https://codeload.github.com/chris-arsenault/arconis/tar.gz/d08bffe4091ba63880b269604f7fa1af88a15c93#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       dompurify:
         specifier: ^3.5.2
         version: 3.5.2
@@ -69,6 +69,9 @@ importers:
       voltaflora:
         specifier: github:chris-arsenault/voltaflora#main&path:/frontend
         version: https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/6d8be0d0689de3d5bb39dd817fe8fc660d4b9d51#path:/frontend(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      volvelle:
+        specifier: github:chris-arsenault/volvelle#main&path:/frontend
+        version: https://codeload.github.com/chris-arsenault/volvelle/tar.gz/8a655516243a4a7f31394db940cba07c5f08eb7b#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
       '@ahara/standards':
         specifier: github:chris-arsenault/ahara-standards
@@ -1098,8 +1101,8 @@ packages:
     resolution: {integrity: sha512-Cxwpt2SfTzTtXcfOlzGEee8O+c+MmUgGrNiBcXnuWxuFJHe6a5Hz7qwhwe5OgaSYI0IJvkLqWX1ASG+cJOkEiA==}
     engines: {node: '>=10'}
 
-  arconis@https://codeload.github.com/chris-arsenault/arconis/tar.gz/22b5a411a757094ba8af887134ebb27026f70f38#path:/frontend:
-    resolution: {path: /frontend, tarball: https://codeload.github.com/chris-arsenault/arconis/tar.gz/22b5a411a757094ba8af887134ebb27026f70f38}
+  arconis@https://codeload.github.com/chris-arsenault/arconis/tar.gz/d08bffe4091ba63880b269604f7fa1af88a15c93#path:/frontend:
+    resolution: {path: /frontend, tarball: https://codeload.github.com/chris-arsenault/arconis/tar.gz/d08bffe4091ba63880b269604f7fa1af88a15c93}
     version: 1.0.0
     peerDependencies:
       react: ^19.0.0
@@ -2132,6 +2135,10 @@ packages:
     resolution: {integrity: sha512-4r4PIvWU9ocypqm5oshBhZlpaXLcZe0Xij7w8bdryFC0XPpa2iBt6RrojtnrcpeWMQeMKTjscLRzsMnj6LMl3g==}
     hasBin: true
 
+  katex@0.19.6:
+    resolution: {integrity: sha512-qGzJuAhb7s45cptNaUWwvDN2gPbsYpCcC5TfJDQGtPPCu4JJAAu15ajiBQUGbSODpgu1ZjDDPJoUEVtAONPdCw==}
+    hasBin: true
+
   keyv@4.5.4:
     resolution: {integrity: sha512-oxVHkHR/EJf2CNXnWxRLW6mg7JyCCUcG0DtEGmL2ctUo1PNTin1PUil+r/+4r5MpVgC/fn1kjsx7mjSujKqIpw==}
 
@@ -3003,6 +3010,13 @@ packages:
   voltaflora@https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/6d8be0d0689de3d5bb39dd817fe8fc660d4b9d51#path:/frontend:
     resolution: {path: /frontend, tarball: https://codeload.github.com/chris-arsenault/voltaflora/tar.gz/6d8be0d0689de3d5bb39dd817fe8fc660d4b9d51}
     version: 40.0.0
+    peerDependencies:
+      react: ^19.0.0
+      react-dom: ^19.0.0
+
+  volvelle@https://codeload.github.com/chris-arsenault/volvelle/tar.gz/8a655516243a4a7f31394db940cba07c5f08eb7b#path:/frontend:
+    resolution: {path: /frontend, tarball: https://codeload.github.com/chris-arsenault/volvelle/tar.gz/8a655516243a4a7f31394db940cba07c5f08eb7b}
+    version: 0.1.0
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -4017,7 +4031,7 @@ snapshots:
 
   ansi-styles@5.2.0: {}
 
-  arconis@https://codeload.github.com/chris-arsenault/arconis/tar.gz/22b5a411a757094ba8af887134ebb27026f70f38#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  arconis@https://codeload.github.com/chris-arsenault/arconis/tar.gz/d08bffe4091ba63880b269604f7fa1af88a15c93#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       '@fontsource/inter': 5.3.2
       '@fontsource/source-code-pro': 5.3.2
@@ -4032,6 +4046,7 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
       simple-icons: 16.41.0
+      volvelle: https://codeload.github.com/chris-arsenault/volvelle/tar.gz/8a655516243a4a7f31394db940cba07c5f08eb7b#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       yjs: 13.6.33
 
   argparse@2.0.1: {}
@@ -5292,6 +5307,10 @@ snapshots:
     dependencies:
       commander: 15.1.0
 
+  katex@0.19.6:
+    dependencies:
+      commander: 15.1.0
+
   keyv@4.5.4:
     dependencies:
       json-buffer: 3.0.1
@@ -6545,6 +6564,21 @@ snapshots:
       - '@types/react'
       - immer
       - use-sync-external-store
+
+  volvelle@https://codeload.github.com/chris-arsenault/volvelle/tar.gz/8a655516243a4a7f31394db940cba07c5f08eb7b#path:/frontend(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      '@types/d3-array': 3.2.2
+      '@types/d3-path': 3.1.1
+      '@types/d3-scale': 4.0.9
+      '@types/d3-shape': 3.2.0
+      '@types/katex': 0.16.8
+      d3-array: 3.2.5
+      d3-path: 3.1.1
+      d3-scale: 4.0.3
+      d3-shape: 3.2.1
+      katex: 0.19.6
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   w3c-xmlserializer@5.0.0:
     dependencies:

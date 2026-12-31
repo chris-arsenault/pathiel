@@ -646,5 +646,52 @@
       }
     ],
     "problems": ["1 annotation_term"]
+  },
+  {
+    "name": "a figure with a volvelle embed and prose cue links",
+    "markdown": [
+      ":::figure Lunar transfer lead",
+      "```volvelle",
+      "{\"url\":\"https://media.pathiel.ahara.io/id/lead.volvelle\",\"scene\":\"aim-transfer\",\"height\":480}",
+      "```",
+      ":::",
+      "",
+      "Compare the [swept arc](vv:highlight:moonSweptArc) and [Step 2](vv:scene:aim-transfer)."
+    ],
+    "tree": [
+      {
+        "block": "figure",
+        "flags": [],
+        "title": "Lunar transfer lead",
+        "children": [
+          "```volvelle\n{\"url\":\"https://media.pathiel.ahara.io/id/lead.volvelle\",\"scene\":\"aim-transfer\",\"height\":480}\n```"
+        ]
+      },
+      "Compare the [swept arc](vv:highlight:moonSweptArc) and [Step 2](vv:scene:aim-transfer)."
+    ],
+    "problems": []
+  },
+  {
+    "name": "a broken volvelle embed reports publication problems",
+    "markdown": [
+      "Intro.",
+      "```volvelle",
+      "{\"url\":\"ftp://bad.example/lead.volvelle\",\"extra\":1}",
+      "```"
+    ],
+    "tree": ["Intro.\n```volvelle\n{\"url\":\"ftp://bad.example/lead.volvelle\",\"extra\":1}\n```"],
+    "problems": ["2 volvelle_unknown_field", "2 volvelle_url"]
+  },
+  {
+    "name": "an inline v1.0 volvelle document missing required layouts is rejected",
+    "markdown": [
+      "```volvelle",
+      "{\"formatVersion\":\"1.0\",\"id\":\"lead\",\"title\":\"Lead\",\"state\":{},\"frames\":{\"f\":{\"kind\":\"polar\"}},\"marks\":{},\"presentation\":{\"base\":{\"frames\":[\"f\"],\"show\":[]},\"order\":[\"s\"],\"scenes\":{\"s\":{\"title\":\"S\"}}}}",
+      "```"
+    ],
+    "tree": [
+      "```volvelle\n{\"formatVersion\":\"1.0\",\"id\":\"lead\",\"title\":\"Lead\",\"state\":{},\"frames\":{\"f\":{\"kind\":\"polar\"}},\"marks\":{},\"presentation\":{\"base\":{\"frames\":[\"f\"],\"show\":[]},\"order\":[\"s\"],\"scenes\":{\"s\":{\"title\":\"S\"}}}}\n```"
+    ],
+    "problems": ["1 volvelle_document"]
   }
 ]

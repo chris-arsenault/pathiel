@@ -3571,3 +3571,59 @@ async fn voltaflora_embeds_enforce_publication_checks_and_guide_parity() {
     .await;
     assert_eq!(ok_status, StatusCode::OK, "{ok_resp}");
 }
+
+#[tokio::test]
+async fn volvelle_embeds_and_uploads_enforce_publication_and_guide_parity() {
+    let (_container, app) = setup_app().await;
+    let state = LambdaState {
+        app,
+        api_base_url: "https://api.pathiel.ahara.io".into(),
+        allowed_origin: "https://pathiel.ahara.io".into(),
+    };
+
+    let guide = mcp_result(&state, "guide", json!({"topic":"links_and_markdown"})).await;
+    assert!(
+        guide["volvelle"]["syntax"]
+            .as_str()
+            .unwrap()
+            .contains("```volvelle")
+    );
+    assert!(
+        guide["uploads"]["content_types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "application/vnd.volvelle+json")
+    );
+
+    let (bad_status, bad_resp) = author_op(
+        &state,
+        "save_knowledge",
+        json!({
+            "id": "orbital:lead-the-moon",
+            "kind": "concept",
+            "title": "Lunar Phase Lead",
+            "summary": "Aim ahead of the Moon's 3-day travel.",
+            "body": "```volvelle\n{\"formatVersion\":\"1.0\",\"id\":\"lead\",\"title\":\"Lead\",\"state\":{},\"assets\":{\"bg\":{\"kind\":\"image\",\"url\":\"data:image/png;base64,iVBORw==\"}},\"layouts\":{\"desktop\":{\"columns\":\"1fr\",\"frameOrder\":[\"f\"]},\"compact\":{\"columns\":\"1fr\",\"frameOrder\":[\"f\"]}},\"frames\":{\"f\":{\"kind\":\"polar\"}},\"marks\":{},\"presentation\":{\"base\":{\"frames\":[\"f\"],\"show\":[]},\"order\":[\"s\"],\"scenes\":{\"s\":{\"title\":\"S\"}}}}\n```",
+        }),
+    )
+    .await;
+    assert_eq!(bad_status, StatusCode::BAD_REQUEST, "{bad_resp}");
+    assert_eq!(bad_resp["code"], "markdown_blocks");
+    assert_eq!(bad_resp["problems"][0]["code"], "volvelle_inline_asset");
+
+    let valid_body = ":::figure Lunar transfer phase lead\n```volvelle\n{\"url\":\"https://media.pathiel.ahara.io/0123/lead-the-moon.volvelle\",\"scene\":\"aim-transfer\",\"height\":480,\"caption\":\"Phase lead\",\"controls\":true,\"initialState\":{\"aimLeadDeg\":39.5}}\n```\n:::\n\nInspect [swept arc](vv:highlight:moonSweptArc) or jump to [Step 3](vv:scene:aim-transfer).";
+    let (ok_status, ok_resp) = author_op(
+        &state,
+        "save_knowledge",
+        json!({
+            "id": "orbital:lead-the-moon",
+            "kind": "concept",
+            "title": "Lunar Phase Lead",
+            "summary": "Aim ahead of the Moon's 3-day travel.",
+            "body": valid_body,
+        }),
+    )
+    .await;
+    assert_eq!(ok_status, StatusCode::OK, "{ok_resp}");
+}

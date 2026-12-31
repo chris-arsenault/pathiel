@@ -209,6 +209,7 @@ fn markdown_guide() -> Value {
             "Inline math uses $...$ (KaTeX). A $$...$$ formula on a line of its own is set as a display equation; inside a sentence it stays in the line.",
             "Diagrams use fenced ```mermaid blocks (quote labels containing parentheses or brackets) or fenced ```arconis blocks (readonly pan-and-zoom Arconis canvas statements or JSON {\"url\":\"https://...\"} pointing to an uploaded .arconis file).",
             "Synthesizer DSP exercises use fenced ```voltaflora blocks referencing a public Voltaflora Seedbank slug (with visible 'modules', default-locked 'editable' allowlist, and live 'inspect' Scope/Spectrum panels). Full-studio lessons linking to https://voltaflora.ahara.io/?open=<slug> automatically open with this lesson in Voltaflora's side drawer, and inline [Label](vf:<target>) links highlight studio controls on demand.",
+            "Interactive data-driven 2D visualizations use fenced ```volvelle blocks holding either a v1.0 Volvelle figure/suite JSON object or {\"url\":\"https://...\"} pointing to an uploaded .volvelle file (with optional 'figure', 'scene', 'height', 'caption', 'controls', 'preset', and 'initialState'). Inline [term](vv:highlight:<markId>), [Step](vv:scene:<sceneId>), [Reset](vv:reset), and [Sync](vv:sync) links highlight marks or step scenes in the active or pinned VolvelleViewer.",
             "Images use ![description](address). Upload the image with create_upload and use the address it returns, or give the https address of an image already on the web. Put an image, drawing, diagram or widget in a ':::figure Caption' block to number and caption it.",
             "Embed reusable interactive widgets with fenced ```widget blocks containing either a widget ID or JSON {\"id\":\"ns:widget\",\"props\":{...},\"caption\":\"...\",\"height\":360}. Embedded widget IDs are validated and projected as 'embeds' links.",
             "Embed inline assessment launchers with fenced ```check blocks containing either an assessment ID or JSON {\"id\":\"ns:check\",\"title\":\"...\"}. Lessons can also attach assessments structurally via save_knowledge(..., assessments=[...]).",
@@ -219,6 +220,7 @@ fn markdown_guide() -> Value {
         "drawings": crate::guide_blocks::drawings_guide(),
         "arconis": crate::guide_blocks::arconis_guide(),
         "voltaflora": crate::guide_blocks::voltaflora_guide(),
+        "volvelle": crate::guide_blocks::volvelle_guide(),
         "blocks": crate::guide_blocks::blocks_guide(),
         "relations": [
             "prerequisite (target must be understood before source; validated acyclic)",
